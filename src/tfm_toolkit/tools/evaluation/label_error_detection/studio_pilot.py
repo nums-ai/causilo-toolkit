@@ -126,7 +126,7 @@ def main():
         run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.run_cell',
                     '--dataset', 'car_evaluation', '--data-directory', str(source_root / 'car_evaluation'),
                     '--noise-artifact', str(noise_artifact), '--backend',
-                    'kumo' if args.operation == 'car-kumo' else 'causilo', '--device', 'cuda:0',
+                    'kumo_tabular' if args.operation == 'car-kumo' else 'causilo', '--device', 'cuda:0',
                     '--cpus', str(cpus), '--source-receipt', str(source_root / 'car_evaluation/receipt.json'),
                     '--output-directory', str(result / 'car-cell')], check=True, cwd=repo, env=env)
     for name, python in (('models', model_python), ('noise', noise_python)):
