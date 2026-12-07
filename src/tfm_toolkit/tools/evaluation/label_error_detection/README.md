@@ -264,7 +264,8 @@ Studio job 4578 completed exact Car SimiFeat at `b374522` in 2m25s.
 The unchanged upstream recipe, observed-label identity and retained trained
 checkpoint pass validation: 13/20 errors (65 per100), AP .3604443,
 137 flagged rows, full ranking pipeline 56.5736s. Its downstream correction
-loss is still unmeasured; this does not turn the earlier partial cell complete.
+loss was initially unmeasured; CPU job 4599 later measured .2851760 (below).
+This does not turn the earlier Causilo partial cell complete.
 
 Continue with the remaining instance-dependent and class-dependent cells,
 remaining Kumo and authorized TabPFN execution, then all 144 cells per backend
