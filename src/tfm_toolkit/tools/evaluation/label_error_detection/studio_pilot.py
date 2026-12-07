@@ -34,13 +34,13 @@ def main():
     parser.add_argument('--replay-directory', type=Path)
     parser.add_argument('--dataset', choices=['car_evaluation', 'mushrooms', 'adult', 'dry_bean'], default='car_evaluation')
     parser.add_argument('--nominal-rate', type=float, choices=[.05, .15], default=.15)
+    parser.add_argument('--mechanism', choices=['uniform', 'class_dependent', 'asymmetric', 'instance_dependent'], default='uniform')
     parser.add_argument('--seed', type=int, choices=[42, 43, 44], default=42)
     parser.add_argument('--with-reference', action='store_true', help='Measure exact SimiFeat before a model cell.')
+    parser.add_argument('--allow-incomplete-cold-timing', action='store_true')
     args = parser.parse_args()
     if args.operation == 'car-replay' and (args.replay_directory is None or not args.replay_directory.is_dir()):
         parser.error('Car replay needs private retained input copies in --replay-directory.')
-    if args.operation == 'car-replay' and args.dataset != 'car_evaluation':
-        parser.error('The retained replay fixture is Car only.')
     prefix = 'car' if args.dataset == 'car_evaluation' else args.dataset
     reference_mode = args.operation in ('car-reference', 'car-noise-contracts')
     if not re.fullmatch('[0-9a-f]{40}', args.source_commit):
@@ -106,7 +106,7 @@ def main():
                                    'huggingface_hub==2.6.0', 'psutil==7.2.2',
                                    'build==1.6.1', 'wheel==0.48.0', 'setuptools==84.2.1'])
     noise_requirements = ['numpy==1.26.4', 'pandas==2.2.3', 'scipy==1.11.4', 'scikit-learn==1.3.2', 'openpyxl==3.1.5']
-    if reference_mode or args.with_reference:
+    if reference_mode or args.with_reference or args.mechanism in ('class_dependent', 'instance_dependent'):
         noise_requirements += ['torch==2.14.1', 'torchvision==0.29.2', 'pydicom==3.0.2',
                                'Pillow==13.0.0', 'PyYAML==6.0.4', 'tqdm==4.67.1']
     noise_python = venv('noise', noise_requirements)
@@ -135,11 +135,15 @@ def main():
     aqua = scratch / 'aqua'
     run(['git', 'clone', '--filter=blob:none', '--no-checkout', 'https://github.com/autonlab/aqua.git', str(aqua)], check=True, env=env)
     run(['git', '-C', str(aqua), 'checkout', '--detach', '84d3abd1c6e64b09057de854c4f908e733598457'], check=True, env=env)
-    noise_artifact = result / f'{prefix}-uniform-{args.nominal_rate}-seed{args.seed}.json'
-    run([noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.prepare_noise',
+    noise_artifact = result / f'{prefix}-{args.mechanism}-{args.nominal_rate}-seed{args.seed}.json'
+    noise_command = [noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.' +
+                    ('aqua_reference' if args.mechanism == 'instance_dependent' else 'prepare_noise'),
                     '--dataset', args.dataset, '--data-directory', str(data_directory),
-                    '--aqua-checkout', str(aqua), '--mechanism', 'uniform', '--nominal-rate', str(args.nominal_rate),
-                    '--seed', str(args.seed), '--cpus', str(cpus), '--output', str(noise_artifact)], check=True, cwd=repo, env=env)
+                    '--aqua-checkout', str(aqua), '--nominal-rate', str(args.nominal_rate),
+                    '--seed', str(args.seed), '--cpus', str(cpus), '--output', str(noise_artifact)]
+    noise_command += (['--operation', 'instance_noise', '--device', 'cuda:0', '--time-limit-seconds', '180']
+                      if args.mechanism == 'instance_dependent' else ['--mechanism', args.mechanism])
+    run(noise_command, check=True, cwd=repo, env=env)
 
     def reference():
         output = result / (prefix + '-simifeat.json')
@@ -153,16 +157,24 @@ def main():
 
     if args.operation == 'car-replay':
         for name in ('backend-oof.json', 'catboost-oof.json', 'result.json'):
+            if name == 'result.json' and not (args.replay_directory / name).exists() and args.allow_incomplete_cold_timing:
+                continue
             destination = cell_directory / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(args.replay_directory / name, destination)
-        run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.replay_cell',
+        replay_command = [model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.replay_cell',
              '--data-directory', str(data_directory),
              '--noise-artifact', str(args.replay_directory / 'noise.json'),
              '--simifeat-artifact', str(args.replay_directory / 'simifeat.json'),
              '--source-receipt', str(data_directory / 'receipt.json'),
-             '--cell-directory', str(cell_directory), '--cpus', str(cpus)],
-            check=True, cwd=repo, env=env)
+             '--cell-directory', str(cell_directory), '--cpus', str(cpus)]
+        if args.allow_incomplete_cold_timing:
+            replay_command += ['--allow-incomplete-cold-timing']
+        run(replay_command, check=True, cwd=repo, env=env)
+        run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.experimental_benchmark',
+             '--cell-directory', str(cell_directory), '--data-directory', str(data_directory),
+             '--noise-artifact', str(args.replay_directory / 'noise.json'), '--cpus', str(cpus),
+             '--output', str(result / (prefix + '-experimental-channel.json'))], check=True, cwd=repo, env=env)
     elif args.operation == 'car-noise-contracts':
         records = []
         for mechanism in ('class_dependent', 'instance_dependent'):
