@@ -11,9 +11,9 @@ def job_identity(request_id=None, environ=None):
     inherited = environ.get("NUMS_REQUEST_ID")
     for value in (request_id, inherited):
         if value is not None and (not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{32}", value)):
-            raise ValueError("Expected the exact 32-character Studio request ID.")
+            raise ValueError("Expected the exact 32-character NUMS request ID.")
     if request_id and inherited and request_id != inherited:
-        raise ValueError("Explicit and inherited Studio request IDs disagree.")
+        raise ValueError("Explicit and inherited NUMS request IDs disagree.")
     request_id = request_id or inherited
     scheduler_id = environ.get("SLURM_JOB_ID")
     if not scheduler_id and not request_id:
@@ -21,7 +21,7 @@ def job_identity(request_id=None, environ=None):
     return {"job_id": scheduler_id or f"request:{request_id}",
             "request_id": request_id,
             "scheduler_job_id": scheduler_id,
-            "job_identity_source": "SLURM_JOB_ID" if scheduler_id else "Studio request ID"}
+            "job_identity_source": "SLURM_JOB_ID" if scheduler_id else "NUMS request ID"}
 
 
 def stable_provenance(provenance):

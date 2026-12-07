@@ -12,7 +12,7 @@ class StudioIdentityTest(unittest.TestCase):
         identity = job_identity(request, {})
         self.assertEqual(identity["request_id"], request)
         self.assertEqual(identity["job_id"], "request:" + request)
-        self.assertEqual(identity["job_identity_source"], "Studio request ID")
+        self.assertEqual(identity["job_identity_source"], "NUMS request ID")
 
     def test_scheduler_identity_and_request_are_both_preserved(self):
         request = "b" * 32
