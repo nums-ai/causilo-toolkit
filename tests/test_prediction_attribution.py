@@ -1,0 +1,68 @@
+import unittest
+
+import numpy as np
+import pandas as pd
+
+from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution import ExactShapley, ReplacementGame
+
+
+class AttributionTest(unittest.TestCase):
+    def setUp(self):
+        self.background = pd.DataFrame({"a": [0., 2.], "b": [0., 4.], "dummy": [1., 1.]})
+        self.query = pd.DataFrame({"a": [3.], "b": [6.], "dummy": [1.]})
+
+    def test_correlated_linear_closed_form(self):
+        def predict(x):
+            return x.a * 2 - x.b
+        result = ExactShapley(predict, self.background).explain(self.query)
+        np.testing.assert_allclose(result.values, [4., -4., 0.], atol=1e-12)
+        self.assertEqual(result.prediction, 0.)
+        self.assertAlmostEqual(result.residual, 0.)
+        self.assertEqual(result.scored_rows, 16)
+
+    def test_interaction_donor_correlation_and_batch_parity(self):
+        def predict(x):
+            return x.a * x.b
+        small = ExactShapley(predict, self.background, batch_size=1).explain(self.query)
+        large = ExactShapley(predict, self.background, batch_size=1024).explain(self.query)
+        # v(empty)=4, v(a)=6, v(b)=6, v(ab)=18: phi=(7,7,0).
+        np.testing.assert_allclose(large.values, [7., 7., 0.])
+        np.testing.assert_allclose(small.values, large.values)
+        self.assertEqual(large.baseline, 4.)
+        self.assertLess(large.requests, small.requests)
+
+    def test_categorical_dtypes_and_duplicate_indexes(self):
+        background = pd.DataFrame({"cat": pd.Categorical(["a", "b"]), "x": [1., 3.]}, index=[2, 2])
+        def predict(x):
+            self.assertIsInstance(x.cat.dtype, pd.CategoricalDtype)
+            return (x.cat == "b").astype(float) + x.x
+        result = ExactShapley(predict, background).explain(background.iloc[[1]])
+        np.testing.assert_allclose(result.values, [.5, 1.])
+        self.assertEqual(result.prediction, 4.)
+
+    def test_invalid_predictor_and_inputs(self):
+        for predict in (lambda x: np.ones(len(x)),
+                        lambda x: pd.Series(np.nan, index=x.index),
+                        lambda x: pd.Series(1., index=np.arange(len(x)) + 10)):
+            with self.assertRaises(ValueError):
+                ExactShapley(predict, self.background).explain(self.query)
+        with self.assertRaises(ValueError):
+            ReplacementGame(lambda x: x.a, self.background, self.query.iloc[:0])
+        with self.assertRaises(ValueError):
+            ExactShapley(lambda x: x.a, self.background, max_features=2)
+
+    def test_background_snapshot_and_no_cross_query_cache(self):
+        background = self.background.copy()
+        explain = ExactShapley(lambda x: x.a, background)
+        background.loc[:, "a"] = 100.
+        first = explain.explain(self.query)
+        query = self.query.copy()
+        query.loc[:, "a"] = 5.
+        second = explain.explain(query)
+        self.assertEqual(first.baseline, 1.)
+        self.assertEqual(second.prediction, 5.)
+        self.assertEqual(first.scored_rows, second.scored_rows)
+
+
+if __name__ == "__main__":
+    unittest.main()

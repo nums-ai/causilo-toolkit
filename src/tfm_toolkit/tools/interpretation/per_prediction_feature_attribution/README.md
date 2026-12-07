@@ -1,6 +1,6 @@
 # Per-Prediction Feature Attribution
 
-Status: Proposed
+Status: Exact implementation; full benchmark acceptance pending
 
 ## User workflow
 
@@ -11,8 +11,9 @@ Status: Proposed
   predictions cheaper than the usual SHAP or shapiq workflow.
 - **What to expect** — The proposed output is one signed contribution per
   original input feature, plus a baseline value. The latency and fidelity
-  targets are in [Evaluation](#evaluation). This proposal has no callable
-  toolkit entry point yet. For an explanation today, use SHAP or shapiq.
+  targets are in [Evaluation](#evaluation). The exact implementation is callable; it has exponential cost and defaults
+  to at most ten features. Full-width approximation and adoption measurements
+  remain pending.
 
 ## TFM mechanism
 
@@ -31,7 +32,7 @@ that batched inference preserves the prediction used for attribution.
   and [their implementation](https://github.com/david-rundel/tabpfn_iml/blob/7bd39bc2e6b2f7a16602983c01086e962db45c37/tabpfniml/methods/kernel_shap.py)
   ([MIT](https://github.com/david-rundel/tabpfn_iml/blob/7bd39bc2e6b2f7a16602983c01086e962db45c37/LICENSE))
   are a related TFM reference whose game changes the context for each coalition.
-  The toolkit implementation is planned as an independent implementation.
+  The toolkit implementation independently enumerates subsets; no upstream code is incorporated.
 - **Benchmark code** — Run [SHAP 0.54.1 PermutationExplainer](https://github.com/shap/shap/blob/4f8a9c97fb0ea4ce4b3c023f7aa6e86f4780610d/shap/explainers/_permutation.py)
   ([MIT](https://github.com/shap/shap/blob/4f8a9c97fb0ea4ce4b3c023f7aa6e86f4780610d/LICENSE))
   and [shapiq 1.9.0 KernelSHAP](https://github.com/mmschlk/shapiq/blob/fc94eab6e4fe59e9e298d3e6eb6c59cb61c1c9a5/src/shapiq/approximator/regression/kernelshap.py)
@@ -58,3 +59,71 @@ that batched inference preserves the prediction used for attribution.
   baseline. At matched fidelity, reduce warm single-query p95 by at least
   30% versus the fastest qualifying baseline. Report results and completion
   against all 51 datasets per backend. Measurements are pending.
+
+## Python usage
+
+```python
+from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution import ExactShapley
+
+# predictor is fitted. Its callable returns a finite pandas Series aligned to X.
+explainer = ExactShapley(predictor.predict, X_background, batch_size=1024)
+explanation = explainer.explain(X_query.iloc[[0]])
+print(explanation.values, explanation.baseline, explanation.residual)
+```
+
+Pass 32 fixed training donor rows as `X_background`. The query must have one
+row and identical ordered columns. Columns are players before preprocessing;
+categorical dtypes and donor-row dependence are preserved. The explainer owns
+a background snapshot. Each request starts with fresh state and reports
+endpoint requests and scored rows. The baseline is the mean background
+prediction, and contributions sum to prediction minus baseline.
+
+Regression works with the existing fitted `Predictor.predict`. Classification
+requires a caller-bound probability callable for the class predicted on the
+unmodified query, with that class fixed across every mask. The current shared
+classification adapter returns labels and does not satisfy this contract.
+Batching is valid only for a deterministic, row-independent scalar callable;
+verify singleton/batch parity for each backend and execution mode.
+
+```sh
+python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.example
+python -m unittest discover -s tests -p test_prediction_attribution.py
+python -m pip install shap==0.54.1 shapiq==1.9.0  # Python >=3.12
+python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.benchmark --output synthetic.json
+```
+
+The benchmark runs independent linear, interaction and near-zero fixtures with
+correlated and categorical inputs. SHAP explains the Boolean coalition function
+at all-present against a single all-absent row; this is exactly the same
+original-column donor game as the candidate and shapiq. The predeclared
+budget grid is 32, 128, 500 (SHAP default), 2048; shapiq has no default budget.
+Normalized L1 uses a 1e-8 floor; near-zero vectors also retain absolute L1.
+Top-3 nDCG uses absolute oracle contributions as linear relevance and stable
+feature-order tie breaking. Direction agreement uses material values >1e-8.
+Each timed call includes construction, masking, prediction and attribution,
+following one untimed warmup. No per-query coalition cache survives a request.
+The one-query development smoke is not a p95 or full-coverage acceptance result.
+
+Model smoke (allocated CUDA Slurm job only):
+
+```sh
+python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.model_smoke --output model-smoke.json
+```
+
+### Remaining acceptance work
+
+Freeze and acquire the pinned 51-dataset manifest with dataset-specific terms;
+record official split hashes and deterministic donor/query indices. Run all
+18 exact datasets, all 51 finite/coverage checks, and a separately converged
+full-width reference with independent seeds and a predeclared convergence rule.
+Measure warm p95, setup and memory, report by dataset and backend, and compare
+the fastest qualifying baseline against the candidate. Implement probability
+capability and Kumo/TabPFN integration without breaking the shared API.
+Synthetic results alone cannot establish the 30% latency improvement.
+
+Research benchmark model terms: `causilo-code` 1.5.1 and Causilo 1.5 weights
+permit noncommercial research benchmarking; Kumo weights use OpenMDW-1.1;
+TabPFN 3.5 permits noncommercial research/internal evaluation. See the shared
+registry. Do not redistribute checkpoints or raw benchmark datasets. Dataset
+permissions and toolkit source distribution licensing remain pending, owned by
+the implementation lead/project maintainer respectively.
