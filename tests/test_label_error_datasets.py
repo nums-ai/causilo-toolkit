@@ -1,12 +1,12 @@
 """Tiny original-format fixtures; these are not benchmark datasets."""
 import hashlib
+import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
 
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split
 
 from tfm_toolkit.tools.evaluation.label_error_detection.datasets import (
     ADULT_COLUMNS, BEAN_COLUMNS, CAR_COLUMNS, COMPAS_COLUMNS, CREDIT_COLUMNS,
@@ -14,8 +14,11 @@ from tfm_toolkit.tools.evaluation.label_error_detection.datasets import (
 )
 
 
+@unittest.skipUnless(all(importlib.util.find_spec(p) for p in ("sklearn", "openpyxl")),
+                     "optional dataset benchmark dependencies")
 class DatasetContracts(unittest.TestCase):
     def test_all_random_splits_preserve_source_rows_and_truth(self):
+        from sklearn.model_selection import train_test_split
         specs = [
             ("credit_fraud", "creditcard.csv", CREDIT_COLUMNS, "Class", [0, 1], False),
             ("mushrooms", "agaricus-lepiota.data", MUSHROOM_COLUMNS, "target", ["e", "p"], True),
@@ -36,9 +39,10 @@ class DatasetContracts(unittest.TestCase):
                 result = load_aqua_dataset(name, temp)
                 train, test = train_test_split(np.arange(40), test_size=.15, random_state=1,
                                                shuffle=True, stratify=source[target])
+                self.assertEqual(result.classes, tuple(range(len(result.manifest["class_labels"]))))
                 self.assertEqual(result.test_ids, tuple(f"{name}/{filename}:row:{i}" for i in test))
                 self.assertEqual(result.train_ids, tuple(f"{name}/{filename}:row:{i}" for i in train))
-                expected = pd.Index(result.classes).get_indexer(source[target].iloc[test])
+                expected = pd.Index(result.manifest["class_labels"]).get_indexer(source[target].iloc[test])
                 np.testing.assert_array_equal(result.y_test, expected)
                 self.assertEqual(set(result.train_ids) & set(result.test_ids), set())
                 self.assertEqual(result.manifest["source_sha256"][filename], hashlib.sha256(before).hexdigest())

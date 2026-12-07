@@ -159,7 +159,7 @@ def load_aqua_dataset(name: str, directory: str | Path, *, adult_test_header: st
     return TabularDataset(
         table.iloc[train_positions].reset_index(drop=True), encoded.iloc[train_positions].reset_index(drop=True),
         table.iloc[test_positions].reset_index(drop=True), encoded.iloc[test_positions].reset_index(drop=True),
-        train_ids, test_ids, classes, manifest,
+        train_ids, test_ids, tuple(range(len(classes))), manifest,
     )
 
 

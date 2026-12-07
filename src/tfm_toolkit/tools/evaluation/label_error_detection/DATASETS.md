@@ -31,7 +31,8 @@ including `score_factor` as a feature; substituting raw COMPAS is incompatible.
 Dry Bean's original column spellings include `AspectRation` and `roundness`.
 All other features remain raw. Fit all feature preprocessing on each OOF
 training context, then apply it to held-out rows. The loader encodes labels in
-sorted source-label order, recorded in `classes` and the manifest.
+sorted source-label order, recorded in `manifest["class_labels"]`.
+`classes` contains the encoded integer IDs matching `y_train` and `y_test`.
 
 Adult keeps official file membership. Upstream's `read_csv(header=1, names=...)`
 skips the leading comment **and first actual test record**. The default

@@ -108,7 +108,7 @@ passing contract smoke cannot satisfy adoption.
 
 ### Reproduce a cache evaluation
 
-Install `cleanlab==2.9.0 scikit-learn==1.7.2`, then:
+Install `python -m pip install -e '.[label-error-benchmark]'`, then:
 
 ```sh
 python -m tfm_toolkit.tools.evaluation.label_error_detection.benchmark cache.json --output result.json
@@ -121,6 +121,41 @@ queue: flagged rows first, then unflagged rows, each by self-confidence with
 stable input-order ties. This fills the identical review budget even when the
 filter flags fewer rows. AP uses the corresponding two-tier score. Full baseline arbitration and downstream evaluation remain pending.
 The output explicitly lists missing adoption evidence and cannot pass the gate.
+
+### Dataset preparation, correction, and aggregate acceptance
+
+[Dataset preparation](DATASETS.md) reconstructs all six outer splits from
+original prepared files, records hashes and stable source IDs, and builds
+observed-label grouped OOF folds. It preserves raw features for fold-local
+estimator preprocessing. It does not certify arbitrary supplied files as the
+published full datasets; approved source hashes/row counts are still required.
+
+The evaluator-only `downstream.evaluate_corrections` accepts original training
+labels separately from observed labels, a full positional ranking for every
+arm, untouched held-out features/labels, a fresh estimator factory, and explicit
+class order. It restores original labels only inside each arm's equal budget;
+unreviewed planted errors stay noisy. It returns held-out log loss and timing,
+plus noisy and original-label reference fits. Detector suggestions are not used
+as ground truth.
+
+The strict aggregate checker consumes completed result records:
+
+```sh
+python -m tfm_toolkit.tools.evaluation.label_error_detection.aggregate results/*.json --output aggregate.json
+```
+
+Each record needs metadata `backend`, `dataset`, `mechanism`, `nominal_rate`,
+`seed`, data/split/OOF SHA256 identities, model version, execution mode and Git
+commit; outer-partition integrity evidence; every comparator; full pipeline time;
+and downstream log loss. The frozen protocol requires 144 cells per backend
+(6 datasets × 4 mechanisms × 2 rates × 3 seeds). Missing/duplicate cells fail.
+It chooses one fixed comparator per backend by pooled precision, computes
+paired dataset gains, and reports a seeded 95% bootstrap interval over datasets.
+The positive paired-gain check requires its lower bound above zero. The loss
+guard is conservative: no individual cell may degrade by more than 1% relative
+to the chosen comparator. These interpretations are fixed before quality runs.
+The checker never certifies a real-error claim: the separate audit requires
+human evidence review. Numeric records alone do not prove provenance.
 
 ### GPU Studio smoke
 

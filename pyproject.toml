@@ -12,10 +12,11 @@ dependencies = ["numpy>=1.26", "pandas>=2.2"]
 
 [project.optional-dependencies]
 causilo = ["causilo==1.5.1"]
+label-error-benchmark = ["cleanlab==2.9.0", "scikit-learn==1.7.2", "openpyxl==3.1.5"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 namespaces = false
 
 [tool.setuptools.package-data]
-"tfm_toolkit.tools.evaluation.label_error_detection" = ["README.md", "*.json", "*.sbatch"]
+"tfm_toolkit.tools.evaluation.label_error_detection" = ["*.md", "*.json", "*.sbatch"]
