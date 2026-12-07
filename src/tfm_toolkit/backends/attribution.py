@@ -254,8 +254,9 @@ class PreparedAttributionBackend:
         outputs = []
         for first in range(0, len(queries), self.native_batch_rows):
             chunk = queries.iloc[first:first + self.native_batch_rows]
-            native = pd.concat([chunk] + [chunk.iloc[[-1]]] * (self.native_batch_rows - len(chunk)),
-                               ignore_index=True)
+            positions = np.r_[np.arange(len(chunk)),
+                              np.repeat(len(chunk) - 1, self.native_batch_rows - len(chunk))]
+            native = chunk.iloc[positions].reset_index(drop=True)
             self.requests += 1
             self.scored_rows += len(native)
             result = callable_(native)

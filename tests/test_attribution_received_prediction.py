@@ -68,6 +68,19 @@ class ReceivedPredictionTests(unittest.TestCase):
                 runner.reference(lambda f: f.x, self.background, self.query, 1,
                                  expected_prediction=3.)
 
+    def test_reference_retains_actual_padded_native_costs(self):
+        prepared = PreparedAttributionBackend("regression", self.background.columns,
+            lambda frame: frame.x, native_batch_rows=4)
+        scalar = prepared.scalar_for(self.query)
+        with patch.object(runner, "REFERENCE_BUDGETS", (4,)):
+            _, history = runner.reference(scalar, self.background, self.query, 4,
+                expected_prediction=2., cost_counter=prepared)
+        stage = history[0]
+        self.assertEqual(stage["requests"], prepared.requests)
+        self.assertEqual(stage["scored_rows"], prepared.scored_rows)
+        self.assertEqual(stage["scored_rows"], 4 * stage["requests"])
+        self.assertGreater(stage["scored_rows"], stage["game_scored_rows"])
+
     def test_singleton_runner_never_requires_native_eight_row_call(self):
         sizes = []
         def predict(frame):

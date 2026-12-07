@@ -105,17 +105,21 @@ def audit_case(prepared, background, query, case, output, checkpoint=lambda: Non
                     "scored_rows": prepared.scored_rows - initial_rows}
     if not np.isfinite(prediction):
         raise ValueError("Original prediction must be finite.")
+    parity_requests, parity_rows = prepared.requests, prepared.scored_rows
     parity = validate_batch_game(scalar, background, query,
                                  samples=16, batch_size=BATCH_SIZE, seed=SEED)
+    parity.update(native_requests=prepared.requests - parity_requests,
+                  native_scored_rows=prepared.scored_rows - parity_rows)
     case["game_parity"] = parity
     if not parity["passed"]:
         raise ValueError(f"Mixed-mask batching changes the game: {parity['max_absolute_error']}")
     case["stage"] = "exact_enumeration"
     start = perf_counter()
+    oracle_requests, oracle_rows = prepared.requests, prepared.scored_rows
     exact = ExactShapley(scalar, background, batch_size=BATCH_SIZE).explain(query, expected_prediction=prediction)
     if not np.isclose(exact.prediction, prediction, rtol=1e-5, atol=1e-6):
         raise ValueError("Full-coalition game differs from the original prediction.")
-    if not np.isclose(exact.residual, 0., rtol=0., atol=1e-8):
+    if not np.isclose(exact.residual, 0., rtol=0., atol=1e-6 + 1e-5 * abs(prediction)):
         raise ValueError("Exact Shapley reconstruction residual exceeds numerical tolerance.")
     output["queries"].append({"dataset": dataset, "query": 0, "task": case["task"],
         "class_index": scalar.class_index, "class_label": scalar.class_label,
@@ -124,7 +128,9 @@ def audit_case(prepared, background, query, case, output, checkpoint=lambda: Non
         "baseline": exact.baseline, "oracle_values": exact.values.tolist(),
         "coalition_values": list(exact.coalition_values), "reference_converged": True,
         "game_parity": parity, "residual": exact.residual,
-        "oracle_cost": {"requests": exact.requests, "scored_rows": exact.scored_rows,
+        "oracle_cost": {"requests": prepared.requests - oracle_requests,
+                        "scored_rows": prepared.scored_rows - oracle_rows,
+                        "game_requests": exact.requests, "game_scored_rows": exact.scored_rows,
                         "elapsed_seconds": perf_counter() - start}})
     checkpoint()
     case["stage"] = "warm_methods"
@@ -166,7 +172,11 @@ def main():
     parser.add_argument("--commit")
     parser.add_argument("--source-sha256")
     parser.add_argument("--execution-id")
+    parser.add_argument("--native-batch-rows", type=int,
+                        help="Explicit fixed-shape padded execution mode, including original class/prediction binding")
     args = parser.parse_args()
+    if args.native_batch_rows is not None and args.native_batch_rows < 1:
+        parser.error("native-batch-rows must be positive")
     path = Path(args.output)
     if path.exists():
         parser.error("Output exists; choose a new pilot path.")
@@ -212,7 +222,7 @@ def main():
             prepared = predictor = None
             try:
                 start = perf_counter()
-                if task == "regression":
+                if task == "regression" and args.native_batch_rows is None:
                     backend = Causilo(task, device="cuda", random_state=SEED, **MODEL_OPTIONS)
                     predictor = Predictor(backend=backend).fit(context, labels)
                     provenance = {"backend": "causilo", "package_version": version("causilo"),
@@ -222,7 +232,7 @@ def main():
                     prepared = _SharedRegression(predictor, provenance)
                 else:
                     prepared = prepare_attribution_backend("causilo", task, context, labels,
-                        device="cuda", seed=SEED, **MODEL_OPTIONS)
+                        device="cuda", seed=SEED, native_batch_rows=args.native_batch_rows, **MODEL_OPTIONS)
                 case["model_setup_seconds"] = perf_counter() - start
                 case["model"] = prepared.provenance
                 audit_case(prepared, context.iloc[:32], query, case, output,

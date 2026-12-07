@@ -123,3 +123,27 @@ Never relax tolerance or infer conformance from a new dispatch mode's agreement
 without recording its own original prediction and native-singleton deltas.
 All 51 x 3 backend acceptance, exact and full-width references, and matched
 latency remain outstanding. Goal stays active.
+
+## Fixed-shape evidence and next actual explanation pilot
+
+Job 4601 terminal FAILED after 3m23s: all 76 remote tests passed, four native
+configurations measured, eight strict configurations failed before parity
+(reduced-precision split-K control requires cuBLASLt). Native cache on/off
+changes singleton predictions; repeated singleton inputs were stable. Native
+cache-on own-game padding audits at N32 and N256 passed both tasks. At N256
+maximum mixed/reverse regression error was 1.169e-7, classification zero;
+original-native-singleton deltas remain up to .004474 and .000168 respectively.
+Retained raw evidence and external scheduler receipt are in chat outputs.
+
+Factory now supports explicit native_batch_rows mode before class binding,
+counts all padding, preserves original schema and returns requested indices.
+Default native dispatch remains unchanged. Launcher fixed256 runs both task
+exact games plus all four methods, with original prediction from that mode.
+Logical game costs and actual native padded costs are separate for parity,
+oracle, reference and warm requests. Current focused backend/received/pilot
+checks: 29 passed. Fullrunner now defaults to singleton and saved full-width
+references must reproduce and reconstruct the received prediction.
+Submit fixed256 from clean committed source with fresh fingerprint/request;
+check squeue, one outstanding job only, monitor to terminal. Next require
+actual model baselines, other backends, and full TabArena benchmark. No mode
+compatibility or attribution speed claim follows solely from the padding probe.

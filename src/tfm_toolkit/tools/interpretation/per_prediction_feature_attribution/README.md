@@ -317,3 +317,24 @@ Native/cache-on configurations additionally audit fixed native shapes 32 and
 predictions. This is an explicitly different dispatch game; its differences
 from native singleton predictions and all padding costs are retained. Passing
 this diagnostic alone does not authorize a fidelity or latency claim.
+
+Job 4601 (request `52763e8338f341e29db18215d2c3bc68`, source `078eb254`)
+passed all 76 remote tests. All four native task/cache configurations measured
+failed mixed-batch parity; repeated singletons were stable. Eight strict
+configurations failed fitting because disabling split-K requires cuBLASLt in
+the installed Torch configuration. Their parity remains unmeasured.
+The native/cache-on fixed-shape probes passed their own-game checks for both
+tasks at N=32 and N=256. Maximum mixed/reversed errors were 2.34e-7 for
+regression and zero for classification. Original singleton prediction deltas
+remain nonzero and are retained in the diagnostic.
+
+An optional `native_batch_rows=N` backend-factory option selects that explicit
+fixed-shape execution mode. It pads every partial native call with its last
+row, trims returned padding, and applies the mode before original class and
+probability binding. All native calls and padding rows are counted. Default
+`None` retains native SDK dispatch. `fixed32` and `fixed256` launcher modes
+exercise actual exact games and pinned baselines within the selected mode;
+they do not explain an earlier prediction obtained with native singleton
+dispatch. The residual guard uses the same numerical endpoint tolerance as
+parity, and retains the measured residual. Every live workload must still
+validate mixed masks for its fitted model and queries.

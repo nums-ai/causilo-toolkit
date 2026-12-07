@@ -31,9 +31,11 @@ def save(path, payload):
     temporary.replace(path)
 
 
-def reference(predict, background, query, batch_size, *, expected_prediction=None):
+def reference(predict, background, query, batch_size, *, expected_prediction=None, cost_counter=None):
     history = []
     for budget in REFERENCE_BUDGETS:
+        initial_requests = cost_counter.requests if cost_counter else 0
+        initial_rows = cost_counter.scored_rows if cost_counter else 0
         start = perf_counter()
         explanations = [PermutationShapley(predict, background,
                     permutations=max(1, budget // (2 * (len(background.columns) + 1))),
@@ -46,8 +48,10 @@ def reference(predict, background, query, batch_size, *, expected_prediction=Non
                         "baselines": [r.baseline for r in explanations],
                         "predictions": [r.prediction for r in explanations],
                         "residuals": [r.residual for r in explanations],
-                        "requests": sum(r.requests for r in explanations),
-                        "scored_rows": sum(r.scored_rows for r in explanations),
+                        "requests": cost_counter.requests - initial_requests if cost_counter else sum(r.requests for r in explanations),
+                        "scored_rows": cost_counter.scored_rows - initial_rows if cost_counter else sum(r.scored_rows for r in explanations),
+                        "game_requests": sum(r.requests for r in explanations),
+                        "game_scored_rows": sum(r.scored_rows for r in explanations),
                         "elapsed_seconds": perf_counter() - start, **agreement})
         if agreement["converged"]:
             return np.mean(vectors, axis=0), history
@@ -84,20 +88,26 @@ def run_dataset(row, args, payload):
             parity = float(np.max(np.abs(repeated - prediction)))
             if not np.allclose(repeated, prediction, rtol=1e-5, atol=1e-6):
                 raise ValueError(f"Singleton/batch prediction mismatch: {parity}")
+            parity_requests, parity_rows = prepared.requests, prepared.scored_rows
             game_parity = validate_batch_game(scalar, donors, query, batch_size=args.batch_size)
+            game_parity.update(native_requests=prepared.requests - parity_requests,
+                               native_scored_rows=prepared.scored_rows - parity_rows)
             status.setdefault("game_parity", []).append({"query": position, **game_parity})
             if not game_parity["passed"]:
                 raise ValueError(f"Mixed-mask batching changes the game: {game_parity['max_absolute_error']}")
             if n <= 10:
+                oracle_requests, oracle_rows = prepared.requests, prepared.scored_rows
                 oracle_start = perf_counter()
                 oracle = ExactShapley(scalar, donors, batch_size=args.batch_size).explain(query, expected_prediction=prediction)
                 if not np.isclose(oracle.prediction, prediction, rtol=1e-5, atol=1e-6):
                     raise ValueError("Full-coalition prediction differs from the returned prediction.")
                 expected, history = oracle.values.to_numpy(), None
-                oracle_cost = {"requests": oracle.requests, "scored_rows": oracle.scored_rows,
+                oracle_cost = {"requests": prepared.requests - oracle_requests,
+                               "scored_rows": prepared.scored_rows - oracle_rows,
+                               "game_requests": oracle.requests, "game_scored_rows": oracle.scored_rows,
                                "elapsed_seconds": perf_counter() - oracle_start}
             else:
-                expected, history = reference(scalar, donors, query, args.batch_size, expected_prediction=prediction)
+                expected, history = reference(scalar, donors, query, args.batch_size, expected_prediction=prediction, cost_counter=prepared)
                 oracle_cost = {k: sum(stage[k] for stage in history)
                                for k in ("requests", "scored_rows", "elapsed_seconds")}
             query_record = {"dataset": row["dataset_name"], "query": position,
