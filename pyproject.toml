@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "causilo-toolkit"
+version = "0.1.0"
+description = "Forecasting tools powered by Causilo"
+readme = "README.md"
+requires-python = ">=3.10,<3.15"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = ["causilo>=1.5.1", "numpy", "pandas>=2"]
+
+[project.scripts]
+causilo-toolkit = "causilo_toolkit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
