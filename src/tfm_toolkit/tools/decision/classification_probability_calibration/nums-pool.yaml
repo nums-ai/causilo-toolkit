@@ -1,0 +1,18 @@
+# Prepared/unsubmitted. Preview with --gpus 8; never add custom CPU/RAM/time keys.
+# Allocation profile is measured by pool.py; the command has an 8-hour envelope.
+# Override command with bash .../pool.sh --config PATH --plan PATH, or the
+# prepared provider bootstrap. Provider setup is external to this generic job.
+version: 2
+workspace: /workspace
+results: /results
+environment: tabular-eval-runtime:v1
+caches:
+  - id: beyondarena-inputs:v1
+    target: /inputs/beyondarena
+    read_only: true
+    shared: true
+  - id: causilo-1-5-checkpoints:v1
+    target: /inputs/causilo-weights
+    read_only: true
+    shared: true
+command: [bash, src/tfm_toolkit/tools/decision/classification_probability_calibration/pool.sh]
