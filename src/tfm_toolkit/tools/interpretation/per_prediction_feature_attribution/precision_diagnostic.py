@@ -189,6 +189,7 @@ def worker(args):
             start = perf_counter()
             prepared = prepare_attribution_backend("causilo", task, context, labels,
                                                     device="cuda", seed=SEED, **options)
+            payload["precision"]["after_fit"] = precision_snapshot(torch)
             payload["model_setup_seconds"] = perf_counter() - start
             payload["model"] = prepared.provenance
             scalar = prepared.scalar_for(query)
@@ -205,6 +206,7 @@ def worker(args):
             payload["all_checks_within_tolerance"] = (measured["all_checks_within_tolerance"]
                 and payload["original_prediction_check"]["passed"])
             payload["native_requests"], payload["native_scored_rows"] = prepared.requests, prepared.scored_rows
+            payload["precision"]["after_predict"] = precision_snapshot(torch)
             payload["peak_cuda_bytes"] = torch.cuda.max_memory_allocated()
         payload.update(status="completed", phase="finished")
         _save(path, payload)
