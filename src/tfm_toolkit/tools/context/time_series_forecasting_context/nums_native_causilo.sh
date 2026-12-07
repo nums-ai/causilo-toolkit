@@ -38,6 +38,13 @@ if [[ "$mode" == pool ]]; then
         exit 2
     fi
     export TFM_COMMIT
+    shard_count=${TFM_POOL_SHARD_COUNT:-8}
+    shard_offset=${TFM_POOL_SHARD_OFFSET:-0}
+    if [[ ! "$shard_count" =~ ^[1-9][0-9]*$ || ! "$shard_offset" =~ ^(0|[1-9][0-9]*)$ ]] \
+        || (( shard_count % 8 != 0 || shard_offset % 8 != 0 || shard_offset + 8 > shard_count )); then
+        echo 'Pool shard count and offset must select eight consecutive shards aligned to an eight-shard group.' >&2
+        exit 2
+    fi
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/tfm-forecast.XXXXXXXX")
 base=${TFM_PILOT_PYTHON:-/opt/ts-eval/runtime/venv/bin/python}
@@ -111,12 +118,13 @@ if [[ "$mode" == pool ]]; then
         mkdir "$output/$replay_arm"
         pids=()
         for index in "${!devices[@]}"; do
+            shard=$((shard_offset + index))
             CUDA_VISIBLE_DEVICES="${devices[index]}" "$base" -m "$module.experiment" \
                 --gift-repo "$gift" --data-root "$scratch/arrow" --data-revision "$data_revision" \
                 --arm "$arm" --device cuda "${configurations[@]}" --batch-size 4 --repeats 3 \
-                --group-shard-index "$index" --group-shard-count 8 \
-                "--$replay_arm" --output "$output/$replay_arm/shard-$index" \
-                >"$output/$replay_arm/shard-$index.log" 2>&1 &
+                --group-shard-index "$shard" --group-shard-count "$shard_count" \
+                "--$replay_arm" --output "$output/$replay_arm/shard-$shard" \
+                >"$output/$replay_arm/shard-$shard.log" 2>&1 &
             pids+=("$!")
         done
         arm_failed=0

@@ -163,7 +163,8 @@ def merge_reports(repository, reports):
     if not reports:
         raise ValueError("Supply at least one scored shard")
     first = reports[0]["run"]
-    ignored = {"job_id", "initialization_seconds", "group_shard_index", "group_shard_count", "pool_receipt"}
+    receipt_fields = ("pool_receipt", "pool_receipts")
+    ignored = {"job_id", "initialization_seconds", "group_shard_index", "group_shard_count", *receipt_fields}
     settings = {k: v for k, v in first.items() if k not in ignored}
     rows, execution = {}, []
     for report in reports:
@@ -178,8 +179,7 @@ def merge_reports(repository, reports):
             "job_id": metadata["job_id"], "initialization_seconds": metadata["initialization_seconds"],
             "configurations": list(configurations),
         }
-        if "pool_receipt" in metadata:
-            record["pool_receipt"] = metadata["pool_receipt"]
+        record.update({key: metadata[key] for key in receipt_fields if key in metadata})
         if "first_process_forecasts" in report:
             record["first_process_forecasts"] = report["first_process_forecasts"]
         execution.append(record)

@@ -275,3 +275,13 @@ Get the job and request IDs from `nums status` for the fetched run. The
 scorer records the receipt alongside the worker metadata and forecast
 metrics. Merge completed scored tranches into one report per arm before
 applying the full gate.
+
+If one configuration exceeds the wall-clock budget, run disjoint groups
+of eight shards. Set `TFM_POOL_SHARD_COUNT` to the total number of shards
+and `TFM_POOL_SHARD_OFFSET` to the first shard in this job in the same
+`env` command that sets `TFM_COMMIT`. For example, use a total of 16
+and offsets 0 and 8 in two jobs. Keep the same configuration selection
+and settings across all offsets. Score each arm with all 16 raw
+`--run` paths and both `--pool-receipt JOB_ID REQUEST_ID` pairs.
+The scorer accepts every shard exactly once and combines the raw
+times into the original batch order.
