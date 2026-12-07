@@ -382,3 +382,23 @@ The extended real CPU scorer/dataflow preflight at `533e621` also passed OpenML
 0.15.1 scratch-cache initialization and the same official loss controls (1.29 s,
 205 MiB peak RSS). The loader's root-cache API is now exercised against the real
 pinned package before retrying an allocated model job.
+
+Session hardening now requires integer seeds so reference restoration cannot
+redraw mutable/random transforms. Kumo retains CPU labels in prepared callbacks
+and creates target tensors only during activation. TabPFN 10.3's default built-model
+cache is disabled; its explicit session binds public in-memory `ModelSpecs` after
+the initial load, retains original checkpoint paths for provenance, and asserts
+that subsequent fits preserve the loaded network objects. Per-context categorical
+positions are copied and refreshed under the lock. These paths remain subject to
+real-model parity preflight; ordinary adapters without a session keep their
+independent-estimator behavior.
+
+Official-data pilot job 4575 completed at `c0c4c21` on an H100 with one eligible
+OpenML task 363612 (airfoil, dataset 46904 v9), official repeat 0/fold 0 and MCAR10.
+All toolkit, median/mode and native routes completed. Saved records report
+categorical macro-F1 0.824444 versus 0.018182 for median/mode; toolkit downstream
+RMSE 2.444367 versus native 2.378362 (about 2.78% higher), exceeding the 1% guard
+on this pilot. Stronger pinned comparator results remain absent. This is one of
+102 required masks for Causilo only, not full adoption success. Use
+`evaluate_saved_mixed` to recheck the bound inputs, regenerated masks, observed
+preservation, reconstruction and official loss from retained predictions on CPU.

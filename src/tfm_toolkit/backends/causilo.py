@@ -1,6 +1,8 @@
 """Optional local Causilo adapter."""
 
 from collections.abc import Callable
+from copy import deepcopy
+from numbers import Integral
 from typing import Any, Literal
 
 import pandas as pd
@@ -51,10 +53,15 @@ class Causilo:
             estimator.fit(X_context, fit_labels)
             invoke = lambda operation: operation(estimator)
         else:
+            options = deepcopy(self.model_options)
+            seed = options.setdefault('random_state', 42)
+            if isinstance(seed, bool) or not isinstance(seed, Integral):
+                raise ValueError('Backend sessions require an integer random_state.')
+            options['random_state'] = int(seed)
             features, labels = X_context.copy(deep=True), fit_labels.copy(deep=True)
             estimator, invoke = self.session.prepare(
-                ('causilo', self.task), self.model_options,
-                lambda: estimator_class(**self.model_options), lambda model: model.fit(features, labels))
+                ('causilo', self.task), options,
+                lambda: estimator_class(**options), lambda model: model.fit(features, labels))
         if self.capture_provenance:
             from causilo.model_selection import checkpoint_files
             source = estimator._engine.source

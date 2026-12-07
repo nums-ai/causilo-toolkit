@@ -20,6 +20,9 @@ class KumoTabular:
             raise ValueError('Kumo task must be classification or regression.')
         if isinstance(n_estimators, bool) or not isinstance(n_estimators, Integral) or n_estimators < 1:
             raise ValueError('n_estimators must be a positive integer.')
+        if isinstance(random_state, bool) or not isinstance(random_state, Integral):
+            raise ValueError('Kumo random_state must be an integer.')
+        random_state = int(random_state)
         self.session = session
         self.capture_provenance = capture_provenance
         self.task, self.device, self.size = task, device, size
@@ -48,11 +51,11 @@ class KumoTabular:
             codes, classes = pd.factorize(y_context, sort=False)
             mapping = {f'__tfm_class_{i}': value for i, value in enumerate(classes)}
             labels['target'] = [f'__tfm_class_{i}' for i in codes]
-        targets = sdm.TableTensor.from_pandas(
-            labels, stypes={'target': 'categorical' if mapping else 'numerical'}, device=self.device)
         def create_model():
             return sdm.models.KumoTabular(task=self.task, size=self.size, device=self.device)
         def fit_model(model):
+            targets = sdm.TableTensor.from_pandas(
+                labels, stypes={'target': 'categorical' if mapping else 'numerical'}, device=self.device)
             model.fit(x=table(X_context), y=targets, num_estimators=self.n_estimators,
                       generator=torch.Generator(device=self.device).manual_seed(self.random_state))
         if self.session is None:

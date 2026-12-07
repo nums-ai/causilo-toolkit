@@ -163,30 +163,60 @@ class AdapterTests(unittest.TestCase):
 
     def test_tabpfn_session_updates_each_context_categorical_positions(self):
         class Estimator:
+            model_path = 'checkpoint.safetensors'
             @classmethod
             def create_default_for_version(cls, version, **options):
                 return cls()
             def set_params(self, **options):
-                self.categories = options['categorical_features_indices']
+                for key, value in options.items():
+                    setattr(self, key, value)
+                if 'categorical_features_indices' in options:
+                    self.categories = options['categorical_features_indices']
                 return self
             def fit(self, X, y):
                 expected = [i for i, d in enumerate(X.dtypes) if not pd.api.types.is_numeric_dtype(d)]
                 if self.categories != expected:
                     raise AssertionError('Wrong context categorical positions')
                 self.value = y.mean()
+                self.models_ = [spec.model for spec in self.model_path] if isinstance(self.model_path, list) else [object()]
+                self.configs_ = [{}]
+                self.inference_config_ = {'native_guard': 10}
             def predict(self, X, **kwargs):
                 return [self.value] * len(X)
         modules = {'tabpfn': types.SimpleNamespace(TabPFNClassifier=Estimator, TabPFNRegressor=Estimator),
-                   'tabpfn.constants': types.SimpleNamespace(ModelVersion=types.SimpleNamespace(V3_5='v3.5'))}
+                   'tabpfn.constants': types.SimpleNamespace(ModelVersion=types.SimpleNamespace(V3_5='v3.5')),
+                   'tabpfn.base': types.SimpleNamespace(ModelSpecs=lambda **kwargs: types.SimpleNamespace(**kwargs))}
         session = BackendSession()
         first_X = pd.DataFrame({'cat': ['a', 'b'], 'x': [1., 2.]})
         second_X = pd.DataFrame({'x': [1., 2.]})
+        positions = [0]
         with patch.dict(sys.modules, modules):
-            first = TabPFN('regression', session=session).prepare(first_X, pd.Series([0., 2.]))
-            second = TabPFN('regression', session=session).prepare(second_X, pd.Series([8., 10.]))
+            first = TabPFN('regression', session=session, categorical_features_indices=positions).prepare(first_X, pd.Series([0., 2.]))
+            positions[:] = [99]
+            # A different derived schema may share weights, while each closure
+            # retains a copy of its own categorical positions.
+            second = TabPFN('regression', session=BackendSession()).prepare(second_X, pd.Series([8., 10.]))
             self.assertEqual(first(first_X).tolist(), [1., 1.])
             self.assertEqual(second(second_X).tolist(), [9., 9.])
-        self.assertEqual(session.statistics()['model_instances'], 1)
+            auto_session = BackendSession()
+            auto_first = TabPFN('regression', session=auto_session).prepare(first_X, pd.Series([0., 2.]))
+            auto_second = TabPFN('regression', session=auto_session).prepare(second_X, pd.Series([8., 10.]))
+            self.assertEqual(auto_first(first_X).tolist(), [1., 1.])
+            self.assertEqual(auto_second(second_X).tolist(), [9., 9.])
+            self.assertEqual(auto_session.statistics()['model_instances'], 1)
+
+    def test_sessions_require_reproducible_integer_seeds(self):
+        class Estimator:
+            def __init__(self, **kwargs):
+                raise AssertionError('Seed guard must run before model construction')
+        module = types.SimpleNamespace(CausiloRegressor=Estimator, CausiloClassifier=None)
+        X = pd.DataFrame({'x': [1., 2.]})
+        with patch.dict(sys.modules, {'causilo': module}):
+            for seed in [None, True, np.random.default_rng(1)]:
+                with self.assertRaisesRegex(ValueError, 'integer random_state'):
+                    Causilo('regression', random_state=seed, session=BackendSession()).prepare(X, pd.Series([1., 2.]))
+        with self.assertRaisesRegex(ValueError, 'integer'):
+            KumoTabular('regression', random_state=None, session=BackendSession())
 
 
 if __name__ == '__main__':
