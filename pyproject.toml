@@ -16,3 +16,6 @@ causilo = ["causilo==1.5.1"]
 [tool.setuptools.packages.find]
 where = ["src"]
 namespaces = false
+
+[tool.setuptools.package-data]
+"tfm_toolkit.tools.evaluation.label_error_detection" = ["README.md", "*.json", "*.sbatch"]

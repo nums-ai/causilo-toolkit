@@ -102,7 +102,7 @@ passing contract smoke cannot satisfy adoption.
   reducing coverage.
 - Real-error claims additionally require at least 5 additional confirmed errors
   per 100 reviews in a separately adjudicated audit. Source and permissions are
-  not selected in Notion. Two blinded reviewers adjudicate the union of queues
+  not selected in Notion. Start from the [audit manifest](audit_manifest.template.json). Two blinded reviewers adjudicate the union of queues
   and random control rows; a third resolves disagreement. Ambiguous rows count
   conservatively as unconfirmed. Synthetic recovery cannot establish this claim.
 
@@ -126,10 +126,12 @@ The output explicitly lists missing adoption evidence and cannot pass the gate.
 three-fold GPU Causilo probabilities with one estimator, seed 42, version 1.5.
 This checks a concrete probability execution mode, not AQuA performance.
 On node-05 read `/home/dooho/AGENTS.md`, activate `/opt/gpu-studio/use.sh`, check
-`squeue --me`, and submit [studio.sbatch](studio.sbatch) with worker-accessible
+`squeue --me`, and use `studio submit --dry-run` followed by `studio submit` for a wrapper
+request based on [studio.sbatch](studio.sbatch), with worker-accessible
 `TFM_CHECKOUT`, prepared `TFM_PYTHON`, and `TFM_OUTPUT` paths. The current Studio
 workspace root is `/home`; `/studio/dooho` is absent. Request one GPU, 4 CPUs,
-24 GB and 15 minutes. Keep at most one outstanding job from this chat, monitor
+24 GB and 15 minutes. Direct `sbatch` is disabled by the current scheduler policy.
+Keep at most one outstanding job from this chat, monitor
 through terminal state, and reuse saved probabilities for CPU evaluation.
 
 ## Sources & license

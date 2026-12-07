@@ -1,0 +1,36 @@
+{
+  "status": "not_selected_not_adjudicated",
+  "source": {
+    "name": null,
+    "revision": null,
+    "provenance_url": null,
+    "permission_evidence": null,
+    "manifest_sha256": null,
+    "row_id_column": null,
+    "label_column": null
+  },
+  "ranking_freeze": {
+    "candidate_commit": null,
+    "comparator": null,
+    "backend_model_and_mode": null,
+    "oof_cache_sha256": null,
+    "equal_review_budget": null,
+    "random_control_seed": 42,
+    "random_control_size": null,
+    "union_row_ids_sha256": null,
+    "blinding": "Do not expose ranking arm, rank, model suggestion, or other reviewer decisions."
+  },
+  "reviewers": {
+    "reviewer_1": null,
+    "reviewer_2": null,
+    "disagreement_adjudicator": null
+  },
+  "row_record_fields": [
+    "source_row_id", "evidence_reference", "reviewer_1_decision", "reviewer_2_decision",
+    "adjudicator_decision", "confirmed_original_error", "verified_correct_label",
+    "ambiguous_reason"
+  ],
+  "precision_rule": "Count ambiguous or unresolved rows as unconfirmed; count each arm at the same frozen review budget.",
+  "required_gain_confirmed_errors_per_100_reviews": 5,
+  "claim_allowed": false
+}
