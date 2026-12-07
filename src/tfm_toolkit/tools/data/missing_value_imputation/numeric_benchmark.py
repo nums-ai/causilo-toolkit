@@ -34,6 +34,7 @@ def main():
     method_group.add_argument('--comparator', choices=['tabimpute', 'matrixformer_plus'])
     parser.add_argument('--external-source', type=Path)
     parser.add_argument('--checkpoint', type=Path)
+    parser.add_argument('--checkpoint-root', type=Path, help='Explicit approved Causilo checkpoint bundle')
     parser.add_argument('--device', default='cpu')
     parser.add_argument('--repeats', type=int, default=20)
     parser.add_argument('--no-weight-reuse', action='store_true')
@@ -41,6 +42,8 @@ def main():
     args = parser.parse_args()
     if args.comparator and (args.external_source is None or args.checkpoint is None):
         parser.error('Comparators require --external-source and --checkpoint')
+    if args.checkpoint_root is not None and args.backend != 'causilo':
+        parser.error('--checkpoint-root requires --backend causilo')
     if args.repeats < 1 or (args.pilot_pairs is not None and args.pilot_pairs < 1):
         parser.error('Repeats and pilot pairs must be positive')
     manifest_path = Path(__file__).with_name('missbench_manifest.json')
@@ -73,6 +76,7 @@ def main():
         factory = None
     else:
         factory = PredictorFactory(args.backend, device=args.device, capture_provenance=True,
+                                   checkpoint_root=args.checkpoint_root,
                                    reuse_weights=not args.no_weight_reuse)
     def synchronize():
         if args.device.startswith('cuda'):
