@@ -59,7 +59,8 @@ def main():
                   device=args.device, job_id=os.getenv('SLURM_JOB_ID'),
                   nums_job_id=os.getenv('NUMS_JOB_ID'), checkpoint_root=str(args.checkpoint_root),
                   model_options=dict(model_version='1.5', n_estimators=1, random_state=42),
-                  git_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+                  git_commit=(os.getenv('TFM_TOOLKIT_COMMIT') or
+                              subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()),
                   python=platform.python_version(), versions={p: importlib.metadata.version(p)
                   for p in ['numpy', 'pandas'] + (['causilo', 'torch'] if args.backend == 'causilo' else [])},
                   config=dict(n_iter=1, train_rows=64, query_rows=16, columns=3,

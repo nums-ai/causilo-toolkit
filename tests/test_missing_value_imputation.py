@@ -78,5 +78,32 @@ class ImputationTests(unittest.TestCase):
             MissingValueImputer(lambda task: Predictor(backend=Bad())).fit(self.train)
 
 
+class MetricTests(unittest.TestCase):
+    def test_masked_column_normalization_and_degenerate_columns(self):
+        from tfm_toolkit.tools.data.missing_value_imputation.metrics import columnwise_nrmse
+        truth = np.array([[0., 1., 2.], [2., 1., 2.], [999., 1., 2.]])
+        prediction = truth.copy()
+        prediction[:2, 0] += 1
+        prediction[:, 1] += 1
+        prediction[2, 0] = -999.  # observed cells do not enter the metric
+        mask = np.ones(truth.shape, dtype=bool)
+        mask[2, 0] = False
+        result = columnwise_nrmse(truth, prediction, mask)
+        self.assertAlmostEqual(result['nrmse'], .5)  # scores [1, exact 0]; skip constant mismatch
+        self.assertEqual(result['scored_columns'], 2)
+        self.assertEqual(result['skipped_columns'], 1)
+
+    def test_low_variance_tolerance_and_empty_score_are_explicit(self):
+        from tfm_toolkit.tools.data.missing_value_imputation.metrics import columnwise_nrmse
+        truth = np.ones((2, 1), dtype=np.float32)
+        mask = np.ones((2, 1), dtype=bool)
+        result = columnwise_nrmse(truth, truth + .0001, mask)
+        self.assertEqual(result['nrmse'], 0.)
+        self.assertTrue(result['scorable'])
+        skipped = columnwise_nrmse(truth, truth + 1., mask)
+        self.assertEqual(skipped['nrmse'], 0.)
+        self.assertFalse(skipped['scorable'])
+
+
 if __name__ == '__main__':
     unittest.main()
