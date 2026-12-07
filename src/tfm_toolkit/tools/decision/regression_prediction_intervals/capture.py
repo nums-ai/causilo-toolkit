@@ -70,27 +70,35 @@ def serving_measurements(prepared,X_cal,y_cal,X_test,config,scale):
     import torch
     results={}
     for route in ("point","cqr","native_scaled_cqr"):
-        start=perf_counter()
-        tool=RegressionIntervals(prepared,quantiles=prepared.quantiles if route!="point" else None,
-            scale="native_width" if route=="native_scaled_cqr" else None,scale_floor=scale*1e-6).calibrate(X_cal,y_cal)
-        calibration_seconds=perf_counter()-start
+        try:
+            start=perf_counter()
+            tool=RegressionIntervals(prepared,quantiles=prepared.quantiles if route!="point" else None,
+                scale="native_width" if route=="native_scaled_cqr" else None,scale_floor=scale*1e-6).calibrate(X_cal,y_cal)
+            calibration_seconds=perf_counter()-start
+        except Exception as error:
+            for size in config["latency_batches"]:
+                results[f"{route}/batch{min(size,len(X_test))}"]={"phase":"calibration","rejected":f"{type(error).__name__}: {error}"}
+            continue
         base=prepared.predict if route=="point" else prepared.quantiles
         for size in config["latency_batches"]:
             query=X_test.iloc[:size]
-            for _ in range(config["warmup"]):
-                base(query);tool.predict(query)
-            timings={"base":[],"interval":[]}
-            for repeat in range(config["repeats"]):
-                calls=[("base",base),("interval",tool.predict)]
-                if repeat%2:
-                    calls.reverse()
-                for name,call in calls:
-                    torch.cuda.synchronize();start=perf_counter();call(query);torch.cuda.synchronize()
-                    timings[name].append((perf_counter()-start)*1000)
-            p95={k:float(np.percentile(v,95)) for k,v in timings.items()}
-            results[f"{route}/batch{len(query)}"]={"batch_rows":len(query),"repeats":config["repeats"],
-                "warmup":config["warmup"],"calibration_seconds":calibration_seconds,"p95_ms":p95,
-                "overhead_fraction":p95["interval"]/p95["base"]-1,"raw_ms":timings}
+            try:
+                for _ in range(config["warmup"]):
+                    base(query);tool.predict(query)
+                timings={"base":[],"interval":[]}
+                for repeat in range(config["repeats"]):
+                    calls=[("base",base),("interval",tool.predict)]
+                    if repeat%2:
+                        calls.reverse()
+                    for name,call in calls:
+                        torch.cuda.synchronize();start=perf_counter();call(query);torch.cuda.synchronize()
+                        timings[name].append((perf_counter()-start)*1000)
+                p95={k:float(np.percentile(v,95)) for k,v in timings.items()}
+                results[f"{route}/batch{len(query)}"]={"batch_rows":len(query),"repeats":config["repeats"],
+                    "warmup":config["warmup"],"calibration_seconds":calibration_seconds,"p95_ms":p95,
+                    "overhead_fraction":p95["interval"]/p95["base"]-1,"raw_ms":timings}
+            except Exception as error:
+                results[f"{route}/batch{len(query)}"]={"phase":"serving","rejected":f"{type(error).__name__}: {error}"}
     return results
 
 
@@ -107,30 +115,33 @@ def main():
     if hasattr(os,"sched_getaffinity"):
         os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:4])
     config=json.loads(args.config.read_text())
-    if config["backend"]!="causilo" or config["dataset"]!="concrete_compressive_strength":
-        raise ValueError("This development capture supports only approved Concrete/Causilo.")
+    backend=config["backend"]
+    if backend not in ("causilo","kumo","tabpfn") or config["dataset"]!="concrete_compressive_strength":
+        raise ValueError("This development capture supports only approved Concrete backend routes.")
     inventory=json.loads(args.inventory.read_text())
     if hashlib.sha256(json.dumps(inventory,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=INVENTORY_SHA256:
         raise ValueError("Inventory differs from the pinned protocol.")
     args.output.mkdir(parents=True,exist_ok=True)
     write_json(args.output/"inventory.json",inventory)
     ledger={"scope":config["scope"],"provenance_policy":"strict","inventory":"inventory.json",
-            "backends":["causilo"],"source_commit":args.source_commit,"request_id":args.request_id,"runs":[]}
+            "backends":[backend],"source_commit":args.source_commit,"request_id":args.request_id,"runs":[]}
     selected=set(config["split_ids"])
     valid={r["split_id"] for r in inventory["splits"] if r["dataset"]==config["dataset"]}
     if not selected or not selected <= valid:
         raise ValueError("Development split selection must be nonempty and within the pinned inventory.")
     for expected in inventory["splits"]:
         chosen=expected["dataset"]==config["dataset"] and expected["split_id"] in selected
-        ledger["runs"].append({"backend":"causilo","dataset":expected["dataset"],"split_id":expected["split_id"],
+        ledger["runs"].append({"backend":backend,"dataset":expected["dataset"],"split_id":expected["split_id"],
             "regime":expected["regime"],"status":"planned" if chosen else expected["status"],
             "reason":"prespecified development cohort" if chosen else expected["reason"]})
     ledger_path=args.output/"ledger.json"
     write_json(ledger_path,ledger)  # Predeclare before loading source outcomes.
     X,y,splits,receipt_hash,receipt=load_concrete(args.data)
-    checkpoint=args.weights/"hub/models--nums-ai--causilo-1.5/snapshots"/config["checkpoint_revision"]/"regressor/model.safetensors"
-    if file_hash(checkpoint)!=CHECKPOINT_SHA256:
-        raise ValueError("Causilo checkpoint checksum differs from the pinned pilot.")
+    checkpoint=(args.weights/"hub/models--nums-ai--causilo-1.5/snapshots"/config["checkpoint_revision"]/"regressor/model.safetensors"
+                if backend=="causilo" else args.weights/config["checkpoint_file"])
+    checkpoint_sha=config.get("checkpoint_sha256",CHECKPOINT_SHA256)
+    if file_hash(checkpoint)!=checkpoint_sha:
+        raise ValueError("Checkpoint checksum differs from the pinned configuration.")
     import torch
     if not torch.cuda.is_available():
         raise ValueError("A real allocated CUDA device is required for this capture.")
@@ -151,7 +162,17 @@ def main():
             proper,cal=train[proper_local],train[cal_local]
             torch.cuda.reset_peak_memory_stats()
             start=perf_counter()
-            prepared=CausiloCapture(X.iloc[proper],y.iloc[proper],checkpoint=checkpoint,seed=config["seed"])
+            if backend=="causilo":
+                prepared=CausiloCapture(X.iloc[proper],y.iloc[proper],checkpoint=checkpoint,seed=config["seed"])
+                sdk="causilo"
+            elif backend=="kumo":
+                from .backends.kumo import KumoCapture
+                prepared=KumoCapture(X.iloc[proper],y.iloc[proper],seed=config["seed"],n_estimators=config["n_estimators"])
+                sdk="structured-data-models"
+            else:
+                from .backends.tabpfn import TabPFNCapture
+                prepared=TabPFNCapture(X.iloc[proper],y.iloc[proper],checkpoint=checkpoint,seed=config["seed"],n_estimators=config["n_estimators"])
+                sdk="tabpfn"
             model_fit_seconds=perf_counter()-start
             records=[]
             ordinal={int(row):i for i,row in enumerate(train)}
@@ -166,14 +187,15 @@ def main():
                 "git_commit":args.source_commit,"request_id":args.request_id,
                 "job_id":os.environ.get("SLURM_JOB_ID",args.request_id),"job_id_type":"Slurm" if os.environ.get("SLURM_JOB_ID") else "NUMS request",
                 "capture_sha256":file_hash(Path(__file__)),"config":prepared.config,
-                "versions":{p:version(p) for p in ("causilo","torch","numpy","pandas","scikit-learn","MAPIE")},
+                "versions":{p:version(p) for p in (sdk,"torch","numpy","pandas","scikit-learn","MAPIE")},
                 "device":torch.cuda.get_device_name(),"allocated_cpus":os.environ.get("SLURM_CPUS_PER_TASK"),
                 "cpu_affinity":sorted(os.sched_getaffinity(0)),"checkpoint_revision":config["checkpoint_revision"],
-                "checkpoint_sha256":CHECKPOINT_SHA256,"dataset_receipt_sha256":receipt_hash,"dataset_receipt":receipt,
+                "checkpoint_sha256":checkpoint_sha,"dataset_receipt_sha256":receipt_hash,"dataset_receipt":receipt,
                 "asset_ref":config["asset_ref"],"submission_asset_manifest_sha256":config["asset_manifest_sha256"],
                 "model_fit_seconds":model_fit_seconds,"row_hashes":{k:digest(v) for k,v in (("proper_train",proper),("calibration",cal),("test",test))},
                 "rows":{"proper_train":len(proper),"calibration":len(cal),"test":len(test)},
-                "license":"UCI Concrete CC BY4.0; Yeh1998 DOI10.24432/C5PK67; noncommercial Causilo research"}
+                "license":config.get("license","UCI Concrete CC BY4.0; Yeh1998 DOI10.24432/C5PK67; noncommercial Causilo research"),
+                "external_reference":backend=="tabpfn"}
             verify_partition_provenance(predictions,metadata,expected,seed=config["seed"])
             if split_id==config["latency_split"]:
                 scale=float(np.subtract(*np.percentile(y.iloc[proper],[75,25])))

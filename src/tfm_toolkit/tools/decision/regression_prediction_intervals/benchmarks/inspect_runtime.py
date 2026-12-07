@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 packages={}
-for name in ("causilo","torch","numpy","pandas","scipy","scikit-learn","safetensors","huggingface-hub","psutil","MAPIE"):
+for name in ("causilo","structured-data-models","tabpfn","pyarrow","skrub","pydantic","pydantic-settings","lightgbm","torch","numpy","pandas","scipy","scikit-learn","safetensors","huggingface-hub","psutil","MAPIE"):
     try:packages[name]=metadata.version(name)
     except metadata.PackageNotFoundError:packages[name]=None
 result={"python":sys.version,"executable":sys.executable,"packages":packages,

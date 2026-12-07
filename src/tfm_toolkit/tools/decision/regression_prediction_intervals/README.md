@@ -217,8 +217,8 @@ benchmark provenance.
 
 The tool-owned `backends/causilo.py` research adapter exposes point and native
 P05/P50/P95 from the same fitted Causilo model. Shared Predictor/adapters remain
-unchanged. `capture.py` currently supports only the approved Concrete/Causilo
-cohort and preserves all other inventory entries as unrun/ineligible. It verifies
+unchanged. `capture.py` supports development Concrete captures with tool-owned
+backend adapters and preserves all other inventory entries as unrun/ineligible. It verifies
 source receipts and checkpoint SHA-256, records native medians/train ordinals,
 checks strict provenance, and measures batches 1/32/128 on the first split.
 
@@ -239,3 +239,20 @@ only; benchmark packages install into private scratch outside retained outputs. 
 requires `/proc` for resource monitoring. Results retain raw predictions privately
 and produce a strict dataset-equal evaluation; publish only approved aggregate
 metrics and provenance. This is a development capture, not full-goal completion.
+
+The checked 18-split Causilo cohort is recorded in
+[`results/cohort-4606.json`](results/cohort-4606.json). It reproduces point MAPIE
+bounds on 18/18 splits and symmetric CQR on 16/18, with two empty-band rejections
+retained. Native-scaled CQR does not meet the 5% score/width target; its width is
+0.70% worse than symmetric CQR at matched 90% on the 16 common diagnostic splits.
+Five of nine measured p95 cells exceed 10% overhead. No recommendation follows.
+
+For Kumo or the separate TabPFN v3.5 external research reference, pass
+`capture kumo` or `capture tabpfn` as the third/fourth arguments of `run.sh`.
+These use the frozen `concrete-<backend>.json` one-split smoke configurations,
+install pinned SDKs privately, download/checksum the pinned model into worker
+scratch, then disable Hub network access for inference. The TabPFN arm is for
+user-confirmed permitted professional noncommercial/internal research. Models
+and dataset rows are not redistributed. CPU-only preflight uses arguments
+`preflight all` with `nums-preflight.yaml` and zero GPUs. A preflight/import pass
+is not model validation; record completed capture evidence separately.

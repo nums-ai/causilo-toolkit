@@ -233,6 +233,21 @@ class IntervalTests(unittest.TestCase):
             for route in ("point","cqr"):
                 self.assertEqual(result[route]["max_absolute_bound_delta"],0.)
 
+    def test_serving_rejection_does_not_suppress_other_routes(self):
+        from tfm_toolkit.tools.decision.regression_prediction_intervals.capture import serving_measurements
+        class Prepared:
+            def predict(self,X):return pd.Series(0.,index=X.index)
+            def quantiles(self,X):return pd.DataFrame({"lower":-X.width,"upper":X.width},index=X.index)
+        calibration=pd.DataFrame({"width":[10.]*100})
+        labels=pd.Series([0.]*91+[-9.]*9)
+        query=pd.DataFrame({"width":[7.5]})
+        torch=SimpleNamespace(cuda=SimpleNamespace(synchronize=lambda:None))
+        with patch.dict(sys.modules,{"torch":torch}):
+            result=serving_measurements(Prepared(),calibration,labels,query,{"latency_batches":[1],"warmup":1,"repeats":2},1.)
+        self.assertIn("p95_ms",result["point/batch1"])
+        self.assertIn("rejected",result["cqr/batch1"])
+        self.assertIn("p95_ms",result["native_scaled_cqr/batch1"])
+
 
 if __name__ == "__main__":
     unittest.main()

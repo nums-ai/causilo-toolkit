@@ -13,7 +13,7 @@ from fixture parity or the Concrete pilot.
   partition policies; pinned inventory; MAPIE parity; independently validated
   asymmetric arms; fixed curves/matched-width diagnostics; train-defined
   slices; dataset-equal descriptive cohort aggregation; strict row provenance.
-- Validation: 23 offline tests pass with MAPIE 1.6.0. Installed wheel/example
+- Validation: 25 offline tests pass with MAPIE 1.6.0. Installed wheel/example
   checked during development. Re-run relevant checks after any source changes.
 - Measured evidence: `results/pilot-4528.json`. Causilo/H100 concrete r0f0 only;
   point coverage93.90%, CQR92.15%; exact MAPIE parity and **0% improvement**.
@@ -24,13 +24,22 @@ from fixture parity or the Concrete pilot.
   terminal, not running. The replacement uses committed NUMS staging from this
   tool’s benchmarks/nums.yaml; verify the new request handle before submitting
   anything else. Never duplicate a pending job due to an observation timeout.
-- The 18-split Concrete cohort is development only. Legacy capture has no native
-  median column/train ordinals, so does not meet strict full-capture provenance.
+- Studio4606 completed at e564d1a12c4199b112ccd2ae6926870fc9a7e6fd, request
+  b8ade34f6c814fb4a45e3c45cc266c3a. All18 Concrete splits passed strict replay,
+  including source receipts, official row order and calibration reconstruction.
+  Point matches MAPIE exactly on18/18; symmetric CQR matches on16/18 and rejects
+  empty intervals on2/18. Default asymmetric MAPIE remains valid on18/18.
+  Native-scaled CQR coverage91.13%, score0.66531, width0.46550; the asymmetric
+  baseline has91.37%,0.67412,0.48266. These are nominal descriptive aggregates,
+  not matched-coverage gains. Several native-route p95 overheads exceed10%.
+  This cohort does not establish adoption. All submitted jobs are terminal.
+  Actual isolated runtime is Torch2.15.0/Causilo1.5.1 on H10080GB;24 worker
+  contracts passed. Runtime114.04s; peak sampled group RSS3.28GB, budget24GiB.
 - Inventory:44 datasets/554 splits.98 IID splits fail the fixed20%/50-row rule;
   retain all as explicit exclusions.39 splits have group-time constraints.
 - Full assets are versioned and ready, but use committed source at `/workspace`
   and immutable inputs at `/inputs`; do not assume submission-host home paths.
-- Kumo and TabPFN capture/setup is prepared outside the package; no actual model
+- Kumo and TabPFN capture/setup is being integrated; no actual model
   result is claimed for either until a completed job and replay are checked.
   User confirmed TabPFN professional, permitted noncommercial research use.
 - Dataset terms audit:31 primary permission records;13 unresolved terms/scope

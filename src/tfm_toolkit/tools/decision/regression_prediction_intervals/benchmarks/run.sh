@@ -12,6 +12,7 @@ export TFM_SOURCE_COMMIT=${1:?Pass the archived source commit}
 export TFM_REQUEST_ID=${2:?Pass the prechosen NUMS request ID}
 export TFM_CAPTURE_OUTPUT="$output"
 export TFM_RUNTIME_PYTHON="$runtime_python"
+export TFM_BACKEND=${4:-causilo}
 seconds=840
 rss=24
 worker_args=()
