@@ -88,7 +88,7 @@ synthetic smoke predictions contain no user data.
 ## Evaluation
 
 [Contract tests](../../../../../tests/test_missing_value_imputation.py):
-`python -m unittest discover -s tests` (40 offline tests passed, including optional adapter and bounded-residency contracts).
+`python -m unittest discover -s tests` (41 offline tests passed, including optional adapter and bounded-residency contracts).
 [Smoke benchmark](benchmark.py):
 
 ```sh
@@ -236,7 +236,7 @@ the adapter does not bypass that gate. No provider source was copied into toolki
 
 ### Current evidence checkpoint
 
-CPU suite: 40 tests pass, including preservation, training-only context, masks,
+CPU suite: 41 tests pass, including preservation, training-only context, masks,
 categorical round trips, model sessions, official scoring and data/split integrity.
 A synthetic runner fixture and installed-wheel imports/manifests were also checked.
 
@@ -432,3 +432,12 @@ preservation and completion, categorical macro-F1 0.827302 versus median/mode
 0.018182, downstream RMSE 2.498086 versus native 2.620610 (-4.6754%). This passes
 the downstream guard for one pilot mask only. Strongest named mixed comparators
 and the remaining 101 masks have not been evaluated.
+
+`python -m tfm_toolkit.tools.data.missing_value_imputation.numeric_report
+--toolkit /runs/backend --tabimpute /runs/original
+--matrixformer-plus /runs/blend --output /runs/comparison.json` checks matching
+matrix hashes, manifests, physical GPU UUIDs and full sweep order. It reports
+dataset-weighted NRMSE, per-pattern means, dataset-paired bootstrap intervals,
+strongest fixed comparator and fastest quality-qualified comparator. Partial
+coverage or fewer than 20 warm sweeps cannot verify the numeric latency gate.
+Its numeric gate does not claim the separate mixed/all-backend success criterion.

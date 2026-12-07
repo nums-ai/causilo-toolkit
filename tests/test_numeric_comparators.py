@@ -51,3 +51,22 @@ class NumericComparatorContracts(unittest.TestCase):
                     main()
                 checked = subprocess.run(['bash', '-n', str(output)], capture_output=True, text=True)
                 self.assertEqual(checked.returncode, 0, checked.stderr)
+
+    def test_partial_numeric_report_cannot_pass_even_with_favorable_deltas(self):
+        from tfm_toolkit.tools.data.missing_value_imputation.numeric_report import compare
+        def run(name, error, seconds, uuid='same'):
+            row = dict(pair='EgyptianSkulls/MCAR', repeat=0, input_sha256={'missing.npy':'m','true.npy':'t'})
+            return dict(run=dict(backend=name, repeats=0, pilot=True, manifest_sha256='manifest', hardware={'uuid':uuid}),
+                        rows=[row], keys=[('EgyptianSkulls/MCAR',0)], good={('EgyptianSkulls/MCAR',0):row},
+                        complete={'EgyptianSkulls/MCAR'}, scores={'EgyptianSkulls/MCAR':error}, warm_p95=seconds)
+        candidate = run('causilo', .9, 1.)
+        references = [run('tabimpute',1.,2.), run('matrixformer_plus',1.01,3.)]
+        result = compare(candidate,references)
+        self.assertAlmostEqual(result['diagnostic_relative_nrmse_change'],-.1)
+        self.assertAlmostEqual(result['diagnostic_relative_warm_p95_change'],-.5)
+        self.assertFalse(result['numeric_gate_passed'])
+        references[0]['run']['hardware']['uuid']='other'
+        self.assertFalse(compare(candidate,references)['same_physical_gpu'])
+        references[0]['good']['EgyptianSkulls/MCAR',0]['input_sha256']['missing.npy']='different'
+        with self.assertRaisesRegex(ValueError,'different input'):
+            compare(candidate,references)
