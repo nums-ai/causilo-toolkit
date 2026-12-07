@@ -13,16 +13,17 @@ from fixture parity or the Concrete pilot.
   partition policies; pinned inventory; MAPIE parity; independently validated
   asymmetric arms; fixed curves/matched-width diagnostics; train-defined
   slices; dataset-equal descriptive cohort aggregation; strict row provenance.
-- Validation: 22 offline tests pass with MAPIE 1.6.0. Installed wheel/example
+- Validation: 23 offline tests pass with MAPIE 1.6.0. Installed wheel/example
   checked during development. Re-run relevant checks after any source changes.
 - Measured evidence: `results/pilot-4528.json`. Causilo/H100 concrete r0f0 only;
   point coverage93.90%, CQR92.15%; exact MAPIE parity and **0% improvement**.
   Unscaled point p95 overhead2.34%. No scaled-route serving claim.
 - Subsequent Studio attempts:4537 failed because isolated asset workers do not
   share submission-host `/home`; retained logs identify that exact error.
-  Retry4548 is the sole outstanding Studio job from this chat, last observed
-  PENDING/JobHeldUser. Query that same handle before any further submission;
-  do not restart or duplicate it merely because observation took a long time.
+  Retry4548 also terminated FAILED with the same missing-home error. Both are
+  terminal, not running. The replacement uses committed NUMS staging from this
+  tool’s benchmarks/nums.yaml; verify the new request handle before submitting
+  anything else. Never duplicate a pending job due to an observation timeout.
 - The 18-split Concrete cohort is development only. Legacy capture has no native
   median column/train ordinals, so does not meet strict full-capture provenance.
 - Inventory:44 datasets/554 splits.98 IID splits fail the fixed20%/50-row rule;

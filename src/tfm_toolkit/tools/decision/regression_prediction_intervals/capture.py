@@ -1,0 +1,201 @@
+"""Versioned isolated-worker development capture; currently Concrete/Causilo.
+
+Provider calls live in this tool's backends package. Raw data/predictions stay
+in private result storage; only aggregate evidence should be published.
+"""
+
+import argparse
+import gc
+import hashlib
+import json
+import os
+import pickle
+from importlib.metadata import version
+from pathlib import Path
+from time import perf_counter
+
+import numpy as np
+import pandas as pd
+
+from . import RegressionIntervals
+from .backends.causilo import CausiloCapture
+from .cohort import evaluate_cohort
+from .manifest import INVENTORY_SHA256
+from .protocol import calibration_partition, verify_partition_provenance
+
+CHECKPOINT_SHA256 = "0f4e40f1ca671dd5d85cbb159e7e638606274f02bc73cdf861265a10fedbf3be"
+
+
+def file_hash(path):
+    digest=hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda:stream.read(1024*1024),b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def write_json(path,value):
+    temporary=path.with_suffix(path.suffix+".tmp")
+    temporary.write_text(json.dumps(value,indent=2,allow_nan=False)+"\n")
+    temporary.replace(path)
+
+
+def load_concrete(root):
+    name="concrete_compressive_strength"
+    key=hashlib.sha256(json.dumps(name,separators=(',',':')).encode()).hexdigest()
+    folder=root/"published-sources/beyondarena"/key
+    receipt=json.loads((folder/"receipt.json").read_text())
+    if receipt["dataset"] != name:
+        raise ValueError("Dataset receipt identity mismatch.")
+    for filename in ("X.pkl","y.pkl","splits.json"):
+        declared=receipt["files"][filename]
+        expected=declared["sha256"] if isinstance(declared,dict) else declared
+        if file_hash(folder/filename) != expected:
+            raise ValueError(f"Dataset receipt checksum mismatch: {filename}")
+    with (folder/"X.pkl").open("rb") as stream:
+        X=pickle.load(stream)
+    with (folder/"y.pkl").open("rb") as stream:
+        y=pickle.load(stream)
+    if isinstance(y,pd.DataFrame) and y.shape[1]==1:
+        y=y.iloc[:,0]
+    if not isinstance(X,pd.DataFrame) or not isinstance(y,pd.Series) or not X.index.equals(y.index):
+        raise ValueError("Expected aligned published feature DataFrame and target Series.")
+    splits=json.loads((folder/"splits.json").read_text())
+    if not isinstance(splits,list):
+        raise ValueError("Expected the published split list.")
+    return X,y,{f"r{s['repeat']}f{s['fold']}":s for s in splits},file_hash(folder/"receipt.json"),receipt
+
+
+def serving_measurements(prepared,X_cal,y_cal,X_test,config,scale):
+    import torch
+    results={}
+    for route in ("point","cqr","native_scaled_cqr"):
+        start=perf_counter()
+        tool=RegressionIntervals(prepared,quantiles=prepared.quantiles if route!="point" else None,
+            scale="native_width" if route=="native_scaled_cqr" else None,scale_floor=scale*1e-6).calibrate(X_cal,y_cal)
+        calibration_seconds=perf_counter()-start
+        base=prepared.predict if route=="point" else prepared.quantiles
+        for size in config["latency_batches"]:
+            query=X_test.iloc[:size]
+            for _ in range(config["warmup"]):
+                base(query);tool.predict(query)
+            timings={"base":[],"interval":[]}
+            for repeat in range(config["repeats"]):
+                calls=[("base",base),("interval",tool.predict)]
+                if repeat%2:
+                    calls.reverse()
+                for name,call in calls:
+                    torch.cuda.synchronize();start=perf_counter();call(query);torch.cuda.synchronize()
+                    timings[name].append((perf_counter()-start)*1000)
+            p95={k:float(np.percentile(v,95)) for k,v in timings.items()}
+            results[f"{route}/batch{len(query)}"]={"batch_rows":len(query),"repeats":config["repeats"],
+                "warmup":config["warmup"],"calibration_seconds":calibration_seconds,"p95_ms":p95,
+                "overhead_fraction":p95["interval"]/p95["base"]-1,"raw_ms":timings}
+    return results
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config",type=Path,required=True)
+    parser.add_argument("--inventory",type=Path,required=True)
+    parser.add_argument("--data",type=Path,required=True)
+    parser.add_argument("--weights",type=Path,required=True)
+    parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--source-commit",required=True)
+    parser.add_argument("--request-id",required=True)
+    args=parser.parse_args()
+    if hasattr(os,"sched_getaffinity"):
+        os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:4])
+    config=json.loads(args.config.read_text())
+    if config["backend"]!="causilo" or config["dataset"]!="concrete_compressive_strength":
+        raise ValueError("This development capture supports only approved Concrete/Causilo.")
+    inventory=json.loads(args.inventory.read_text())
+    if hashlib.sha256(json.dumps(inventory,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=INVENTORY_SHA256:
+        raise ValueError("Inventory differs from the pinned protocol.")
+    args.output.mkdir(parents=True,exist_ok=True)
+    write_json(args.output/"inventory.json",inventory)
+    ledger={"scope":config["scope"],"provenance_policy":"strict","inventory":"inventory.json",
+            "backends":["causilo"],"source_commit":args.source_commit,"request_id":args.request_id,"runs":[]}
+    selected=set(config["split_ids"])
+    valid={r["split_id"] for r in inventory["splits"] if r["dataset"]==config["dataset"]}
+    if not selected or not selected <= valid:
+        raise ValueError("Development split selection must be nonempty and within the pinned inventory.")
+    for expected in inventory["splits"]:
+        chosen=expected["dataset"]==config["dataset"] and expected["split_id"] in selected
+        ledger["runs"].append({"backend":"causilo","dataset":expected["dataset"],"split_id":expected["split_id"],
+            "regime":expected["regime"],"status":"planned" if chosen else expected["status"],
+            "reason":"prespecified development cohort" if chosen else expected["reason"]})
+    ledger_path=args.output/"ledger.json"
+    write_json(ledger_path,ledger)  # Predeclare before loading source outcomes.
+    X,y,splits,receipt_hash,receipt=load_concrete(args.data)
+    checkpoint=args.weights/"hub/models--nums-ai--causilo-1.5/snapshots"/config["checkpoint_revision"]/"regressor/model.safetensors"
+    if file_hash(checkpoint)!=CHECKPOINT_SHA256:
+        raise ValueError("Causilo checkpoint checksum differs from the pinned pilot.")
+    import torch
+    if not torch.cuda.is_available():
+        raise ValueError("A real allocated CUDA device is required for this capture.")
+    failures=0
+    expected_lookup={(r["dataset"],r["split_id"]):r for r in inventory["splits"]}
+    for entry in ledger["runs"]:
+        if entry["status"]!="planned":
+            continue
+        split_id=entry["split_id"]
+        try:
+            expected=expected_lookup[(entry["dataset"],split_id)]
+            split=splits[split_id]
+            train,test=(np.asarray(split[k],dtype=np.int64) for k in ("train","test"))
+            digest=lambda rows:hashlib.sha256(np.asarray(rows,dtype='<i8').tobytes()).hexdigest()
+            if digest(train)!=expected["official_train_sha256"] or digest(test)!=expected["official_test_sha256"]:
+                raise ValueError("Published official split differs from pinned train/test hashes.")
+            proper_local,cal_local=calibration_partition(len(train),seed=config["seed"],regime=expected["regime"])
+            proper,cal=train[proper_local],train[cal_local]
+            torch.cuda.reset_peak_memory_stats()
+            start=perf_counter()
+            prepared=CausiloCapture(X.iloc[proper],y.iloc[proper],checkpoint=checkpoint,seed=config["seed"])
+            model_fit_seconds=perf_counter()-start
+            records=[]
+            ordinal={int(row):i for i,row in enumerate(train)}
+            for partition,rows in (("proper_train",proper),("calibration",cal),("test",test)):
+                native=prepared.native(X.iloc[rows])
+                records.append(pd.DataFrame({"partition":partition,"row_position":rows,
+                    "train_ordinal":[ordinal.get(int(row),-1) for row in rows],"y":y.iloc[rows].to_numpy(),
+                    "prediction":prepared.predict(X.iloc[rows]).to_numpy(),
+                    **{c:native[c].to_numpy() for c in ("lower","median","upper")}}))
+            predictions=pd.concat(records,ignore_index=True)
+            metadata={"dataset":entry["dataset"],"official_split":split_id,"seed":config["seed"],
+                "git_commit":args.source_commit,"request_id":args.request_id,
+                "job_id":os.environ.get("SLURM_JOB_ID",args.request_id),"job_id_type":"Slurm" if os.environ.get("SLURM_JOB_ID") else "NUMS request",
+                "capture_sha256":file_hash(Path(__file__)),"config":prepared.config,
+                "versions":{p:version(p) for p in ("causilo","torch","numpy","pandas","scikit-learn","MAPIE")},
+                "device":torch.cuda.get_device_name(),"allocated_cpus":os.environ.get("SLURM_CPUS_PER_TASK"),
+                "cpu_affinity":sorted(os.sched_getaffinity(0)),"checkpoint_revision":config["checkpoint_revision"],
+                "checkpoint_sha256":CHECKPOINT_SHA256,"dataset_receipt_sha256":receipt_hash,"dataset_receipt":receipt,
+                "asset_ref":config["asset_ref"],"submission_asset_manifest_sha256":config["asset_manifest_sha256"],
+                "model_fit_seconds":model_fit_seconds,"row_hashes":{k:digest(v) for k,v in (("proper_train",proper),("calibration",cal),("test",test))},
+                "rows":{"proper_train":len(proper),"calibration":len(cal),"test":len(test)},
+                "license":"UCI Concrete CC BY4.0; Yeh1998 DOI10.24432/C5PK67; noncommercial Causilo research"}
+            verify_partition_provenance(predictions,metadata,expected,seed=config["seed"])
+            if split_id==config["latency_split"]:
+                scale=float(np.subtract(*np.percentile(y.iloc[proper],[75,25])))
+                if scale<1e-12:scale=float(np.std(y.iloc[proper]))
+                if scale<1e-12:scale=1.
+                metadata["serving"]=serving_measurements(prepared,X.iloc[cal],y.iloc[cal],X.iloc[test],config,scale)
+            metadata["peak_gpu_allocated_bytes"]=torch.cuda.max_memory_allocated()
+            folder=args.output/split_id;folder.mkdir(exist_ok=True)
+            predictions.to_csv(folder/"predictions.csv",index=False)
+            write_json(folder/"metadata.json",metadata)
+            entry.update(status="ready",reason="source receipt and strict partition provenance verified",
+                predictions=f"{split_id}/predictions.csv",metadata=f"{split_id}/metadata.json")
+            del prepared
+            gc.collect();torch.cuda.empty_cache()
+        except Exception as error:
+            failures+=1
+            entry.update(status="rejected",reason=f"{type(error).__name__}: {error}")
+        write_json(ledger_path,ledger)
+        print(json.dumps({k:entry[k] for k in ("dataset","split_id","status","reason")}),flush=True)
+    write_json(args.output/"evaluation.json",evaluate_cohort(ledger,args.output))
+    raise SystemExit(1 if failures else 0)
+
+
+if __name__=="__main__":
+    main()

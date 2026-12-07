@@ -212,3 +212,30 @@ independent validation in the capture job; row identity verification does not
 prove the saved labels match a source file. Legacy captures without these
 proof fields remain explicitly `descriptive` and cannot establish full
 benchmark provenance.
+
+### Isolated Studio capture
+
+The tool-owned `backends/causilo.py` research adapter exposes point and native
+P05/P50/P95 from the same fitted Causilo model. Shared Predictor/adapters remain
+unchanged. `capture.py` currently supports only the approved Concrete/Causilo
+cohort and preserves all other inventory entries as unrun/ineligible. It verifies
+source receipts and checkpoint SHA-256, records native medians/train ordinals,
+checks strict provenance, and measures batches 1/32/128 on the first split.
+
+Use the committed `benchmarks/nums.yaml` with a fresh 32-character UUID request
+ID. From a clean isolated checkout on the submission host, activate Studio and
+check `squeue --me`, then preview with `nums submit --target studio --gpus 1
+--manifest <tool>/benchmarks/nums.yaml --request-id <id> --dry-run -- bash
+<tool>/benchmarks/run.sh <full-source-commit> <id>`. Inspect the archived commit,
+prepared environment and both immutable input hashes. Submit identical arguments
+without `--dry-run`; retain and monitor that request through completion. This
+stages committed source at `/workspace`; no submission-host `/home` path is used.
+
+The wrapper bounds its process group to four CPU affinities, a sampled 24 GiB
+RSS budget, and 840 seconds, with a private resource audit. Managed Studio's
+actual scheduler profile is recorded separately; these are application guards,
+not invented scheduler resource reservations. The prepared runtime remains read
+only; benchmark packages install into private result storage. The Linux worker
+requires `/proc` for resource monitoring. Results retain raw predictions privately
+and produce a strict dataset-equal evaluation; publish only approved aggregate
+metrics and provenance. This is a development capture, not full-goal completion.

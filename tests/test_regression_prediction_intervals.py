@@ -2,6 +2,8 @@ import unittest
 import json
 import tempfile
 import hashlib
+import sys
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 import numpy as np
@@ -196,6 +198,26 @@ class IntervalTests(unittest.TestCase):
         metadata["row_hashes"]={name:digest(bad.loc[bad.partition==name,'row_position']) for name in ("proper_train","calibration","test")}
         with self.assertRaisesRegex(ValueError,"prespecified policy"):
             verify_partition_provenance(bad,metadata,expected)
+
+    def test_capture_adapter_keeps_native_quantiles_on_the_same_fitted_model(self):
+        from tfm_toolkit.tools.decision.regression_prediction_intervals.backends.causilo import CausiloCapture
+        fitted=[];requested=[]
+        class Regressor:
+            def __init__(self,**options):pass
+            def fit(self,X,y):fitted.append((X.copy(),y.copy()))
+            def predict(self,X,**options):
+                if options:
+                    requested.append(options)
+                    return np.tile([0.,1.,2.],(len(X),1))
+                return np.ones(len(X))
+        module=SimpleNamespace(CausiloRegressor=Regressor)
+        with patch.dict(sys.modules,{"causilo":module}),patch("tfm_toolkit.tools.decision.regression_prediction_intervals.backends.causilo.version",return_value="1.5.1"):
+            proper=self.X.iloc[:10].set_axis(np.arange(-10,0))
+            prepared=CausiloCapture(proper,pd.Series(1.,index=proper.index),checkpoint="fixture")
+            tool=RegressionIntervals(prepared,quantiles=prepared.quantiles).calibrate(self.X,self.y*0+1.)
+            np.testing.assert_array_equal(tool.predict(self.X.iloc[:3]),np.ones((3,2)))
+            self.assertEqual(len(fitted),1)
+            self.assertTrue(all(r=={"output_type":"quantiles","quantiles":[.05,.5,.95]} for r in requested))
 
 
 if __name__ == "__main__":

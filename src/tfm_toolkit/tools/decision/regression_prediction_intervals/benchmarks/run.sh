@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+tool=src/tfm_toolkit/tools/decision/regression_prediction_intervals
+registry=/opt/tabular-eval/runtime/registry.json
+runtime_python=$(/opt/tabular-eval/runtime/controller/bin/python -c 'import json,sys; print(json.load(open(sys.argv[1]))["beyondarena"]["python"])' "$registry")
+output=${NUMS_RESULT_DIR:-${RESULT_DIR:-/results}}
+mkdir -p "$output"
+export PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4
+export PYTHONPATH="$PWD/src"
+export TFM_SOURCE_COMMIT=${1:?Pass the archived source commit}
+export TFM_REQUEST_ID=${2:?Pass the prechosen NUMS request ID}
+export TFM_CAPTURE_OUTPUT="$output"
+export TFM_RUNTIME_PYTHON="$runtime_python"
+"$runtime_python" -m tfm_toolkit.tools.decision.regression_prediction_intervals.supervise \
+  --seconds 840 --rss-gib 24 --audit "$output/resource-audit.json" \
+  -- bash "$tool/benchmarks/worker.sh"
