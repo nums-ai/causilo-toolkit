@@ -55,7 +55,9 @@ that a model never saw a label.
 supports `.fit(X_calibration, y_calibration, regime="iid", cv_splits=None)` and
 `.predict_proba(X_query)`. The prepared provider must return a DataFrame whose
 index equals its query index and whose columns identify classes. The wrapper
-never fits or changes the provider. This is a capability contract, not a claim
+also accepts a prepared probability callable with the same output contract,
+such as a coordinated backend's `prepare_proba(...)` result. It never fits or
+changes the provider. This is a capability contract, not a claim
 that the pinned shared `Predictor` implements `predict_proba`: at the backbone
 commit, that API returns point predictions only. Shared API changes must be
 coordinated with the backbone owner.

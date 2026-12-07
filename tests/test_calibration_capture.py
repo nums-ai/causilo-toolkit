@@ -95,6 +95,21 @@ class CaptureContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "index"):
             CalibratedPredictor(BrokenProvider(), model_fit_ids=range(20)).fit(frame, labels)
 
+    def test_wrapper_accepts_prepared_backend_probability_callable(self):
+        calls = []
+        def prepared(X):
+            calls.append(list(X.index))
+            return pd.DataFrame(np.tile([.7,.3], (len(X),1)), index=X.index, columns=[1,0])
+        frame = pd.DataFrame({"x": range(12)}, index=range(100,112))
+        labels = pd.Series([0,1]*6, index=frame.index)
+        wrapped = CalibratedPredictor(prepared, model_fit_ids=range(20), method="raw")
+        wrapped.fit(frame, labels)
+        query = frame.iloc[:2].set_axis([400,400])
+        out = wrapped.predict_proba(query)
+        self.assertEqual(list(out.columns), [1,0])
+        self.assertEqual(list(out.index), [400,400])
+        self.assertEqual(len(calls), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,13 +8,13 @@ measured. Contract tests and the queued pilot are intermediate milestones.
 - Draft: https://github.com/nums-ai/tfm-toolkit/pull/7
 - Branch: `codex/classification-probability-calibration-tool`
 - Backbone: `7298e17a1b3a0b32458431c3c008e7572b51177f`
-- Latest validated implementation before this record: `8ddf8fd`
+- Source-verification implementation: `8ddf8fd`; prepared-callback compatibility is included in the current PR head.
 - Shared Predictor and backend adapters were not changed. No merge performed.
 - Source specification: https://app.notion.com/p/42f90e8b99738147872ac66a19c1ab05
 
 ## Checked evidence
 
-`python -m unittest discover -s tests`: **66 passed**, about 0.7 seconds.
+`python -m unittest discover -s tests`: **67 passed**.
 These are small offline correctness fixtures, not model benchmarks. Coverage
 includes class ordering, leakage rejection, absent-class fallback, group/time
 folds and budgets, numeric time preservation, official row hash drift, source
@@ -70,6 +70,8 @@ versions, checkpoint hash, device, job ID, arrays, plans and metrics will be
 retained if the job executes successfully.
 
 ## Remaining evidence and next actions
+
+The context-selection owner is implementing additive `Causilo.prepare_proba`, returning a class-aligned DataFrame callback. The calibration wrapper accepts that callback directly; this contract fixture is not yet executed model support.
 
 1. Monitor job 4551 to a terminal state. Do not submit a second outstanding
    Studio job from this chat. Recover its retained log and predictions, diagnose

@@ -244,8 +244,8 @@ class ProbabilityCalibrator:
 class CalibratedPredictor:
     """Wrap an already prepared probability provider without changing its fit.
 
-    The provider's predict_proba(X) must return a DataFrame with class columns
-    and exactly X.index. Pass its actual training row IDs explicitly.
+    The provider's predict_proba(X), or a prepared callable(X), must return a
+    DataFrame with class columns and exactly X.index. Pass actual training IDs.
     """
     def __init__(self, predictor, *, model_fit_ids, method="blend", seed=19):
         self.predictor = predictor
@@ -253,7 +253,12 @@ class CalibratedPredictor:
         self.calibrator = ProbabilityCalibrator(method, seed=seed)
 
     def _predict(self, X):
-        p = self.predictor.predict_proba(X)
+        predict = getattr(self.predictor, "predict_proba", None)
+        if predict is None and callable(self.predictor):
+            predict = self.predictor
+        if not callable(predict):
+            raise ValueError("Provider must expose predict_proba or be a prepared probability callable.")
+        p = predict(X)
         if not isinstance(p, pd.DataFrame) or not p.index.equals(X.index):
             raise ValueError("Provider probabilities must retain the query index.")
         return p
