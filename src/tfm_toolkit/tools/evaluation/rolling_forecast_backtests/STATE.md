@@ -245,11 +245,29 @@ from this chat is outstanding. Do not edit their checkout or discard partial cac
 - New studio/gift_forecaster.py builds pinned lazy Causilo/Kumo profiles whose
   identities are stable across datasets and checkout relocation; fresh context
   binding per call, resident native weights. Caller owns synthetic nonbenchmark
-  warmups, global RNG seeds and hardware metadata. Targeted remote contracts
-  are running in tfm-rolling-gift-factory-contracts.
+  warmups, global RNG seeds and hardware metadata. Nine targeted remote contracts
+  passed in tfm-rolling-gift-factory-contracts.
 - Next: real-GIFT model worker and five-repeat orchestrator, metadata census for
   full global selection/cost planning, then concrete Pool execution. Pool preview
   accepts8GPU resources; no Pool job has been submitted by this chat.
 - TabPFN3.5 professional authority/noncommercial use question remains pending;
   no weights downloaded or terms accepted. Correct public repository is
   Prior-Labs/tabpfn_3_5; do not misreport an access denial.
+
+### Follow-up verification and setup result
+
+- Source681e5b1:58 selected source/streaming/factory/context/manifest contracts
+  passed in tfm-rolling-stream-source-regression (1CPU/2GiB/180s). Twelve FEV
+  contracts passed separately in tfm-rolling-fev-stream-regression (1CPU/2GiB/90s).
+- Source84dc600 extends declared-point median enforcement to both `median` and
+  `native median`; all7 source/scoring tests pass in
+  tfm-rolling-native-median-contracts (1CPU/2GiB/90s), including rejecting
+  wrong point values for both declaration forms before publishing metrics.
+- Real-GIFT setup launcher run-gift.sh stages only selected original Arrow files,
+  pinned reference source and approved model. Use `COMMIT backend config --stage-only`
+  with the committed NUMS runtime manifest for setup without inference; omit mode
+  or use --benchmark only when the new gift_workload module is available.
+- Two source681e5b1 CPU Studio setup previews succeeded with node05/0GPU/6CPU,
+  but actual submissions were rejected before creating a job: `No worker with a
+  verified Studio resource profile is available.` No request/job ID exists for
+  those attempts. Retain this access issue separately from completed4600/4613.
