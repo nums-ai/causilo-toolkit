@@ -12,7 +12,7 @@ import subprocess
 from .datasets import load_aqua_dataset
 from ._provenance import source_commit
 from ._execution import worker_context
-from ._artifact_contracts import seal_noise_artifact
+from ._artifact_contracts import seal_noise_artifact, validate_noise_recipe
 from .noise import calibrated_class_matrix, inject_train_only, make_aqua_noise
 
 
@@ -49,6 +49,7 @@ def main():
                'preparation_commit': source_commit(), 'execution_context': context,
                'scope': 'synthetic injection only; original labels retained by evaluator'}
     payload['integrity'] = seal_noise_artifact(payload, producer='prepare_noise', replay_verified=True)
+    validate_noise_recipe(data, payload)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, indent=2) + '\n')
     print(json.dumps(injected.manifest, indent=2))

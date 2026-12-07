@@ -91,6 +91,42 @@ class CellContracts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'source hashes'):
                 validate_reference(data, {}, checkpoint_path=None, simifeat=True)
 
+    def test_reference_preprocessing_identity_is_recomputed(self):
+        import copy
+        import hashlib
+        from tfm_toolkit.tools.evaluation.label_error_detection._reference_preprocessing import preprocess_upstream
+        from tfm_toolkit.tools.evaluation.label_error_detection._artifact_contracts import validate_reference
+        with tempfile.TemporaryDirectory() as temp:
+            data, _ = self.fixture(temp)
+            frozen = protocol()
+            _, preprocessing = preprocess_upstream(data)
+            checkpoint = Path(temp) / 'receipt-only.pt'
+            checkpoint.write_bytes(b'not training evidence; structural inspection intentionally disabled')
+            evidence = dict(source_sha256=frozen['reference_source_sha256'],
+                            model_config=dict(frozen['mlp_config'], input_dim=6, epochs=200, layers=[10]),
+                            preprocessing=preprocessing, recipe_version='aqua-tabular-reference-v1',
+                            data_source_sha256=data.manifest['source_sha256'],
+                            training_label_role='original_outer_training_labels', git_commit='a' * 40,
+                            device='cpu', job_id='123', versions={p: 'fixture' for p in
+                            ('numpy', 'pandas', 'scipy', 'scikit-learn', 'torch', 'torchvision')},
+                            reference_checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest())
+            validate_reference(data, evidence, checkpoint_path=checkpoint, simifeat=False)
+            for key, value in [('features_sha256', '0' * 64), ('category_scope', 'all labels'),
+                               ('scaler_mean', [0.] * 6)]:
+                changed = copy.deepcopy(evidence)
+                changed['preprocessing'][key] = value
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'transformed features'):
+                    validate_reference(data, changed, checkpoint_path=checkpoint, simifeat=False)
+
+    def test_only_explicitly_reviewed_historical_noise_producers_are_replayable(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data, artifact = self.fixture(temp)
+            artifact['integrity']['producer_source_sha256'] = protocol()['reviewed_historical_producers']['prepare_noise'][0]
+            validate_noise(data, artifact)
+            artifact['integrity']['producer_source_sha256'] = '0' * 64
+            with self.assertRaisesRegex(ValueError, 'integrity receipt'):
+                validate_noise(data, artifact)
+
     def test_inference_identity_and_original_hardware_remain_bound_on_replay(self):
         CountingPrior.fits = 0
         with tempfile.TemporaryDirectory() as temp:

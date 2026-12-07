@@ -29,8 +29,9 @@ def main():
     parser.add_argument('--request-id', required=True, help='NUMS project request ID, or a distinct execution trace ID for a raw Slurm batch.')
     parser.add_argument('--allocated-cpus', type=int, required=True)
     parser.add_argument('--allocated-memory-mib', type=int, required=True)
-    parser.add_argument('--operation', choices=['car-cell', 'car-kumo', 'car-reference'], default='car-cell')
+    parser.add_argument('--operation', choices=['car-cell', 'car-kumo', 'car-reference', 'car-noise-contracts'], default='car-cell')
     args = parser.parse_args()
+    reference_mode = args.operation in ('car-reference', 'car-noise-contracts')
     if not re.fullmatch('[0-9a-f]{40}', args.source_commit):
         parser.error('Use the full source commit SHA from the plan.')
     repo = Path(__file__).resolve().parents[5]
@@ -86,14 +87,14 @@ def main():
         return str(python)
 
     model_python = None
-    if args.operation != 'car-reference':
+    if not reference_mode:
         provider = 'structured-data-models==0.3.0' if args.operation == 'car-kumo' else 'causilo==1.5.1'
         model_python = venv('models', [provider, 'torch==2.15.0', 'numpy==2.5.5', 'pandas==3.1.2',
                                    'scipy==1.18.1', 'scikit-learn==1.7.2', 'cleanlab==2.9.0',
                                    'catboost==1.2.8', 'openpyxl==3.1.5', 'safetensors==0.8.0',
                                    'huggingface_hub==2.6.0', 'psutil==7.2.2'])
     noise_requirements = ['numpy==1.26.4', 'pandas==2.2.3', 'scipy==1.11.4', 'scikit-learn==1.3.2']
-    if args.operation == 'car-reference':
+    if reference_mode:
         noise_requirements += ['torch==2.14.1', 'torchvision==0.29.2', 'pydicom==3.0.2',
                                'Pillow==13.0.0', 'PyYAML==6.0.4', 'tqdm==4.67.1']
     noise_python = venv('noise', noise_requirements)
@@ -110,7 +111,30 @@ def main():
                     '--dataset', 'car_evaluation', '--data-directory', str(source_root / 'car_evaluation'),
                     '--aqua-checkout', str(aqua), '--mechanism', 'uniform', '--nominal-rate', '.15',
                     '--seed', '42', '--cpus', str(cpus), '--output', str(noise_artifact)], check=True, cwd=repo, env=env)
-    if args.operation == 'car-reference':
+    if args.operation == 'car-noise-contracts':
+        records = []
+        for mechanism in ('class_dependent', 'instance_dependent'):
+            for rate in (.05, .15):
+                for seed in (42, 43, 44):
+                    output = result / f'car-{mechanism}-{rate}-{seed}.json'
+                    command = [noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.' +
+                               ('aqua_reference' if mechanism == 'instance_dependent' else 'prepare_noise'),
+                               '--dataset', 'car_evaluation', '--data-directory', str(source_root / 'car_evaluation'),
+                               '--aqua-checkout', str(aqua), '--seed', str(seed), '--cpus', str(cpus),
+                               '--nominal-rate', str(rate), '--output', str(output)]
+                    command += (['--operation', 'instance_noise', '--device', 'cuda:0', '--time-limit-seconds', '180']
+                                if mechanism == 'instance_dependent' else ['--mechanism', mechanism])
+                    run(command, check=True, cwd=repo, env=env)
+                    artifact = json.loads(output.read_text())
+                    records.append({'artifact': output.name, 'sha256': hashlib.sha256(output.read_bytes()).hexdigest(),
+                                    'mechanism': mechanism, 'nominal_rate': rate, 'seed': seed,
+                                    'realized_flip_rate': artifact['noise_manifest']['realized_flip_rate'],
+                                    'planted_count': artifact['noise_manifest']['planted_count'],
+                                    'integrity': artifact['integrity']})
+        (result / 'noise-preparation-summary.json').write_text(json.dumps(
+            {'scope': 'single-table upstream execution contracts only', 'records': records,
+             'job_id': context['job_id'], 'git_commit': args.source_commit, 'goal_complete': False}, indent=2) + '\n')
+    elif args.operation == 'car-reference':
         run([noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.aqua_reference',
              '--operation', 'simifeat', '--dataset', 'car_evaluation',
              '--data-directory', str(source_root / 'car_evaluation'), '--aqua-checkout', str(aqua),
@@ -135,8 +159,10 @@ def main():
         freeze_env = dict(env, PYTHONPATH=str(wheel))
         with (result / (name + '-freeze.txt')).open('w') as output:
             run([python, '-m', 'pip', 'freeze'], stdout=output, check=True, env=freeze_env)
+    artifact_name = {'car-reference': 'car-simifeat.json',
+                     'car-noise-contracts': 'noise-preparation-summary.json'}.get(args.operation, 'car-cell/result.json')
     print(json.dumps({'job_id': context['job_id'], 'request_id': context.get('request_id'), 'execution_trace_id': args.request_id, 'status': 'pilot_complete_not_adoption',
-                      'result': str(result / ('car-simifeat.json' if args.operation == 'car-reference' else 'car-cell/result.json'))}), flush=True)
+                      'result': str(result / artifact_name)}), flush=True)
 
 
 if __name__ == '__main__':

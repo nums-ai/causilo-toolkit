@@ -44,7 +44,7 @@ def _write(path, value):
     temporary.replace(path)
 
 
-def validate_noise(data, artifact, *, feature_checkpoint=None):
+def validate_noise(data, artifact, *, feature_checkpoint=None, inspect_checkpoint=False):
     """Reject row, source revision, split, vocabulary or corruption mismatches."""
     if artifact.get('row_ids') != list(data.train_ids):
         raise ValueError('Noise artifact source IDs must exactly match training order.')
@@ -65,7 +65,7 @@ def validate_noise(data, artifact, *, feature_checkpoint=None):
     if (noise.get('planted_count') != int(planted.sum()) or
             not np.isclose(noise.get('realized_flip_rate', -1), planted.mean())):
         raise ValueError('Recorded planted counts/rates disagree with evaluator truth.')
-    validate_noise_recipe(data, artifact, feature_checkpoint=feature_checkpoint)
+    validate_noise_recipe(data, artifact, feature_checkpoint=feature_checkpoint, inspect_checkpoint=inspect_checkpoint)
     return pd.Series(observed, index=data.X_train.index, name=data.y_train.name)
 
 
@@ -114,7 +114,7 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
     """
     start = time.perf_counter()
     directory = Path(output_directory)
-    observed = validate_noise(data, artifact, feature_checkpoint=feature_checkpoint)
+    observed = validate_noise(data, artifact, feature_checkpoint=feature_checkpoint, inspect_checkpoint=True)
     noise = artifact['noise_manifest']
     fold_start = time.perf_counter()
     folds = grouped_oof_folds(data.X_train, observed, n_splits=5, seed=noise['seed'])
@@ -171,7 +171,7 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
         if (mask.shape != (len(observed),) or mask.dtype.kind != 'b' or
                 not isinstance(seconds, (int, float)) or not np.isfinite(seconds) or seconds < 0):
             raise ValueError('SimiFeat needs an all-row Boolean mask and finite full pipeline time.')
-        validate_reference(data, sf, checkpoint_path=simifeat_checkpoint, simifeat=True)
+        validate_reference(data, sf, checkpoint_path=simifeat_checkpoint, simifeat=True, inspect_checkpoint=True)
         scores = mask.astype(float)
         result['arms']['aqua_simifeat'] = _metrics(
             observed.to_numpy() != data.y_train.to_numpy(), scores, review_budget(len(observed)),

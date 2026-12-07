@@ -234,7 +234,7 @@ must be isolated from the required 2.9.0 comparison environment.
 
 Draft implementation: [PR #8](https://github.com/nums-ai/tfm-toolkit/pull/8),
 branch `codex/label-error-detection-tool`, starting at backbone commit
-`7298e17a1b3a0b32458431c3c008e7572b51177f`. Fifty-eight small tests pass,
+`7298e17a1b3a0b32458431c3c008e7572b51177f`. Sixty small tests pass,
 covering row/class alignment, corruption recipes, cache identity, comparator
 contracts, correction budgets and aggregate rejection. They do not establish
 model quality.
@@ -260,7 +260,13 @@ artifacts. These receipts support review; JSON checks alone do not prove a job
 ran. Original inference hardware/job provenance is retained when replaying OOF
 caches; evaluation provenance is recorded separately.
 
-Continue with exact SimiFeat, instance-dependent and class-dependent execution,
+Studio job 4578 completed exact Car SimiFeat at `b374522` in 2m25s.
+The unchanged upstream recipe, observed-label identity and retained trained
+checkpoint pass validation: 13/20 errors (65 per100), AP .3604443,
+137 flagged rows, full ranking pipeline 56.5736s. Its downstream correction
+loss is still unmeasured; this does not turn the earlier partial cell complete.
+
+Continue with instance-dependent and class-dependent execution,
 Kumo and authorized TabPFN execution, then all 144 cells per backend and paired
 uncertainty. The frozen v0 method has no demonstrated improvement. Any new
 method needs separately frozen development/confirmation evidence rather than
@@ -318,3 +324,30 @@ The saved-cache evaluator can return complete positional permutations through
 correction. Ranking timings include score ordering; quality/AP calculation is
 an evaluator metric, separate from ranking. The per-cell runner is implemented. Exact SimiFeat/instance-feature execution
 paths require successful model-backed verification before full reporting.
+
+
+### Exact reference execution
+
+The bounded `studio_pilot --operation car-reference` entry bootstraps an isolated
+NumPy 1.26.4 / sklearn 1.3.2 / Torch 2.14.1 / torchvision 0.29.2 runtime,
+retrieves official Car sources and the pinned AQuA checkout, prepares replayed
+uniform corruption, and calls `aqua_reference --operation simifeat`. It preserves
+the original model and Adam state between halves, exact preprocessing, full
+pairwise computation, Boolean-score AP and stable source-order ties. It saves
+the actual model/optimizer bytes next to the JSON receipt. It does not claim
+strict OOF behavior for upstream SimiFeat.
+
+Reference receipt validation now recomputes exact transformed features, category
+vocabularies and scaler statistics from source features. Remote execution also
+inspects checkpoint contents using Torch weights-only loading on CPU, checking
+source/configuration, expected finite MLP tensor shapes and nonempty Adam state.
+Byte hashes or tensor structure alone cannot prove training execution. The
+retained SimiFeat checkpoint contains the final continued-training state;
+regenerating its first-pass features and complete mask requires replaying the
+training recipe. Job 4578's 56.5736s boundary includes artifact validation; newer
+reference runs record that validation time separately for matched timing.
+
+`studio_pilot --operation car-noise-contracts` is a 15-minute one-GPU recipe
+for actual Car class-dependent and trained instance-dependent source execution
+at both rates and all three seeds, retaining replay seals and trained checkpoints.
+This is single-table corruption correctness evidence, not detection performance.

@@ -48,10 +48,10 @@
     "required_gain": 5
   },
   "unresolved_before_full_run": [
-    "dataset hashes and original split reconstruction",
-    "instance-dependent feature model pin",
-    "SimiFeat all-row tie policy and resource plan",
-    "model versions and approved execution modes"
+    "full-dataset source hashes and remaining rights/access receipts",
+    "instance feature recipe model-backed execution verification",
+    "exact SimiFeat Credit Fraud memory allocation",
+    "Kumo and authorized TabPFN measured execution and full coverage"
   ],
   "class_dependent_matrix": "column j: cyclic alternative (j+1)%K, flip rate p*(j+1)/frequency_weighted_mean(1..K); original training class frequencies only; no clipping",
   "noise_source_sha256": {
@@ -106,5 +106,13 @@
     "lr_drops": [],
     "layers": [],
     "p": 0.0
+  },
+  "reviewed_historical_producers": {
+    "prepare_noise": [
+      "1d2b1fda8f0c4efd6e2608e5a6a46743429e4b46f367d93fba7f52b222c044cd"
+    ],
+    "aqua_reference": [
+      "27da026a85135192c52161cc58dfda3268032d313d7d2c88643e320c07045ba5"
+    ]
   }
 }

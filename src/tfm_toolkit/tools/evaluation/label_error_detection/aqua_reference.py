@@ -26,41 +26,12 @@ import pandas as pd
 from .datasets import AQUA_REVISION, load_aqua_dataset
 from ._provenance import source_commit
 from ._execution import worker_context
-from ._artifact_contracts import seal_noise_artifact
+from ._artifact_contracts import seal_noise_artifact, validate_noise_recipe, validate_reference
 from .noise import inject_train_only, make_aqua_noise
 from .run_cell import _digest, _write, validate_noise
 
 
-def preprocess_upstream(data):
-    """Reconstruct upstream feature encoding and outer-training standardization.
-
-    Non-Adult categorical vocabularies use original train + test features, as
-    upstream does before its outer split. Adult's training file is encoded on
-    its own. No held-out labels are accessed; outputs are training features only.
-    """
-    from sklearn.preprocessing import LabelEncoder, StandardScaler
-    name = data.manifest['dataset']
-    train = data.X_train.copy()
-    vocabulary = train if name == 'adult' else pd.concat([train, data.X_test], ignore_index=True)
-    encodings = {}
-    for column in train:
-        if not pd.api.types.is_numeric_dtype(vocabulary[column].dtype):
-            if vocabulary[column].nunique(dropna=False) / len(vocabulary) < .05:
-                encoder = LabelEncoder().fit(vocabulary[column])
-                train[column] = encoder.transform(train[column])
-                encodings[column] = encoder.classes_.tolist()
-    numeric = train.to_numpy(dtype=np.float32)
-    if not np.isfinite(numeric).all():
-        raise ValueError('Pinned tabular preprocessing requires finite numeric encoded features.')
-    scaler = StandardScaler().fit(numeric)
-    scaled = scaler.transform(numeric)
-    return scaled, {'category_vocabularies': encodings,
-                    'category_scope': 'original training file' if name == 'adult' else 'original outer train and test features',
-                    'scaler_scope': 'outer training features only',
-                    'scaler_mean': scaler.mean_.tolist(), 'scaler_scale': scaler.scale_.tolist(),
-                    'features_sha256': hashlib.sha256(scaled.tobytes()).hexdigest(),
-                    'dtype': str(scaled.dtype), 'shape': list(scaled.shape)}
-
+from ._reference_preprocessing import preprocess_upstream
 
 def _namespace(name, path):
     module = types.ModuleType(name)
@@ -185,7 +156,10 @@ def main():
         if args.noise_artifact is None:
             parser.error('SimiFeat requires the exact observed-label noise artifact.')
         artifact = json.loads(args.noise_artifact.read_text())
-        observed = validate_noise(data, artifact, feature_checkpoint=args.noise_artifact.with_suffix('.model.pt'))
+        validation_start = time.perf_counter()
+        observed = validate_noise(data, artifact, feature_checkpoint=args.noise_artifact.with_suffix('.model.pt'),
+                                  inspect_checkpoint=True)
+        validation_seconds = time.perf_counter() - validation_start
         if args.seed != artifact['noise_manifest']['seed']:
             raise ValueError('SimiFeat seed must match the frozen noise repetition seed.')
         manifest['training_label_role'] = 'observed_outer_training_labels_simi_feat'
@@ -203,7 +177,9 @@ def main():
         result = dict(manifest, row_ids=list(data.train_ids), flagged_mask=mask.tolist(),
                       noise_artifact_sha256=_digest(artifact), includes_feature_model_training=True,
                       simifeat_config=config, tie_policy='flagged first, stable source input order',
-                      pipeline_seconds=time.perf_counter() - start,
+                      pipeline_seconds=time.perf_counter() - start - validation_seconds,
+                      artifact_validation_seconds=validation_seconds,
+                      timing_definition='data/source/preprocessing plus model training and ranking; artifact validation excluded',
                       source_behavior='same model/Adam state retained across both passes; not strictly OOF')
     else:
         if args.nominal_rate is None:
@@ -243,6 +219,10 @@ def main():
     else:
         result['noise_manifest']['feature_model']['reference_checkpoint_sha256'] = checkpoint_sha
         result['integrity'] = seal_noise_artifact(result, producer='aqua_reference', replay_verified=True)
+    if args.operation == 'simifeat':
+        validate_reference(data, result, checkpoint_path=checkpoint, simifeat=True, inspect_checkpoint=True)
+    else:
+        validate_noise_recipe(data, result, feature_checkpoint=checkpoint, inspect_checkpoint=True)
     _write(args.output, result)
     print(json.dumps({'operation': args.operation, 'output': str(args.output), 'job_id': manifest['job_id']}))
 

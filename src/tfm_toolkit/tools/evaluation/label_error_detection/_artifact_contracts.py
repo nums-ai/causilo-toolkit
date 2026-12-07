@@ -33,7 +33,7 @@ def seal_noise_artifact(artifact, *, producer, replay_verified):
             'recipe_sha256': digest_json(artifact['noise_manifest'])}
 
 
-def validate_reference(data, evidence, *, checkpoint_path, simifeat):
+def validate_reference(data, evidence, *, checkpoint_path, simifeat, inspect_checkpoint=False):
     frozen = protocol()
     if evidence.get('source_sha256') != frozen['reference_source_sha256']:
         raise ValueError('AQuA reference source hashes do not match the exact frozen modules.')
@@ -47,6 +47,10 @@ def validate_reference(data, evidence, *, checkpoint_path, simifeat):
             evidence.get('data_source_sha256') != data.manifest['source_sha256'] or
             evidence.get('training_label_role') != ('observed_outer_training_labels_simi_feat' if simifeat else 'original_outer_training_labels')):
         raise ValueError('AQuA reference model/preprocessing recipe or data identity is incomplete.')
+    from ._reference_preprocessing import preprocess_upstream
+    _, expected_preprocessing = preprocess_upstream(data)
+    if prep != expected_preprocessing:
+        raise ValueError('AQuA reference transformed features, categories or scaler differ from the frozen preparation.')
     if (not _hex(evidence.get('git_commit'), 40) or evidence.get('device') not in ('cpu', 'cuda:0') or
             not all(evidence.get('versions', {}).get(p) for p in ('numpy', 'pandas', 'scipy', 'scikit-learn', 'torch', 'torchvision')) or
             not (str(evidence.get('job_id', '')).isdigit() or _hex(evidence.get('request_id'), 32))):
@@ -60,9 +64,35 @@ def validate_reference(data, evidence, *, checkpoint_path, simifeat):
                      evidence.get('tie_policy') != 'flagged first, stable source input order' or
                      evidence.get('includes_feature_model_training') is not True):
         raise ValueError('Exact SimiFeat configuration, continuation, or tie policy is missing.')
+    if inspect_checkpoint:
+        # Run only where Torch is already approved/installed. Never unpickle
+        # arbitrary objects or load checkpoint tensors onto a GPU for inspection.
+        import torch
+        state = torch.load(checkpoint, map_location='cpu', weights_only=True)
+        required_source = ('git_commit', 'job_id', 'seed', 'source_sha256', 'preprocessing',
+                           'model_config', 'training_label_role', 'recipe_version', 'data_source_sha256',
+                           'device', 'versions', 'dataset', 'aqua_revision')
+        source = state.get('source', {})
+        if (state.get('model_config') != expected or
+                any(source.get(k) != evidence.get(k) for k in required_source)):
+            raise ValueError('Stored checkpoint configuration/source differs from the reference receipt.')
+        widths = [data.X_train.shape[1]] + (expected['layers'] or
+                                          [data.X_train.shape[1] // 2, data.X_train.shape[1] // 4])
+        shapes = {}
+        for i, (before, after) in enumerate(zip(widths, widths[1:])):
+            shapes[f'model.model.{i * 3}.weight'] = (after, before)
+            shapes[f'model.model.{i * 3}.bias'] = (after,)
+        shapes.update({'output_layer.weight': (len(data.classes), widths[-1]),
+                       'output_layer.bias': (len(data.classes),)})
+        tensors = state.get('model', {})
+        if (set(tensors) != set(shapes) or any(not isinstance(tensors[k], torch.Tensor) or
+                tuple(tensors[k].shape) != shape or not torch.isfinite(tensors[k]).all()
+                for k, shape in shapes.items()) or not state.get('optimizer', {}).get('state') or
+                not state.get('optimizer', {}).get('param_groups')):
+            raise ValueError('Reference checkpoint lacks the expected finite MLP tensors/trained Adam state.')
 
 
-def validate_noise_recipe(data, artifact, *, feature_checkpoint=None):
+def validate_noise_recipe(data, artifact, *, feature_checkpoint=None, inspect_checkpoint=False):
     noise = artifact['noise_manifest']
     method = noise['mechanism']
     frozen = protocol()
@@ -75,10 +105,18 @@ def validate_noise_recipe(data, artifact, *, feature_checkpoint=None):
             raise ValueError('Class-dependent transition matrix differs from the frozen rate calibration.')
     producer = 'aqua_reference' if method == 'instance_dependent' else 'prepare_noise'
     expected_seal = seal_noise_artifact(artifact, producer=producer, replay_verified=True)
+    # Retained artifacts remain replayable after compatible validator changes.
+    # Only explicitly reviewed historical producer bytes are accepted; the rest
+    # of the exact recipe and every content digest is still checked below.
+    actual_source = artifact.get('integrity', {}).get('producer_source_sha256')
+    historical = frozen.get('reviewed_historical_producers', {}).get(producer, [])
+    if actual_source in historical:
+        expected_seal['producer_source_sha256'] = actual_source
     if artifact.get('integrity') != expected_seal:
         raise ValueError('Noise artifact lacks the checked producer/replay/integrity receipt.')
     if method == 'instance_dependent':
         feature = noise.get('feature_model', {})
         if feature.get('seed') != noise['seed']:
             raise ValueError('Instance-noise feature model seed differs from the frozen repetition.')
-        validate_reference(data, feature, checkpoint_path=feature_checkpoint, simifeat=False)
+        validate_reference(data, feature, checkpoint_path=feature_checkpoint, simifeat=False,
+                           inspect_checkpoint=inspect_checkpoint)
