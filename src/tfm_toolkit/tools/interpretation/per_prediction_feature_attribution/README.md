@@ -425,3 +425,21 @@ no SDK code or deserialization policy is modified. The correction requires a
 new actual-model smoke. After a successful TabPFN pilot, the launcher also
 runs four synthetic queries/three repeats remotely with source/execution
 receipts. Those fixture timings cannot establish full-workload p95.
+
+Additional launcher modes: `synthetic` runs the four-query/three-repeat fixture
+audit without a model SDK, suitable for an approved isolated Studio CPU job
+(`--gpus 0`). `kumo-fixed256` and `tabpfn-fixed256` run explicit batched pilots.
+`fast-backends` runs those two backends sequentially in fresh processes and
+retains both outcomes if one fails; it is still a pilot, not a full benchmark.
+
+Kumo provenance now includes passive public fit-callback column observations
+for each preprocessed member, mapped to original names and their __count
+derivatives. Callback returns preserve identical tensor objects. These are
+observations only: no feature elimination or certified-null claim is applied.
+
+Replacement masking groups identical native NumPy dtypes for vectorized numeric
+replacement. Extension, categorical, object and timezone columns retain the
+original path. Contract tests compare all small subsets and exact bit patterns,
+including uint64 above2**53; scorer calls, masks and games are unchanged.
+The optimization also applies to the shared KernelSHAP/reference masker. No
+latency improvement is claimed before actual remote measurement.

@@ -111,3 +111,23 @@ and never resubmit an accepted request to bypass monitoring delays.
 Toolkit source licensing remains a maintainer decision. Runtime/model terms
 are pinned in the README and shared registry. Use research-approved modes;
 keep checkpoints and raw datasets out of commits and published artifacts.
+
+## Latest control-plane checkpoint
+
+TabPFN retry request74612c25a0d04b95b5795ec3aff3f720 uses immutable3df5fc8
+source andef628ddfb50c9b5aab60e00f9ad0d49c8336e01299c47abc74b2036c978f576a.
+Its first receipt was unconfirmed; exact-ID retry returned No verified Studio
+resourceprofile, **no job submitted**. No corresponding Slurm job was observed.
+Do not create a different request to evade uncertain state. Retry those exact
+settings only after readiness recovers, unless deliberately staging a newrun.
+Whoami confirmsdooho@nums.world with GPU service access. LegacySSH transport
+is not configured; do not change sharedCLI configuration. HTTPS429 calls need
+backoff. Pool3321 remains pending round-robin at lastsuccessfulcheck,0 allocated
+GPUhours; its acceptedrequest is not being resubmitted.
+
+New local focused checks: passiveKumo provenance26 and numeric-mask contracts18
+passed. These additions need current remote suite/model verification. Synthetic
+CPU mode can use a bounded isolated Studio0GPU allocation while GPU readiness
+is unavailable; keep the one-outstanding-Studio-job rule. Full-table prediction
+outputs and bulk fidelity analysis must remain on approved remote compute. Fetch
+only small aggregates/receipts to the control Mac, not bulk tables or datasets.

@@ -19,15 +19,20 @@ OUTPUT_DIR="${NUMS_RESULT_DIR:-${RESULT_DIR:-/results/output}}"
 mkdir -p "$OUTPUT_DIR"
 ATTRIBUTION_RUN_MODE="${4:-pilot}"
 ATTRIBUTION_REQUIREMENTS=src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-benchmark.lock
-ATTRIBUTION_SDK=causilo==1.5.1
+ATTRIBUTION_SDK=(causilo==1.5.1)
 case "$ATTRIBUTION_RUN_MODE" in
-  kumo) ATTRIBUTION_SDK=structured-data-models==0.3.0 ;;
-  tabpfn) ATTRIBUTION_SDK=tabpfn==10.3.0
+  kumo|kumo-fixed256) ATTRIBUTION_SDK=(structured-data-models==0.3.0) ;;
+  tabpfn|tabpfn-fixed256) ATTRIBUTION_SDK=(tabpfn==10.3.0)
     ATTRIBUTION_REQUIREMENTS=src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-tabpfn.lock ;;
+  fast-backends) ATTRIBUTION_SDK=(structured-data-models==0.3.0 tabpfn==10.3.0)
+    ATTRIBUTION_REQUIREMENTS=src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-tabpfn.lock ;;
+  synthetic) ATTRIBUTION_SDK=() ;;
+  pilot|precision|fixed32|fixed256|pool-causilo|pool-causilo-exact) ;;
+  *) echo "Unknown attribution run mode" >&2; exit 2 ;;
 esac
 uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" \
   -r "$ATTRIBUTION_REQUIREMENTS"
-uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" --no-deps "$ATTRIBUTION_SDK" .
+uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" --no-deps "${ATTRIBUTION_SDK[@]}" .
 "$PY" - <<'PY'
 import importlib.metadata as metadata
 import json, os
@@ -38,6 +43,20 @@ output = Path(os.environ.get('NUMS_RESULT_DIR') or os.environ.get('RESULT_DIR') 
 (output / 'environment-versions.json').write_text(json.dumps(versions, indent=2, sort_keys=True))
 PY
 "$PY" -m unittest discover -s tests
+if [[ "$ATTRIBUTION_RUN_MODE" == fast-backends ]]; then
+  ATTRIBUTION_STATUS=0
+  for ATTRIBUTION_BACKEND_NAME in kumo tabpfn; do
+    if "$PY" -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.model_smoke \
+      --backend "$ATTRIBUTION_BACKEND_NAME" --batch-size 256 --native-batch-rows 256 \
+      --budget 32 --repeats 5 --commit "${1:?}" --source-sha256 "${2:?}" \
+      --execution-id "${3:?}" --output "$OUTPUT_DIR/$ATTRIBUTION_BACKEND_NAME-fixed256.json"; then
+      :
+    else
+      ATTRIBUTION_STATUS=1
+    fi
+  done
+  exit "$ATTRIBUTION_STATUS"
+fi
 ATTRIBUTION_RUN_MODE="${4:-pilot}"
 ATTRIBUTION_ARGS=()
 ATTRIBUTION_OUTPUT_ARGS=(--output "$OUTPUT_DIR/model-smoke.json")
@@ -48,6 +67,11 @@ case "$ATTRIBUTION_RUN_MODE" in
   fixed256) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--native-batch-rows 256) ;;
   kumo) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--backend kumo --batch-size 1 --budget 16 --repeats 1) ;;
   tabpfn) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--backend tabpfn --batch-size 1 --budget 16 --repeats 1) ;;
+  kumo-fixed256) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--backend kumo --batch-size 256 --native-batch-rows 256) ;;
+  tabpfn-fixed256) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--backend tabpfn --batch-size 256 --native-batch-rows 256) ;;
+  synthetic) ATTRIBUTION_ENTRY=benchmark
+    ATTRIBUTION_ARGS=(--queries 4 --repeats 3 --execution-target studio)
+    ATTRIBUTION_OUTPUT_ARGS=(--output "$OUTPUT_DIR/synthetic-audit.json") ;;
   pool-causilo|pool-causilo-exact) ATTRIBUTION_ENTRY=pool_benchmark
     ATTRIBUTION_OUTPUT_ARGS=(--output-directory "$OUTPUT_DIR/causilo-benchmark")
     ATTRIBUTION_ARGS=(--backend causilo --batch-size 256 --queries 32 --repeats 20
@@ -56,7 +80,7 @@ case "$ATTRIBUTION_RUN_MODE" in
       ATTRIBUTION_ARGS+=(--oracle-only --exact-only)
       ATTRIBUTION_OUTPUT_ARGS=(--output-directory "$OUTPUT_DIR/causilo-exact-oracles")
     fi ;;
-  *) echo "Mode must be pilot, precision, fixed32, fixed256, kumo, tabpfn, pool-causilo, or pool-causilo-exact" >&2; exit 2 ;;
+  *) echo "Unknown attribution run mode" >&2; exit 2 ;;
 esac
 "$PY" -m "tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.$ATTRIBUTION_ENTRY" \
   --commit "${1:?Pass the full committed source revision}" \
