@@ -13,7 +13,13 @@ The persistent Goal is active. **Full acceptance is not met.**
 
 ## Current execution state
 
-No Studio or Pool job from this chat is currently outstanding.
+Studio CPU job **4648** is accepted and pending in the protected queue. Request
+`3282ff87f5094bda966f31591b772102`, source
+`c505f5b8437b2fd10e4e60dca9b586a9ab0fa7de`, Python fingerprint
+`3bedf84b000b3694f07ab7a3a53c92d7583cf41b26f9d00d5a1367d245144a69`.
+It reruns all 51 input checks with zero GPUs, six allocated CPUs, four application
+CPU cores, 48GiB address-space bound and 900s external timeout. Monitor to terminal
+before any different Studio submission. No Pool job is outstanding.
 
 1. Official-input validation is corrected; rerun all 51 checks remotely.
    Preflight 4642 attempted all 51: 21 passed and 30 failed one dimension guard.
