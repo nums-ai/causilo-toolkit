@@ -8,11 +8,13 @@ All hashes of JSON values use canonical_sha256; artifact hashes use raw bytes.
 
 Decisions bind source/ranking hashes and contain exactly the review-queue union.
 Each record repeats its source row_id/observed_label and two reviewer votes.
-Two agreeing definitive votes resolve without adjudication; an adjudicator may
-not override them. Otherwise only the distinct third reviewer can resolve;
-missing third votes are unresolved and ambiguous third votes stay ambiguous.
+Two matching definitive votes are required; an adjudicator may not override
+agreement. For disagreement the distinct third must match a definitive primary;
+disagreements without a third vote are unresolved; ambiguous votes stay unconfirmed.
 An error is confirmed only with evidence_ref, a different corrected_label,
-corrected_label_verified=true and correction_verification_ref. These are
+corrected_label_verified=true and correction_verification_ref. Each ranked
+queue also records producer/backend/model/mode/checkpoint/OOF/split provenance.
+Optional provenance files establish byte identity only. These are
 recorded assertions, not verification of their truth or human independence.
 Labels are nonempty strings or finite JSON numbers, never booleans. Strings
 are exact class values; equal numeric values (including 1 and 1.0) are the same
@@ -33,7 +35,7 @@ from pathlib import Path
 import re
 
 
-POLICY = 'two_agree_else_third_v1'
+POLICY = 'two_definitive_agree_v2'
 SAMPLING = 'sha256_seed_row_id_v1'
 
 
@@ -108,7 +110,7 @@ def _instant(value):
     return parsed
 
 
-def evaluate_audit(manifest_path, *, source_paths, rankings_path, decisions_path):
+def evaluate_audit(manifest_path, *, source_paths, rankings_path, decisions_path, provenance_paths=None):
     """Check private files against a frozen manifest; return aggregates only.
 
     source_paths maps the exact declared source filenames to local private paths.
@@ -171,7 +173,7 @@ def evaluate_audit(manifest_path, *, source_paths, rankings_path, decisions_path
     random = manifest.get('random_control', {})
     _require(isinstance(random, dict) and random.get('sampling') == SAMPLING and
              type(random.get('seed')) is int, 'Declare the frozen random-control sampling rule/seed.')
-    union = set()
+    union, artifact_hashes = set(), set()
     for queue in queues:
         ids = queue.get('review_ids')
         _require(_ids(ids) and len(ids) == budget and set(ids) <= set(row_ids),
@@ -185,7 +187,25 @@ def evaluate_audit(manifest_path, *, source_paths, rankings_path, decisions_path
                      'Review queue must be the prefix of its complete frozen ranking.')
             _require(_text(queue.get('method')) and _hash(queue.get('config_sha256')),
                      'Record method and configuration identity for every ranking.')
+            provenance = queue.get('provenance', {})
+            _require(isinstance(provenance, dict) and set(provenance) == {
+                         'backend', 'model_version', 'checkpoint_identity', 'execution_mode', 'method_version',
+                         'producer_commit', 'oof_cache_sha256', 'split_sha256', 'package_versions'} and
+                     all(_text(provenance.get(k)) for k in
+                         ('backend', 'model_version', 'checkpoint_identity', 'execution_mode', 'method_version')) and
+                     isinstance(provenance.get('producer_commit'), str) and
+                     re.fullmatch('[0-9a-f]{40}', provenance['producer_commit']) is not None and
+                     all(_hash(provenance.get(k)) for k in ('oof_cache_sha256', 'split_sha256')) and
+                     isinstance(provenance.get('package_versions'), dict) and provenance['package_versions'] and
+                     all(_text(k) and _text(v) for k, v in provenance['package_versions'].items()),
+                     'Record backend, model, checkpoint, mode, method, commit, OOF/split and package provenance.')
+            artifact_hashes.update((queue['config_sha256'], provenance['oof_cache_sha256'], provenance['split_sha256']))
         union.update(ids)
+    provenance_paths = {} if provenance_paths is None else provenance_paths
+    _require(isinstance(provenance_paths, dict) and set(provenance_paths) <= artifact_hashes,
+             'Provenance files must name declared config, OOF or split hashes only.')
+    _require(all(file_sha256(path) == digest for digest, path in provenance_paths.items()),
+             'Supplied provenance artifact bytes differ from their declared hash.')
     _require(manifest.get('reviewed_union_sha256') == canonical_sha256(sorted(union)),
              'Review union differs from its frozen hash.')
     reviewers = manifest.get('reviewers', {})
@@ -222,7 +242,11 @@ def evaluate_audit(manifest_path, *, source_paths, rankings_path, decisions_path
             _require(isinstance(third, dict) and third.get('reviewer_id') == reviewers['adjudicator'] and
                      third.get('decision') in ('error', 'correct', 'ambiguous'),
                      'Resolution requires the declared distinct third reviewer.')
-            outcome = third['decision']
+            decision = third['decision']
+            if decision != 'ambiguous' and decision in (first, second):
+                outcome = decision
+            else:
+                outcome = 'ambiguous' if decision == 'ambiguous' or first == second == 'ambiguous' else 'unresolved'
         if outcome == 'error':
             _require(_text(record.get('evidence_ref')) and _label(record.get('corrected_label')) and
                      not _same_label(record['corrected_label'], labels[row]) and
@@ -238,6 +262,10 @@ def evaluate_audit(manifest_path, *, source_paths, rankings_path, decisions_path
                                       confirmed_errors=counts.pop('error'), **counts)
         arms[queue['queue_id']]['confirmed_errors_per_100_reviews'] = (
             100 * arms[queue['queue_id']]['confirmed_errors'] / budget)
+        if queue['role'] != 'random_control':
+            arms[queue['queue_id']].update(method=queue['method'], config_sha256=queue['config_sha256'],
+                                          provenance=queue['provenance'],
+                                          provenance_execution_verification='declared; externally unverified')
     candidate = next(v for v in arms.values() if v['role'] == 'candidate')
     strongest = max(v['confirmed_errors'] for v in arms.values() if v['role'] == 'comparator')
     gain = 100 * (candidate['confirmed_errors'] - strongest) / budget
@@ -249,6 +277,8 @@ def evaluate_audit(manifest_path, *, source_paths, rankings_path, decisions_path
                 gain_vs_strongest_supplied_comparator_per_100_reviews=gain,
                 target_gain_per_100_reviews=5, numeric_target_met=(20 * (candidate['confirmed_errors'] - strongest) >= budget),
                 claim_allowed=False, external_evidence_verification='pending',
+                verified_provenance_file_sha256=sorted(provenance_paths),
+                provenance_file_verification='Matching bytes establish file identity only, not source execution or aligned OOF generation.',
                 limitations='Supplied records cannot establish genuine human independence, blinding, '
                             'source permission, source-inventory derivation, freeze chronology or correction truth.',
                 manifest_sha256=file_sha256(manifest_path), rankings_sha256=ranking_hash,
@@ -261,6 +291,8 @@ def main():
     parser.add_argument('--rankings', type=Path, required=True)
     parser.add_argument('--decisions', type=Path, required=True)
     parser.add_argument('--source-file', action='append', required=True, metavar='NAME=PRIVATE_PATH')
+    parser.add_argument('--provenance-file', action='append', default=[], metavar='SHA256=PRIVATE_PATH',
+                        help='Optionally verify declared config/OOF/split artifact bytes; never execution certification.')
     parser.add_argument('--output', type=Path, help='Aggregate JSON only; per-row inputs stay private.')
     args = parser.parse_args()
     sources = {}
@@ -269,12 +301,18 @@ def main():
         if not separator or not name or not path or name in sources:
             parser.error('Declare each source filename exactly once as NAME=PRIVATE_PATH.')
         sources[name] = Path(path)
-    private_inputs = [args.manifest, args.rankings, args.decisions, *sources.values()]
+    provenance = {}
+    for item in args.provenance_file:
+        digest, separator, path = item.partition('=')
+        if not separator or not _hash(digest) or not path or digest in provenance:
+            parser.error('Declare each provenance artifact once as SHA256=PRIVATE_PATH.')
+        provenance[digest] = Path(path)
+    private_inputs = [args.manifest, args.rankings, args.decisions, *sources.values(), *provenance.values()]
     if args.output and args.output.resolve() in {p.resolve() for p in private_inputs}:
         parser.error('Aggregate output must not overwrite a private input artifact.')
     try:
         result = evaluate_audit(args.manifest, source_paths=sources, rankings_path=args.rankings,
-                                decisions_path=args.decisions)
+                                decisions_path=args.decisions, provenance_paths=provenance)
     except (ValueError, TypeError, KeyError, OSError) as error:
         # Do not print private paths, row IDs or evidence from malformed inputs.
         parser.exit(2, f'Audit record validation failed ({type(error).__name__}); inspect private inputs.\n')

@@ -1,6 +1,8 @@
 """Tiny generated audit contracts only: no real rows or human evidence."""
 import copy
 import json
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -24,14 +26,17 @@ class AuditTests(unittest.TestCase):
         queues = []
         for name, ids in [('candidate', self.ids), ('comparator', list(reversed(self.ids)))]:
             queues.append(dict(queue_id=name, role=name, review_ids=ids[:2], ranked_row_ids=ids,
-                               method='generated-only', config_sha256=canonical_sha256({})))
+                               method='generated-only', config_sha256=canonical_sha256({}),
+                               provenance=dict(backend='fixture', model_version='fixture', checkpoint_identity='fixture',
+                                               execution_mode='fixture', method_version='fixture', producer_commit='1'*40,
+                                               oof_cache_sha256='2'*64, split_sha256='3'*64, package_versions={'fixture': '1'})))
         queues.append(dict(queue_id='random', role='random_control',
                            review_ids=random_control_ids(self.ids, 42, 2)))
         self.rankings = dict(schema_version=1, source_sha256=hashes, rows=copy.deepcopy(self.rows), queues=queues)
         self.manifest = dict(schema_version=1, source=dict(files_sha256=hashes, rows_file='rows.json',
                              permitted_use='research_benchmark', provenance_urls=['https://example.invalid/fixture'],
                              terms_evidence=['generated assertion, not permission evidence']),
-                             review_budget=2, decision_policy='two_agree_else_third_v1',
+                             review_budget=2, decision_policy='two_definitive_agree_v2',
                              reviewers=dict(primary=['generated-r1', 'generated-r2'], adjudicator='generated-r3'),
                              random_control=dict(seed=42, sampling='sha256_seed_row_id_v1'),
                              rankings_frozen_at='2026-01-01T00:00:00Z',
@@ -71,8 +76,42 @@ class AuditTests(unittest.TestCase):
         self.assertTrue(result['numeric_target_met'])
         self.assertFalse(result['claim_allowed'])
         self.assertEqual(result['arms']['random']['reviews'], 2)
-        self.assertNotIn('generated-', json.dumps(result))
+        for row_id in self.ids:
+            self.assertNotIn(row_id, json.dumps(result))
         self.assertNotIn('private:', json.dumps(result))
+
+    def test_boolean_schema_version_is_not_version_one(self):
+        for artifact in (self.manifest, self.rankings, self.decisions):
+            artifact['schema_version'] = True
+            self.seal()
+            with self.assertRaisesRegex(ValueError, 'schema_version'):
+                self.evaluate()
+            artifact['schema_version'] = 1
+            self.seal()
+
+    def test_cli_emits_only_aggregates_and_refuses_private_input_overwrite(self):
+        self.evaluate()
+        command = [sys.executable, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.audit',
+                   '--manifest', str(self.root / 'manifest.json'), '--rankings', str(self.root / 'rankings.json'),
+                   '--decisions', str(self.root / 'decisions.json')]
+        for name, path in self.sources.items():
+            command.extend(['--source-file', f'{name}={path}'])
+        result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(json.loads(result.stdout)['claim_allowed'])
+        for row in self.ids:
+            self.assertNotIn(row, result.stdout)
+        before = (self.root / 'decisions.json').read_bytes()
+        result = subprocess.run(command + ['--output', str(self.root / 'decisions.json')],
+                                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.root / 'decisions.json').read_bytes(), before)
+
+    def test_provenance_cannot_export_arbitrary_row_data(self):
+        self.rankings['queues'][0]['provenance']['row_ids'] = self.ids
+        self.seal()
+        with self.assertRaisesRegex(ValueError, 'provenance'):
+            self.evaluate()
 
     def test_no_gain_against_supplied_comparator(self):
         for record in self.decisions['records']:
@@ -124,6 +163,38 @@ class AuditTests(unittest.TestCase):
         for vote in self.decisions['records'][0]['reviews']:
             vote['decision'] = 'ambiguous'
         self.assertEqual(self.evaluate()['arms']['candidate']['ambiguous'], 1)
+
+    def test_third_only_definitive_vote_cannot_confirm_error(self):
+        record = self.decisions['records'][0]
+        for vote in record['reviews']:
+            vote['decision'] = 'ambiguous'
+        record['adjudication'] = dict(reviewer_id='generated-r3', decision='error')
+        result = self.evaluate()
+        self.assertEqual(result['arms']['candidate']['confirmed_errors'], 1)
+        self.assertEqual(result['arms']['candidate']['ambiguous'], 1)
+        record['reviews'][0]['decision'] = 'correct'
+        self.assertEqual(self.evaluate()['arms']['candidate']['unresolved'], 1)
+
+    def test_provenance_identity_is_required_and_optional_bytes_are_verified(self):
+        provenance = self.rankings['queues'][0].pop('provenance')
+        self.seal()
+        with self.assertRaisesRegex(ValueError, 'provenance'):
+            self.evaluate()
+        self.rankings['queues'][0]['provenance'] = provenance
+        self.write('oof.bin', 'generated cache bytes only')
+        digest = file_sha256(self.root / 'oof.bin')
+        provenance['oof_cache_sha256'] = digest
+        self.seal()
+        result = self.evaluate()
+        self.assertEqual(result['verified_provenance_file_sha256'], [])
+        self.assertFalse(result['claim_allowed'])
+        inputs = dict(source_paths=self.sources, rankings_path=self.root / 'rankings.json',
+                      decisions_path=self.root / 'decisions.json', provenance_paths={digest: self.root / 'oof.bin'})
+        result = evaluate_audit(self.root / 'manifest.json', **inputs)
+        self.assertEqual(result['verified_provenance_file_sha256'], [digest])
+        self.write('oof.bin', 'tampered generated bytes')
+        with self.assertRaisesRegex(ValueError, 'artifact bytes'):
+            evaluate_audit(self.root / 'manifest.json', **inputs)
 
     def test_adjudicator_cannot_override_agreement(self):
         self.decisions['records'][0]['adjudication'] = dict(reviewer_id='generated-r3', decision='correct')

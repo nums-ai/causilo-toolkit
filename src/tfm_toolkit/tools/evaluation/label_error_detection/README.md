@@ -237,7 +237,7 @@ must be isolated from the required 2.9.0 comparison environment.
 
 Draft implementation: [PR #8](https://github.com/nums-ai/tfm-toolkit/pull/8),
 branch `codex/label-error-detection-tool`, starting at backbone commit
-`7298e17a1b3a0b32458431c3c008e7572b51177f`. Eighty-one small tests pass,
+`7298e17a1b3a0b32458431c3c008e7572b51177f`. One hundred one small tests pass,
 covering row/class alignment, corruption recipes, cache identity, comparator
 contracts, correction budgets and aggregate rejection. They do not establish
 model quality.
@@ -480,3 +480,50 @@ AP .9515850 versus .9812965; correction loss .3263314 versus .3258922
 loss.3251807; exact SimiFeat100/116, loss.3278299, pipeline28.8918s.
 The frozen channel experiment/control also tied116/116. Strict accepted coverage
 is Causilo2/144, Kumo2/144 and TabPFN0/144;428 cells remain missing.
+
+
+### Private human-audit records
+
+`audit.evaluate_audit` and the CLI validate supplied records against frozen
+source bytes, the full row inventory, rankings, equal-budget queues and their
+union. Start with [audit_manifest.template.json](audit_manifest.template.json).
+Freeze the source permission evidence, ranking/configuration identities,
+backend/model/checkpoint/mode, producer commit, OOF/split hashes, review budget,
+random control and reviewers before review. Keep these files and evidence private.
+Do not expose ranking arm, rank, model suggestions or other decisions to reviewers.
+Use non-sensitive queue and provenance identity strings, without local paths or
+credentials. Large source-file validation belongs in bounded remote CPU execution.
+
+```bash
+python -m tfm_toolkit.tools.evaluation.label_error_detection.audit \
+  --manifest /private/audit-manifest.json \
+  --source-file original.csv=/private/original.csv \
+  --source-file rows.json=/private/rows.json \
+  --rankings /private/rankings.json --decisions /private/decisions.json \
+  --output /private/audit-aggregate.json
+```
+
+The versioned `two_definitive_agree_v2` policy requires two matching definitive
+votes: primary agreement, or a third reviewer agreeing with a definitive primary.
+A third-only error after two ambiguous votes remains unconfirmed. Two definitive
+primary votes cannot be silently overridden. Confirmed errors need recorded
+evidence and a verified corrected label different from the source label. Ambiguous
+and unresolved rows remain in each review-budget denominator, with separate counts.
+
+Output includes aggregate yields, random-control yield, gain against the strongest
+supplied frozen comparator and declared execution identities. Optional
+`--provenance-file SHA256=/private/artifact` checks the bytes of a declared config,
+OOF or split file; this establishes file identity only. Supplied records cannot
+establish genuine independence/blinding, source permission, source-inventory
+extraction, correction truth or freeze chronology. Those need external review.
+A numeric audit gain does not establish that the required fixed synthetic
+comparator was included. `claim_allowed` remains false, and the synthetic/full-goal
+gate is unchanged. Generated contract fixtures are not human audit evidence.
+
+Causilo Dry Bean now has a separate native-cold measurement, job4634 at
+`26c736d` (one H100, six CPUs, 24 GiB, 4m05s). The frozen uniform15/seed42 cell
+has every comparator and verified original timing. V0 and SC each116/116;
+AP .9584338 versus .9829052; loss .3273066 versus .3265957; full pipeline22.0318s
+versus22.0267s. This fresh run closes coverage for that cell; original4605/4617
+partial artifacts remain partial. Strict accepted coverage is Causilo3/144,
+Kumo2/144 and TabPFN0/144:427 cells are missing, with no adoption gain established.
