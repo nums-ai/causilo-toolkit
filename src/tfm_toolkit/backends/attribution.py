@@ -212,24 +212,72 @@ class BoundScalar:
         return self(queries)
 
 
+def _native_batch_rows(value):
+    if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
+        raise ValueError("native_batch_rows must be a positive integer or None.")
+    return value
+
+
 class PreparedAttributionBackend:
     """Prepared model with a fixed original-column mapping and scalar output."""
 
     def __init__(self, task, columns, predict, *, classes=None, predict_label=None,
-                 provenance=None):
+                 provenance=None, native_batch_rows=None):
         self.task = task
         self.columns = columns.copy()
         self._predict = predict
         self.classes_ = None if classes is None else np.asarray(classes).copy()
         self._predict_label = predict_label
+        self.native_batch_rows = _native_batch_rows(native_batch_rows)
         self.provenance = dict(provenance or {})
+        self.provenance["execution_mode"] = {
+            "dispatch": "native" if native_batch_rows is None else "fixed_native_batch",
+            "native_batch_rows": native_batch_rows,
+            "padding": None if native_batch_rows is None else "repeat_last_row",
+            "native_index": "requested_index" if native_batch_rows is None else "zero_based_range_per_batch",
+            "returned_index": "requested_index",
+            "feature_schema": "original_columns_and_pandas_dtypes_preserved",
+            "prediction_identity": "selected_dispatch_mode; equivalence_to_native_M1_not_claimed",
+        }
         self.requests = 0
         self.scored_rows = 0
 
     def _invoke(self, callable_, queries):
-        self.requests += 1
-        self.scored_rows += len(queries)
-        return callable_(queries)
+        if self.native_batch_rows is None:
+            self.requests += 1
+            self.scored_rows += len(queries)
+            return callable_(queries)
+        # This defines a separate prediction mode. Bind the original class and
+        # score every masked row through the same fixed native query shape.
+        if queries.empty:
+            return np.empty(0)
+        outputs = []
+        for first in range(0, len(queries), self.native_batch_rows):
+            chunk = queries.iloc[first:first + self.native_batch_rows]
+            native = pd.concat([chunk] + [chunk.iloc[[-1]]] * (self.native_batch_rows - len(chunk)),
+                               ignore_index=True)
+            self.requests += 1
+            self.scored_rows += len(native)
+            result = callable_(native)
+            if isinstance(result, (pd.Series, pd.DataFrame)) and not result.index.equals(native.index):
+                raise ValueError("Native backend output index must match the padded query index.")
+            values = np.asarray(result)
+            if values.ndim not in (1, 2) or values.shape[0] != len(native):
+                raise ValueError("Native backend output must have one row per padded query row.")
+            if isinstance(result, (pd.Series, pd.DataFrame)):
+                trimmed = result.iloc[:len(chunk)].copy()
+                trimmed.index = chunk.index
+            else:
+                trimmed = values[:len(chunk)]
+            outputs.append(trimmed)
+        if isinstance(outputs[0], (pd.Series, pd.DataFrame)):
+            if not all(type(value) is type(outputs[0]) for value in outputs):
+                raise ValueError("Native backend output type changed between fixed batches.")
+            if isinstance(outputs[0], pd.DataFrame) and any(
+                    not value.columns.equals(outputs[0].columns) for value in outputs):
+                raise ValueError("Native backend output columns changed between fixed batches.")
+            return pd.concat(outputs)
+        return np.concatenate(outputs, axis=0)
 
     def _queries(self, queries):
         if (not isinstance(queries, pd.DataFrame) or not queries.columns.is_unique
@@ -300,6 +348,10 @@ def prepare_attribution_backend(name, task, X_context, y_context, *,
     0.3.0 loads its built-in v1.0.1 checkpoints; regression explains ``q500``
     (the median), selectable with ``regression_output``. Backend constructor
     options remain explicit; Kumo additionally accepts ``num_estimators``.
+    Optional ``native_batch_rows`` defines a separate fixed-size native dispatch:
+    partial chunks repeat their last row, and counters include all padded rows.
+    Class binding uses this mode too; equivalence to native singleton output is
+    not assumed. The default None leaves native dispatch unchanged.
     """
     if name not in _VERSIONS:
         raise ValueError(f"Unsupported attribution backend: {name!r}.")
@@ -313,12 +365,14 @@ def prepare_attribution_backend(name, task, X_context, y_context, *,
         raise ValueError("Context labels must be nonmissing and have the same index as context.")
     if task == "classification" and y_context.nunique() < 2:
         raise ValueError("Classification context needs at least two classes.")
+    native_batch_rows = _native_batch_rows(options.pop("native_batch_rows", None))
     version = _version(name)
     features, labels = X_context.copy(), y_context.copy()
     provenance = {"backend": name, "package_version": version, "device": device,
                   "seed": seed, "task": task, "options": dict(options)}
     if name == "kumo":
-        return _prepare_kumo(task, features, labels, device, seed, options, provenance)
+        return _prepare_kumo(task, features, labels, device, seed, options, provenance,
+                             native_batch_rows=native_batch_rows)
 
     module = import_module(name)
     prefix = "Causilo" if name == "causilo" else "TabPFN"
@@ -358,10 +412,11 @@ def prepare_attribution_backend(name, task, X_context, y_context, *,
     return PreparedAttributionBackend(task, features.columns, predict,
                                       classes=getattr(estimator, "classes_", None),
                                       predict_label=estimator.predict if task == "classification" else None,
-                                      provenance=provenance)
+                                      provenance=provenance, native_batch_rows=native_batch_rows)
 
 
-def _prepare_kumo(task, features, labels, device, seed, options, provenance):
+def _prepare_kumo(task, features, labels, device, seed, options, provenance, *,
+                  native_batch_rows=None):
     sdm, torch = import_module("sdm"), import_module("torch")
     names = [f"feature_{i}" for i in range(len(features.columns))]
     raw = features.set_axis(names, axis=1)
@@ -414,4 +469,5 @@ def _prepare_kumo(task, features, labels, device, seed, options, provenance):
                                          "num_estimators": num_estimators,
                                          "regression_output": output})
     return PreparedAttributionBackend(task, features.columns, predict,
-                                      classes=classes, provenance=provenance)
+                                      classes=classes, provenance=provenance,
+                                      native_batch_rows=native_batch_rows)

@@ -14,7 +14,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from tfm_toolkit.backends.attribution import prepare_attribution_backend
+from tfm_toolkit.backends.attribution import prepare_attribution_backend, PreparedAttributionBackend
 from tfm_toolkit.backends.attribution import _hub_metadata, _verify_causilo, _verify_tabpfn, _verify_kumo
 
 
@@ -73,6 +73,13 @@ class AttributionBackendTests(unittest.TestCase):
         self.assertEqual(len(Estimator.instances), 1)
         self.assertEqual(Estimator.instances[0].options,
                          {"device": "cpu", "random_state": 17, "model_version": "1.5"})
+
+    def test_factory_intercepts_native_dispatch_option(self):
+        for rows in (None, 3):
+            model = self.factory(native_batch_rows=rows)
+            self.assertEqual(model.native_batch_rows, rows)
+            self.assertNotIn("native_batch_rows", Estimator.instances[-1].options)
+            self.assertNotIn("native_batch_rows", model.provenance["effective_options"])
 
     def test_class_binding_uses_backend_decision_and_stays_fixed_across_masks(self):
         model = self.factory(task="classification", labels=pd.Series(["no", "yes"]))
@@ -142,6 +149,8 @@ class AttributionBackendTests(unittest.TestCase):
 
         class Kumo:
             def __init__(self, **options):
+                if "native_batch_rows" in options:
+                    raise AssertionError("dispatch option leaked into Kumo constructor")
                 self.options = options
 
             def eval(self):
@@ -177,10 +186,96 @@ class AttributionBackendTests(unittest.TestCase):
             self.assertEqual(len(inferred), 1)
             self.assertEqual(converted[-1][1], converted[-2][1])
             reg = prepare_attribution_backend("kumo", "regression", self.features,
-                                              self.labels, device="cpu")
+                                              self.labels, device="cpu", native_batch_rows=3)
             self.assertEqual(reg.predict(self.features).tolist(), [3., 3.])
+            self.assertEqual(reg.native_batch_rows, 3)
+            self.assertEqual((reg.requests, reg.scored_rows), (1, 3))
             self.assertEqual(reg.provenance["effective_options"]["size"], "large")
             self.assertIn("local_sha256", reg.provenance["checkpoint_verification"])
+
+
+class FixedNativeBatchTests(unittest.TestCase):
+    def setUp(self):
+        self.queries = pd.DataFrame({"x": [1., 2., 3., 4., 5.],
+            "category": pd.Categorical(["a", "b", "a", "b", "a"], categories=["a", "b", "unused"])},
+            index=[9, 2, 9, 7, 8])
+
+    def test_fixed_shape_preserves_schema_index_and_counts_padding(self):
+        native_inputs = []
+        def predict(frame):
+            native_inputs.append(frame.copy())
+            self.assertTrue(frame.dtypes.equals(self.queries.dtypes))
+            self.assertTrue(frame.index.equals(pd.RangeIndex(3)))
+            return pd.Series(frame.x + len(frame) / 100, index=frame.index)
+        model = PreparedAttributionBackend("regression", self.queries.columns, predict, native_batch_rows=3)
+        values = model.predict(self.queries)
+        self.assertTrue(values.index.equals(self.queries.index))
+        np.testing.assert_allclose(values, self.queries.x + .03)
+        self.assertEqual(native_inputs[-1].x.tolist(), [4., 5., 5.])
+        self.assertEqual((model.requests, model.scored_rows), (2, 6))
+        scalar = model.scalar_for(self.queries.iloc[[0]])
+        self.assertAlmostEqual(float(scalar(self.queries.iloc[[0]]).iloc[0]), 1.03)
+        self.assertEqual((model.requests, model.scored_rows), (3, 9))
+        mode = model.provenance["execution_mode"]
+        self.assertEqual(mode["dispatch"], "fixed_native_batch")
+        self.assertEqual(mode["native_batch_rows"], 3)
+        self.assertEqual(mode["padding"], "repeat_last_row")
+        self.assertIn("equivalence_to_native_M1_not_claimed", mode["prediction_identity"])
+
+    def test_class_probability_and_label_binding_share_fixed_shape(self):
+        for pandas_output in (False, True):
+            seen = []
+            def probabilities(frame):
+                seen.append(("probability", len(frame)))
+                p = .8 if len(frame) == 4 else .2
+                array = np.tile([1 - p, p], (len(frame), 1))
+                return pd.DataFrame(array, index=frame.index, columns=["no", "yes"]) if pandas_output else array
+            def labels(frame):
+                seen.append(("label", len(frame)))
+                result = np.array(["yes" if len(frame) == 4 else "no"] * len(frame))
+                return pd.Series(result, index=frame.index) if pandas_output else result
+            model = PreparedAttributionBackend("classification", self.queries.columns, probabilities,
+                classes=["no", "yes"], predict_label=labels, native_batch_rows=4)
+            scalar = model.scalar_for(self.queries.iloc[[0]])
+            self.assertEqual((scalar.class_index, scalar.class_label), (1, "yes"))
+            result = scalar(self.queries)
+            self.assertTrue(result.index.equals(self.queries.index))
+            np.testing.assert_allclose(result, .8)
+            self.assertEqual(seen, [("probability", 4), ("label", 4), ("probability", 4), ("probability", 4)])
+            self.assertEqual((model.requests, model.scored_rows), (4, 16))
+            self.assertEqual(len(scalar(self.queries.iloc[:0])), 0)
+            self.assertEqual((model.requests, model.scored_rows), (4, 16))
+
+    def test_native_output_length_and_index_are_validated_before_trimming(self):
+        for output in (np.array([1.]), np.array(1.), np.zeros((3, 1, 1)),
+                       pd.Series([1., 2., 3.], index=[1, 2, 3]),
+                       pd.DataFrame({"p": [1., 2., 3.]}, index=[1, 2, 3])):
+            model = PreparedAttributionBackend("regression", self.queries.columns,
+                lambda frame: output, native_batch_rows=3)
+            with self.subTest(output=output), self.assertRaisesRegex(ValueError, "Native backend output"):
+                model.predict(self.queries.iloc[[0]])
+            self.assertEqual((model.requests, model.scored_rows), (1, 3))
+
+    def test_empty_fixed_regression_and_none_native_dispatch(self):
+        calls = []
+        def predict(frame):
+            calls.append(len(frame))
+            return frame.x.to_numpy() + len(frame) / 100
+        fixed = PreparedAttributionBackend("regression", self.queries.columns, predict, native_batch_rows=3)
+        self.assertTrue(fixed.predict(self.queries.iloc[:0]).empty)
+        self.assertEqual((fixed.requests, fixed.scored_rows), (0, 0))
+        self.assertEqual(calls, [])
+        native = PreparedAttributionBackend("regression", self.queries.columns, predict)
+        np.testing.assert_allclose(native.predict(self.queries), self.queries.x + .05)
+        self.assertEqual((native.requests, native.scored_rows), (1, 5))
+        self.assertEqual(native.provenance["execution_mode"]["dispatch"], "native")
+
+    def test_invalid_native_batch_rows_rejected_before_runtime_import(self):
+        for value in (0, -1, True, False, 1.5, "3"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "positive integer"):
+                prepare_attribution_backend("causilo", "regression", self.queries,
+                    pd.Series(np.arange(5.), index=self.queries.index), native_batch_rows=value)
+
 
 
 class CheckpointValidationTests(unittest.TestCase):
