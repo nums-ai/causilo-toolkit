@@ -9,4 +9,4 @@ caches:
     shared: true
 # Allow 15 seconds for forced termination within a total 15-minute hard bound.
 # The lead supplies --source-commit and --request-id at submission.
-command: [timeout, --signal=TERM, --kill-after=15s, 14m45s, bash, src/tfm_toolkit/tools/decision/classification_probability_calibration/kumo_studio_smoke.sh]
+command: [timeout, --signal=TERM, --kill-after=15s, 885s, bash, src/tfm_toolkit/tools/decision/classification_probability_calibration/kumo_studio_smoke.sh]

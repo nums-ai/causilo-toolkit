@@ -290,3 +290,15 @@ interpreted as real dataset progress or quality results. A criterion claim
 requires the request/source-bound actual combined CPU summary, its original
 backend reports, complete coverage gates and measured target comparisons.
 No calibration model-quality delta is currently available; the Goal is active.
+
+Operations verified Pool 3323 is a real bound job, seventh among eight active
+FIFO entries in the account queue; the account's leading request was waiting
+for capacity while all four Nebius nodes had eight GPUs allocated. The full
+request is preserved. A separate one-GPU Kumo pilot was accepted as Studio job
+4636, request `730008c3898f4171ba3a4cf47fa5c42e`, source `ad1db83`.
+It failed `125:0` after 71 seconds before Python: GNU timeout rejects the compound
+duration `14m45s`. The corrected manifest uses `885s` plus a 15-second kill
+allowance. The submission host accepted that exact GNU timeout command with a
+no-op child. Five local smoke contracts pass; the additional actual GNU parser
+fixture skips on the Mac where coreutils timeout is absent and runs on Linux.
+The Pool launcher already uses a valid seconds value and is unaffected.

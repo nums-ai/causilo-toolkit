@@ -3,6 +3,9 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,6 +14,19 @@ from tfm_toolkit.tools.decision.classification_probability_calibration import ku
 
 
 class KumoCalibrationSmokeContracts(unittest.TestCase):
+    def test_manifest_duration_is_accepted_by_gnu_timeout(self):
+        tool = shutil.which("timeout")
+        if not tool:
+            self.skipTest("GNU timeout is checked on the Linux submission host")
+        version = subprocess.run([tool, "--version"], capture_output=True, text=True, check=True)
+        if "GNU" not in version.stdout:
+            self.skipTest("Requires GNU coreutils timeout")
+        line = next(row for row in Path(smoke.__file__).with_suffix(".yaml").read_text().splitlines()
+                    if row.startswith("command: ["))
+        arguments = [value.strip() for value in line[len("command: ["):-1].split(",")]
+        subprocess.run([tool, *arguments[1:4], sys.executable, "-c", "pass"],
+                       capture_output=True, check=True, timeout=5)
+
     def test_classifier_only_pins_and_reference_mode(self):
         self.assertEqual(smoke.CHECKPOINT_SHA256, "1ff91f484e19021aaf7d9eff6cc07e6d95a60b4aaad473e83e2ab2c3bfd2b617")
         self.assertIn("/3c3e10bbdb590ace29e7026847f92db3c603096d/small/classifier.pt", smoke.CHECKPOINT_URL)
@@ -45,7 +61,7 @@ class KumoCalibrationSmokeContracts(unittest.TestCase):
         self.assertEqual(smoke.job_identity("a"*32, {})["job_id"], "request:"+"a"*32)
         self.assertEqual(smoke.job_identity("a"*32, {"SLURM_JOB_ID": "42"})["job_id"], "42")
         manifest = Path(smoke.__file__).with_suffix(".yaml").read_text()
-        self.assertIn("--kill-after=15s, 14m45s", manifest)
+        self.assertIn("--kill-after=15s, 885s", manifest)
         self.assertIn("environment: tabular-eval-runtime:v1", manifest)
         self.assertIn("read_only: true", manifest)
         setup = smoke.setup_command("/runtime/python", Path("/private/scratch"), Path("/private/sdk.whl"))
