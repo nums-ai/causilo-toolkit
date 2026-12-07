@@ -21,4 +21,4 @@ where = ["src"]
 namespaces = false
 
 [tool.setuptools.package-data]
-"tfm_toolkit.tools.decision.tabular_outlier_detection" = ["adbench-manifest.json"]
+"tfm_toolkit.tools.decision.tabular_outlier_detection" = ["adbench-manifest.json", "README.md", "*.sbatch"]

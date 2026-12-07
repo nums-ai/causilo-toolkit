@@ -269,6 +269,7 @@ def main():
     parser.add_argument("--kumo-size", choices=["small", "medium", "large"], default="large")
     parser.add_argument("--permutations", type=int, choices=[1, 3, 10], default=10)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--preflight", action="store_true", help="Compare scores with unrelated query rows")
     args = parser.parse_args()
     if args.repeats < 1 or (args.train_cap is not None and args.train_cap < 2):
         parser.error("repeats >=1 and train-cap >=2 required")
@@ -309,10 +310,24 @@ def main():
             record.update(source=entry["source"], suite=entry["suite"], seed=args.seed,
                           dataset_path=entry["path"], dataset_sha256=digest(args.data), split=split,
                           preprocessing_seconds=time.perf_counter()-prep_start)
+        construction_start = time.perf_counter()
         scorer = make_scorer(args)
+        record["scorer_construction_seconds"] = time.perf_counter()-construction_start
         if not args.synthetic:
             scorer = QueryTransform(scorer, split)
         result, scores = evaluate(scorer, train, query, y, seed=args.seed, repeats=args.repeats)
+        if args.preflight:
+            try:
+                count = min(16, len(query))
+                seed_all(args.seed)
+                alone = np.asarray(scorer.score_samples(query.iloc[:count]), dtype=float)
+                seed_all(args.seed)
+                combined = np.asarray(scorer.score_samples(query.iloc[:min(128,len(query))]), dtype=float)[:count]
+                record["query_sensitivity"] = dict(probe_rows=count,
+                    combined_rows=min(128,len(query)), max_abs_delta=float(np.max(np.abs(alone-combined))),
+                    allclose_rtol_1e5_atol_1e6=bool(np.allclose(alone,combined,rtol=1e-5,atol=1e-6)))
+            except Exception as error:
+                record["preflight_error"] = repr(error)
         predictions = output.with_suffix(".npz")
         np.savez(predictions, y=y, scores=scores)
         try:
