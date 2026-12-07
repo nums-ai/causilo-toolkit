@@ -868,3 +868,31 @@ private dependencies included TabDPT 1.3.2, FAISS CPU 1.12.0, OmegaConf 2.3.0,
 ANTLR 4.9.3 and Hugging Face Hub 1.33.0. These are external-model operability
 measurements. They do not compare against cached-global Causilo or evaluate an
 official split. No weights or prediction artifacts are published in Git.
+
+
+The same portable TabDPT controller accepts official datasets with `--dataset`,
+`--repeat`, `--fold`, a reviewed `--license` URL and optional `--budgets`.
+It exports the pinned DataFoundry partition, checks both ordered row hashes,
+evaluates every held-out row once, saves at least 30 separate latency requests,
+and runs ten paired batch32 samples plus exactly 1,000 actual amortization
+requests per budget. No outer query limit or diagnostic subset is used. Large
+cases belong on allocated Pool workers; choose one bounded budget for a short
+Studio verification. External-model results remain separate from the controlled
+selector comparison.
+
+For example, the source temporal `garments_worker_productivity/r21f0` partition
+has 749 training rows and 17 test rows. Its source is the UCI
+[Productivity Prediction of Garment Employees dataset](https://archive.ics.uci.edu/dataset/597/productivity),
+licensed CC BY 4.0 (Imran, Rahim and Ahmed, 2021;
+[dataset DOI](https://doi.org/10.24432/C51S6D)). The pinned BeyondArena curation
+uses lagged features and the original daily split; the worker does not rebuild
+or randomize it. A bounded worker command adds:
+
+```text
+--dataset garments_worker_productivity --repeat 21 --fold 0 --budgets 1024
+--license https://archive.ics.uci.edu/dataset/597/productivity
+```
+
+This is a temporal, small-fold verification, not evidence for the primary
+large-pool adoption gate. Official results are pending until a checked run is
+recorded here.

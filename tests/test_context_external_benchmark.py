@@ -11,6 +11,7 @@ import pandas as pd
 
 from tfm_toolkit.tools.context.per_query_context_selection import external_benchmark
 from tfm_toolkit.tools.context.per_query_context_selection.rescore_pilot import rescore
+from tfm_toolkit.tools.context.per_query_context_selection.portable_tabdpt import verify_official_timing
 
 
 class ReferenceFixture:
@@ -35,11 +36,11 @@ class ReferenceFixture:
 
 
 class ExternalBenchmarkTests(unittest.TestCase):
-    def measure(self, task, directory, amortized_requests):
+    def measure(self, task, directory, amortized_requests, *, queries=32, batches=2):
         args = SimpleNamespace(smoke=True, bundle=None, task=task, seed=42, pool_rows=64,
-            queries=32, target="target", output=str(Path(directory) / task),
+            queries=queries, target="target", output=str(Path(directory) / task),
             checkpoint="fixture.safetensors", checkpoint_sha256="a" * 64, device="cpu",
-            k=256, compile=False, flash=False, batch32_batches=2,
+            k=256, compile=False, flash=False, batch32_batches=batches,
             amortized_requests=amortized_requests, code_revision=None)
         fixture = ReferenceFixture(args.checkpoint)
         with patch.object(external_benchmark, "version", return_value="fixture"):
@@ -74,6 +75,23 @@ class ExternalBenchmarkTests(unittest.TestCase):
             replay = rescore(Path(args.output) / "predictions.csv")["scores"]["external_tabdpt"]
             self.assertAlmostEqual(replay["error"], result["results"]["external_tabdpt"]["error"])
             self.assertFalse((Path(args.output) / "amortization-requests.csv").exists())
+
+    def test_small_official_fold_timing_contract_preserves_quality_weight(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args, _, result = self.measure("regression", directory, 1000, queries=17, batches=10)
+            root = Path(args.output)
+            verify_official_timing(root, 17)
+            measured = result["results"]["external_tabdpt"]
+            self.assertEqual(measured["requests"], 17)
+            self.assertEqual(measured["timing_requests"], 30)
+            replay = rescore(root / "predictions.csv")["scores"]["external_tabdpt"]
+            self.assertEqual(replay["queries"], 17)
+            self.assertAlmostEqual(replay["p95_single_query_ms"], measured["p95_single_query_ms"])
+            requests = pd.read_csv(root / "amortization-requests.csv")
+            requests.loc[999, "query_position"] = 16
+            requests.to_csv(root / "amortization-requests.csv", index=False)
+            with self.assertRaisesRegex(ValueError, "identity/latency"):
+                verify_official_timing(root, 17)
 
 
 if __name__ == "__main__":
