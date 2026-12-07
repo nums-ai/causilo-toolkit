@@ -78,15 +78,17 @@ as a dependency ([source and terms](https://github.com/catboost/catboost/tree/v1
 Data Foundry is an external benchmark dependency; record its exact installed
 version and the pinned BeyondArena revision with each bundle. Dataset terms
 must be checked per task before use/publication. Keep downloaded datasets,
-weights and per-row real-data predictions out of the repository. The current
-published-in-repo numbers use generated data only. Causilo's
+weights and per-row real-data predictions out of the repository. Published aggregate numbers use generated data and the two explicitly
+attributed CC BY 4.0 official pilot datasets below. Causilo's
 [pinned model license](https://huggingface.co/nums-ai/causilo-1.5/blob/4ca2275bae85014a19422e8c18fcf8f24c5c14e1/LICENSE)
 permits noncommercial research/benchmarking and scholarly communication of
 compliant research outputs; commercial/production use and hosted model
 services require a separate license. This branch uses local research inference
 and distributes independent tool code and aggregate research measurements,
-without model components. Kumo/TabPFN execution and output terms remain to be
-verified for their actual selected modes; no full-suite publication is claimed.
+without model components. Kumo uses the pinned OpenMDW-1.1 model; TabPFN
+uses the reviewed internal noncommercial research mode and retains its SDK
+enforcement. Dataset-specific applicability still requires review before the
+full suite; no full-suite publication is claimed.
 
 The selector, synthetic tables, and offline label-mean backend are
 implemented in this repository. The optional local adapter calls the installed
@@ -504,7 +506,7 @@ or deployment has been performed.
 | 4561 / `57f3380afa464c2281ec9fe208d214b6` | Completed 0:0, 41 seconds | Fixed portable CPU runtime probe at `1440dab`; measured the interpreter/dependency versions used above. |
 | 4566 / `ebb2d248722e4c339622626564d7f3e4` | Completed 0:0, 8m54 | Generated direct/resident and full official Concrete/Blood r0/f0 pilots completed; measured results above. |
 
-The successful smoke used installed Causilo 1.5.1 from source commit
+The earlier generated smoke (job 4524) used installed Causilo 1.5.1 from source commit
 `5caa7c834fdd9ab3ceaf51d4bdb30d50b1b769f1`, torch 2.14.1 and the offline
 cached Causilo 1.5 revision `4ca2275bae85014a19422e8c18fcf8f24c5c14e1`.
 The cached regression weight SHA256 is
@@ -525,19 +527,21 @@ Blood Transfusion official r0/f0 also exports successfully with both ordered
 hashes matching, original classes `No/Yes` encoded as `0/1`, and a Data Foundry
 inner plan of 398 fit / 100 validation rows. Attribution: Yeh, I. (2008),
 [Blood Transfusion Service Center](https://doi.org/10.24432/C5GS39), UCI Machine
-Learning Repository, CC BY 4.0. This is input/plan evidence, not model accuracy.
+Learning Repository, CC BY 4.0. Its complete pilot model results are recorded
+under job 4566 above.
 
 The pinned split manifest SHA256 is
 `9d384edf87b010b02bd1317e30c2b88db378b9d8d73558256f5c651c5b855d84`.
 Its concrete r0/f0 ordered train/test hashes match the Data Foundry export;
 this proves that partition's identity, not the remaining 1,999 partitions.
 
-Outstanding acceptance work includes a portable runnable Causilo environment,
-resident-refit GPU measurement, ordered-hash verification and model evaluation
-of all 2,000 partitions, integrated inner-selected baselines,
-classification probabilities and calibration reporting, eligibility metadata,
-Default sensitivity, 1,000-query amortization and per-regime memory/throughput,
-and separately verified Kumo/TabPFN workflows and external references. The
+Outstanding acceptance work includes ordered-hash verification and model
+evaluation of all 2,000 partitions, real tuned/inner-selected full baselines
+and hybrid results, complete classification/calibration and eligibility
+reporting, Default sensitivity, measured 1,000-query amortization and full
+per-regime memory/throughput, and official Kumo/TabPFN workflows and external
+references. The portable paths, probability contracts and inner tuning are
+implemented; their complete benchmark evidence is still outstanding. The
 current reference retrieval has not demonstrated any adoption threshold.
 The Goal must remain active until the full criterion is supported by evidence.
 
@@ -629,3 +633,23 @@ requests, cycling the declared test order when necessary, and saves a separate
 `amortization-requests.csv`. Setup and warmup are included in amortized cost;
 repeated timing requests do not change official error weighting. This mode
 requires long-run Pool resources and has not yet supplied measured evidence.
+
+TabPFN retry **4593** (`9a102884093749afa2c068f164a6f358`, source
+`5dd738b`) completed 0:0 in 128 seconds on H100 80GB. SDK 10.3.0, PyTorch
+2.15.0, original v3.5 checkpoint, eight explicit estimators, fit_with_cache,
+seed 42; generated 128 training rows / K64 / 32 queries. The ordinary local
+checkpoint API produced both tasks without an interactive account/license
+prompt; no SDK enforcement was modified. This observation does not expand
+the reviewed license scope or establish support for other SDK/model versions.
+
+| Task | Global error / p95 ms | Fixed error / p95 ms | Mixed error / p95 ms |
+| --- | ---: | ---: | ---: |
+| Regression RMSE | 0.0576665 / 37.51 | 0.0731297 / 37.18 | 0.0643156 / 407.41 |
+| Binary 1-AUROC | 0 / 28.10 | 0 / 30.07 | 0 / 378.05 |
+
+CPU replay verifies saved errors and p95. The base image had skrub 0.10.1;
+lightgbm/einops distribution metadata was absent, but these selected modes
+completed. Reusing the estimator object does not establish internal weight
+reuse: the measured repeated context fits remain much slower than cached
+global inference. These generated diagnostics add no official partitions and
+meet no adoption threshold. Binary zero error supplies no improvement claim.
