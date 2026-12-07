@@ -97,16 +97,16 @@ below as a diagnosed regression, not the current pilot result.
   Evidence: `logs/data-verified-a6df81d.json`. Do not download this dataset to
   the Mac control machine. Jena's qualified sources are selected from the
   official notebook, rather than ambiguous unqualified Hub directories.
-- **Active full audit:** user unit **`tfm-rolling-gift97-a6df81d`** on node-05,
+- **Superseded serial audit:** user unit **`tfm-rolling-gift97-a6df81d`** on node-05,
   invocation `33409390050d4f8eabc24ea081b247a8`, MainPID 2032828 at last check.
   It uses an isolated immutable clone `cpu-audit-a6df81d`, one CPU, 8 GiB RAM,
-  128 tasks and a 21,600-second deadline. Last authoritative state: active/running.
+  128 tasks and a 21,600-second deadline. Last serial state: intentionally stopped after preserving 9 completed configurations.
   Watch with `systemctl --user show UNIT -p ActiveState -p SubState -p Result
   -p ExecMainStatus -p ExecMainPID` and `journalctl --user -u UNIT` over SSH.
   Results update atomically at `logs/gift97-correctness-a6df81d.json` after each
   configuration. Resource/exit evidence is `logs/gift97-resource-a6df81d.json`.
   First completed configuration: `bitbrains_fast_storage/H/short`, 5,000 windows.
-  Keep checking the same live unit; do not duplicate it or modify its clone/data.
+  Its immutable source/data and caches are preserved. The four disjoint shards below replace this unit; do not restart it concurrently.
 - The active audit covers frozen deterministic decile forecasts only. Real
   backend saved forecasts and all full workflow speed/restart gates remain required.
 - Forecast-context integration now exists through an injected public builder and
@@ -164,3 +164,44 @@ evidence is checked against the full scope.
 - An initial large inline command preview was rejected before any job was created.
   A normal committed runner preview succeeded, followed by job4577. No GPU pilot
   result or full97 adoption pass is claimed at this checkpoint.
+
+## Audit sharding and native pilot setup corrections
+
+- Serial fixture service stopped intentionally after9 complete configurations/8,451
+  windows. Pre-stop cgroup MemoryPeak685,420,544bytes,CPUUsageNSec3,649,990,863,000.
+  Original report copied to `logs/gift97-preserved-a6df81d.json`; all fsynced forecast
+  artifacts retained. The original cpu_audit metadata ended mid-run; the explicit
+  stop receipt is required when interpreting that running-state file.
+- Four active replacement units: `tfm-rolling-gift97-83431f3-s0` through `s3`.
+  Source immutable clone `cpu-audit-83431f3` at
+  `83431f3d28d7ca6264ed9e628eeaeef9f302566a`. Each owns22 remaining configs,
+  CPUQuota100%,MemoryMax4GiB,Tasks128,RuntimeMaxSec21600,Nice15,IOWeight10;
+  four CPUs/16GiB total maximum. All reuse the compatible original fixture cache
+  with disjoint configuration identities. Config assignments and invocationIDs
+  are in `logs/gift97-shard-plan-83431f3.json` and systemd receipts.
+- New reports `logs/gift97-correctness-83431f3-sN.json`, resources
+  `logs/gift97-resource-83431f3-sN.json`. Merge them with preserved9 using
+  `merge_audits`; its strict pins, data-file hashes, explicit source-commit allowlist,
+  duplicate rejection, exact reported NaN/inf encodings and tolerance checks prevent
+  partial/sharded coverage from being presented as a full pass. Resource and full
+  metric-population evidence remain separately required.
+- Key microbenchmark:100,000-observation history,3 repeats,old median0.2001908s,
+  compatible serializer0.1576577s,1.26978x; identical SHA256. This measures key
+  serialization only, not an end-to-end speedup.
+- Native quantile attempts4577,4582,4595 all failed before inference: worker lacks
+  `.git`; then missing GluonTS; then missing aiohttp. Fixed explicit source arg,
+  pinned reference overlay and full dependency resolution respectively. Keep the
+  original logs/receipts. Direct authenticated SSH to this chat's matching NUMS
+  request `results/output/studio.log` works while NUMS HTTP terminal retrieval is
+  rejecting requests. Do not read unrelated request directories.
+- Latest native source includes an optional CPU-only Studio `--preflight` mode,
+  exact official/FEV five-window equality and0 forecastcalls; run that before the
+  next GPU attempt. Synchronous native bridge keeps explicit backend weights
+  resident while refitting each context; every workflow arm uses identical
+  resident backend callables and recorded warmups. Eleven bridge contracts pass.
+- Fresh-process saved-pilot verifier has5 passing bounded remote tests; merged
+  audit contracts have8 tiny tests (remote check receipt pending at this edit).
+- TabPFN v3.5 is publicly accessible and its correct repo is Prior-Labs/tabpfn_3_5.
+  A precise user question is pending about professional license authority and
+  noncommercial evaluation/output use under the pinned license. No weights were
+  downloaded or terms accepted. Do not describe this as a Hugging Face access denial.

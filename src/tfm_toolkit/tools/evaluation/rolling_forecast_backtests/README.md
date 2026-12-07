@@ -194,6 +194,27 @@ three row budgets and one changed budget. This checks model integration and
 workflow behavior only. Full97 coverage, official metrics, peak RAM, and genuine
 new-process recovery remain separate acceptance checks.
 
+`SynchronousQuantileBackendForecast` supports an explicit backend exposing
+`forecast_quantiles(X_context,y_context,X_query,levels)`. It validates provenance
+before invocation, then snapshots native quantiles immediately. This lets a
+caller keep weights resident while the provider refits context each window.
+All paired arms must use the same residency and warmup policy.
+
+Run the committed native launcher first with CPU Studio (`--gpus 0`) and arguments
+`COMMIT_SHA --preflight` under `timeout 300`; it verifies imports and exact
+synthetic official/native-FEV window parity without inference. Then use the same
+committed source for the one-GPU pilot with `COMMIT_SHA` under `timeout 1800`.
+The job writes exact window JSON and resolved overlay versions alongside results.
+`verify_saved_pilot --report REPORT --windows WINDOWS_JSON --output-root CACHE_ROOT
+--output RECEIPT` reopens both cache implementations in a fresh CPU process with
+inference forbidden. It requires every cold row/tensor/score and report digest to
+match. This is bounded pilot verification, not full97 recovery evidence.
+
+`merge_audits` combines disjoint configuration reports only after checking pinned
+sources, raw-file identity, allowed toolkit commits, metrics and zero unavailable
+inputs. Missing coverage fails by default; `--allow-partial` produces explicitly
+incomplete fixture-only evidence. Never merge overlapping configuration results.
+
 ## Sources & license
 
 The [GIFT-Eval window generator](https://github.com/SalesforceAIResearch/gift-eval/blob/c81dada87a38be2eae3b01042944204c8f949acf/src/gift_eval/data.py)
