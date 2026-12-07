@@ -156,3 +156,18 @@ class NumericComparatorContracts(unittest.TestCase):
             self.assertEqual(command[command.index('--shard-index')+1],'3')
             self.assertIn('/'+method+'/shard-3', ' '.join(command))
         self.assertTrue(commands[-1][2]['PYTHONPATH'].startswith('/plus/mcpfn/src:'))
+
+
+    def test_conventional_sweep_requires_both_canonical_matrix_hashes(self):
+        from copy import deepcopy
+        from tfm_toolkit.tools.data.missing_value_imputation.hyperimpute_sweep import pairing_differences
+        local={'pairs':[{'pair':'EgyptianSkulls/MCAR','input_sha256':{'missing.npy':'mask','true.npy':'truth'}}]}
+        canonical=deepcopy(local)
+        self.assertEqual(pairing_differences(local,canonical),[])
+        canonical['pairs'][0]['input_sha256']['true.npy']='different normalization'
+        self.assertEqual(pairing_differences(local,canonical),[{'pair':'EgyptianSkulls/MCAR','file':'true.npy'}])
+        canonical['pairs'][0]['input_sha256']['missing.npy']='different mask'
+        self.assertEqual(len(pairing_differences(local,canonical)),2)
+        local['pairs'].append(local['pairs'][0])
+        with self.assertRaisesRegex(ValueError,'Duplicate'):
+            pairing_differences(local,canonical)

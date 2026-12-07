@@ -39,10 +39,13 @@ def main():
     parser.add_argument('--repeats', type=int, default=20)
     parser.add_argument('--no-weight-reuse', action='store_true')
     parser.add_argument('--no-provenance-cache', action='store_true', help='Instrumentation overhead control')
+    parser.add_argument('--kumo-precision',choices=['fp32','amp_fp16'],default='fp32')
     parser.add_argument('--pilot-pairs', type=int, help='Explicit development subset; never full coverage')
     parser.add_argument('--shard-count', type=int, default=1, help='Deterministic dataset shards')
     parser.add_argument('--shard-index', type=int, default=0)
     args = parser.parse_args()
+    if args.kumo_precision!='fp32' and (args.backend!='kumo' or not args.device.startswith('cuda')):
+        parser.error('Kumo AMP requires --backend kumo --device cuda')
     if args.comparator and (args.external_source is None or args.checkpoint is None):
         parser.error('Comparators require --external-source and --checkpoint')
     if args.checkpoint_root is not None and args.backend != 'causilo':
@@ -66,7 +69,8 @@ def main():
                provenance_policy='per_prepare' if args.no_provenance_cache else 'fixed_profile_revalidated',
                job_id=os.getenv('SLURM_JOB_ID'), seed=0 if args.comparator else 42, iterations=1, numeric_empty_column_prior=0.0,
                model_options=(dict(comparator=args.comparator, seed=0) if args.comparator else
-                              operating_point(args.backend, reuse_weights=not args.no_weight_reuse)),
+                              operating_point(args.backend, reuse_weights=not args.no_weight_reuse,
+                                              kumo_precision=args.kumo_precision)),
                manifest_sha256=file_sha256(manifest_path), repeats=args.repeats,
                expected_pairs=462, requested_pairs=len(pairs), pilot=args.pilot_pairs is not None,
                shard_count=args.shard_count, shard_index=args.shard_index,
@@ -90,6 +94,7 @@ def main():
         factory = PredictorFactory(args.backend, device=args.device, capture_provenance=True,
                                    checkpoint_root=args.checkpoint_root,
                                    cache_provenance=not args.no_provenance_cache,
+                                   kumo_precision=args.kumo_precision,
                                    reuse_weights=not args.no_weight_reuse)
     def synchronize():
         if args.device.startswith('cuda'):

@@ -92,6 +92,43 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(feature_calls[0][1]['stypes'], feature_calls[1][1]['stypes'])
         self.assertEqual(len([c for c in calls if isinstance(c, dict) and 'num_estimators' in c]), 1)
 
+    def test_kumo_amp_covers_fit_prediction_and_context_restoration(self):
+        from contextlib import contextmanager
+        from tfm_toolkit.tools.data.missing_value_imputation.runtime import PredictorFactory
+        modules,calls=self.kumo_modules('regression')
+        active={'depth':0}; checks=[]
+        @contextmanager
+        def autocast(device_type,*,dtype):
+            self.assertEqual((device_type,dtype),('cuda','fp16'))
+            active['depth']+=1
+            try:
+                yield
+            finally:
+                active['depth']-=1
+        base=modules['sdm'].models.KumoTabular
+        class Model(base):
+            def fit(self,**kwargs):
+                checks.append(active['depth']>0)
+                self.value=kwargs['y']['target'].iloc[0]
+            def predict(self,query):
+                checks.append(active['depth']>0)
+                return types.SimpleNamespace(numerical_columns=tuple(f'q{i:03d}' for i in range(1,1000)),
+                    numerical=Tensor(np.full((len(query),999),self.value)))
+        modules['sdm'].models.KumoTabular=Model
+        modules['torch'].amp=types.SimpleNamespace(autocast=autocast)
+        modules['torch'].float16='fp16'
+        X=pd.DataFrame({'x':[1.,2.]})
+        with patch.dict(sys.modules,modules):
+            factory=PredictorFactory('kumo',device='cuda',kumo_precision='amp_fp16')
+            first=factory('regression').fit(X,pd.Series([1.,2.]))
+            second=factory('regression').fit(X,pd.Series([8.,10.]))
+            self.assertEqual(second.predict(X).tolist(),[8.,8.])
+            self.assertEqual(first.predict(X).tolist(),[1.,1.])
+            self.assertTrue(checks and all(checks))
+            self.assertEqual(factory.statistics()['model_instances'],1)
+        with self.assertRaisesRegex(ValueError,'on CUDA'):
+            KumoTabular('regression',device='cpu',precision='amp_fp16')
+
     def test_kumo_declared_quantile_mean(self):
         modules, _ = self.kumo_modules('regression')
         X = pd.DataFrame({'x': [1., 2.]})

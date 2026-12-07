@@ -88,7 +88,7 @@ synthetic smoke predictions contain no user data.
 ## Evaluation
 
 [Contract tests](../../../../../tests/test_missing_value_imputation.py):
-`python -m unittest discover -s tests` (46 offline tests passed, including optional adapter and bounded-residency contracts).
+`python -m unittest discover -s tests` (50 offline tests passed, including optional adapter and bounded-residency contracts).
 [Smoke benchmark](benchmark.py):
 
 ```sh
@@ -236,7 +236,7 @@ the adapter does not bypass that gate. No provider source was copied into toolki
 
 ### Current evidence checkpoint
 
-CPU suite: 46 tests pass, including preservation, training-only context, masks,
+CPU suite: 50 tests pass, including preservation, training-only context, masks,
 categorical round trips, model sessions, official scoring and data/split integrity.
 A synthetic runner fixture and installed-wheel imports/manifests were also checked.
 
@@ -577,3 +577,22 @@ The [cold-reference sweep](hyperimpute_sweep.py) applies this unchanged referenc
 to every pinned pair in three private two-core subprocesses, with per-call
 CPU/wall caps and a streaming failure-aware journal. Full reference quality and
 warm timing are separate milestones; the sweep cannot certify the adoption goal.
+
+Full conventional-reference scoring requires `hyperimpute_sweep --paired-preparation`
+with the canonical Pool preparation manifest. Every missing/true array hash must
+match across all 462 pairs before model execution; matching package versions or
+GPU visibility alone do not prove bitwise identity. The upstream neural masks'
+internal seed-42 behavior is preserved. The complete reference is pending those
+canonical full-run inputs, not silently evaluated on independently sampled masks.
+
+### Kumo precision operating points
+
+`KumoTabular(..., device="cuda", precision="amp_fp16")` wraps both public `fit`
+and `predict` in CUDA FP16 autocast, as in the
+[official pinned example](https://github.com/NVIDIA/structured-data-models/blob/v0.3.0/examples/tabular/quickstart.py).
+The existing `fp32` default remains explicit and separate. Numeric and mixed
+benchmark CLIs expose `--kumo-precision fp32|amp_fp16`; precision is included in
+session guards, operating-point metadata and checkpoint provenance. This changes
+no target-column contexts or chained update order. CPU contracts verify autocast
+coverage during fit, prediction and old-context restoration. No AMP quality or
+latency benefit is claimed before its model-backed paired preflight.

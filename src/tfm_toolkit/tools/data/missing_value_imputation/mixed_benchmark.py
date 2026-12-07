@@ -246,11 +246,14 @@ def main():
     parser.add_argument('--backend', choices=BACKENDS, required=True)
     parser.add_argument('--device', default='cpu')
     parser.add_argument('--checkpoint-root',type=Path,help='Explicit approved Causilo checkpoint bundle')
+    parser.add_argument('--kumo-precision',choices=['fp32','amp_fp16'],default='fp32')
     parser.add_argument('--repeats', type=int, default=20)
     parser.add_argument('--methods', nargs='+', choices=METHODS, default=list(METHODS))
     parser.add_argument('--task-id', type=int, action='append')
     parser.add_argument('--pattern', choices=PATTERNS, action='append', help='Explicit pilot mask selection')
     args = parser.parse_args()
+    if args.kumo_precision!='fp32' and (args.backend!='kumo' or not args.device.startswith('cuda')):
+        parser.error('Kumo AMP requires --backend kumo --device cuda')
     if args.checkpoint_root is not None and args.backend!='causilo':
         parser.error('--checkpoint-root requires --backend causilo')
     if args.repeats < 1:
@@ -271,7 +274,7 @@ def main():
     run = dict(git_commit=os.getenv('TFM_TOOLKIT_COMMIT') or subprocess.check_output(
                    ['git', 'rev-parse', 'HEAD'], text=True).strip(), job_id=os.getenv('SLURM_JOB_ID'),
                categorical_vocabulary_policy='observed_masked_training_only',
-               base_seed=42, backend=args.backend, operating_point=operating_point(args.backend), device=args.device,
+               base_seed=42, backend=args.backend, operating_point=operating_point(args.backend,kumo_precision=args.kumo_precision), device=args.device,
                expected_tasks=34, expected_masks=102, source_manifest_sha256=sha256(source),
                preparation_sha256=sha256(args.data_root / 'prepared.json'),
                pilot=bool(args.task_id or args.pattern), requested_patterns=args.pattern or list(PATTERNS), requested_methods=args.methods, repeats=args.repeats,
@@ -286,7 +289,8 @@ def main():
         run['hardware']=dict(name=properties.name,uuid=str(properties.uuid),total_memory=properties.total_memory,cuda=torch.version.cuda)
         run['cpu_threads']=dict(intraop=torch.get_num_threads(),interop=torch.get_num_interop_threads())
     (args.output / 'run.json').write_text(json.dumps(run, indent=2) + '\n')
-    predictor_factory = PredictorFactory(args.backend, device=args.device, checkpoint_root=args.checkpoint_root,capture_provenance=True)
+    predictor_factory = PredictorFactory(args.backend, device=args.device, checkpoint_root=args.checkpoint_root,
+                                         capture_provenance=True,kumo_precision=args.kumo_precision)
     with (args.output / 'records.jsonl').open('w') as stream:
         for entry in entries:
             try:

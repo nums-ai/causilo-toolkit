@@ -14,21 +14,38 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def pairing_differences(prepared, canonical):
+    left={row['pair']:row['input_sha256'] for row in prepared['pairs']}
+    right={row['pair']:row['input_sha256'] for row in canonical['pairs']}
+    if len(left)!=len(prepared['pairs']) or len(right)!=len(canonical['pairs']):
+        raise ValueError('Duplicate numeric preparation pairs')
+    return [dict(pair=pair,file=name) for pair in sorted(left.keys()|right.keys())
+            for name in ('missing.npy','true.npy') if left.get(pair,{}).get(name)!=right.get(pair,{}).get(name)]
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',type=Path,required=True)
     parser.add_argument('--python-reference',type=Path,required=True)
+    parser.add_argument('--paired-preparation',type=Path,required=True,
+                        help='Canonical frozen Pool preparation manifest; every array hash must match')
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--workers',type=int,choices=range(1,4),default=3)
     args=parser.parse_args()
     manifest_path=Path(__file__).with_name('missbench_manifest.json')
     manifest=json.loads(manifest_path.read_text())
     preparation=json.loads((args.data_root/'preparation.json').read_text())
+    canonical=json.loads(args.paired_preparation.read_text())
     expected=[d['name']+'/'+p['code'] for d in manifest['datasets'] for p in manifest['patterns']]
     prepared={r['pair']:r for r in preparation['pairs']}
     if (preparation['manifest_sha256']!=digest(manifest_path) or preparation['source_revision']!=manifest['upstream_revision']
             or set(prepared)!=set(expected) or len(preparation['pairs'])!=462):
         raise ValueError('Reference inputs do not bind the full pinned matrix manifest')
+    if canonical['manifest_sha256']!=preparation['manifest_sha256'] or canonical['source_revision']!=preparation['source_revision']:
+        raise ValueError('Canonical paired preparation uses a different source/manifest')
+    differences=pairing_differences(preparation,canonical)
+    if differences:
+        raise ValueError('Regenerated arrays differ from canonical paired inputs: '+json.dumps(differences))
     allowed=sorted(os.sched_getaffinity(0))
     if len(allowed)<2*args.workers:
         parser.error('Require two distinct CPU IDs per reference worker')
@@ -43,6 +60,7 @@ def main():
             evaluated_pairs=len(rows),completed_pairs=sum(r['status']=='ok' and r.get('scorable') for r in rows),
             completed_prediction_pairs=sum(r['status']=='ok' for r in rows),
             workers=args.workers,cpu_core_sets=cores,preparation_sha256=digest(args.data_root/'preparation.json'),
+            canonical_preparation_sha256=digest(args.paired_preparation),all_462_array_pairs_identical=True,
             cold_only=True,warm_p95_seconds=None,warm_timing_verified=False,
             full_success_criterion_verified=False,records=rows,
             note='Conventional numeric quality reference. The separate fixed GPU comparator gate and warm timing remain distinct.')

@@ -9,14 +9,14 @@ PACKAGES = {'demo': [], 'causilo': ['causilo', 'torch'],
             'kumo': ['structured-data-models', 'torch'], 'tabpfn': ['tabpfn', 'torch']}
 
 
-def operating_point(backend, *, reuse_weights=True):
+def operating_point(backend, *, reuse_weights=True, kumo_precision='fp32'):
     common = dict(n_estimators=1, random_state=42,
                   weight_residency='one_model_per_task_per_sweep' if reuse_weights else 'independent_prepared_models')
     if backend == 'causilo':
         return dict(**common, model_version='1.5', mode='local',
                     checkpoint_revision='4ca2275bae85014a19422e8c18fcf8f24c5c14e1')
     if backend == 'kumo':
-        return dict(**common, size='large', mode='local_cached', checkpoint_revision='v1.0.1',
+        return dict(**common, size='large', mode='local_cached', precision=kumo_precision, checkpoint_revision='v1.0.1',
                     regression_point='mean_of_q001_to_q999')
     if backend == 'tabpfn':
         return dict(**common, model_version='V3_5', mode='local',
@@ -24,9 +24,12 @@ def operating_point(backend, *, reuse_weights=True):
     return dict(mode='offline_train_median_mode')
 
 
-def make_predictor(backend, task, *, device, checkpoint_root: Path | None = None, capture_provenance=False, session=None):
+def make_predictor(backend, task, *, device, checkpoint_root: Path | None = None,
+                   capture_provenance=False, session=None, kumo_precision='fp32'):
     if checkpoint_root is not None and backend != 'causilo':
         raise ValueError('checkpoint_root is currently supported for Causilo only.')
+    if kumo_precision!='fp32' and backend!='kumo':
+        raise ValueError('Kumo precision selection requires the Kumo backend.')
     if backend == 'demo':
         adapter = DemoBackend(task)
     elif backend == 'causilo':
@@ -37,6 +40,7 @@ def make_predictor(backend, task, *, device, checkpoint_root: Path | None = None
         adapter = Causilo(task, capture_provenance=capture_provenance, session=session, **options)
     elif backend == 'kumo':
         adapter = KumoTabular(task, device=device, size='large', n_estimators=1, random_state=42,
+                              precision=kumo_precision,
                               capture_provenance=capture_provenance, session=session)
     elif backend == 'tabpfn':
         adapter = TabPFN(task, device=device, n_estimators=1, random_state=42,
@@ -49,14 +53,16 @@ def make_predictor(backend, task, *, device, checkpoint_root: Path | None = None
 class PredictorFactory:
     """Explicit model-session lifetime for a matched benchmark sweep."""
     def __init__(self, backend, *, device, checkpoint_root=None, capture_provenance=False,
-                 reuse_weights=True, cache_provenance=True):
+                 reuse_weights=True, cache_provenance=True, kumo_precision='fp32'):
         self.backend, self.device = backend, device
         self.checkpoint_root, self.capture_provenance = checkpoint_root, capture_provenance
+        self.kumo_precision = kumo_precision
         self.session = BackendSession(cache_provenance=cache_provenance) if reuse_weights and backend != 'demo' else None
 
     def __call__(self, task):
         return make_predictor(self.backend, task, device=self.device, checkpoint_root=self.checkpoint_root,
-                              capture_provenance=self.capture_provenance, session=self.session)
+                              capture_provenance=self.capture_provenance, session=self.session,
+                              kumo_precision=self.kumo_precision)
 
     def statistics(self):
         return self.session.statistics() if self.session is not None else dict(policy='independent_prepared_models')

@@ -1,5 +1,6 @@
 """Optional local Kumo Tabular adapter (structured-data-models==0.3.0)."""
 from numbers import Integral
+from contextlib import nullcontext
 
 import numpy as np
 import pandas as pd
@@ -15,7 +16,8 @@ class KumoTabular:
     Classification uses explicit synthetic label tokens and maps back to the
     original scalar labels, independent of provider probability column order.
     """
-    def __init__(self, task, *, device='cuda', size='large', n_estimators=1, random_state=42, capture_provenance=False, session=None):
+    def __init__(self, task, *, device='cuda', size='large', n_estimators=1, random_state=42,
+                 capture_provenance=False, session=None, precision='fp32'):
         if task not in ('classification', 'regression'):
             raise ValueError('Kumo task must be classification or regression.')
         if isinstance(n_estimators, bool) or not isinstance(n_estimators, Integral) or n_estimators < 1:
@@ -23,6 +25,9 @@ class KumoTabular:
         if isinstance(random_state, bool) or not isinstance(random_state, Integral):
             raise ValueError('Kumo random_state must be an integer.')
         random_state = int(random_state)
+        if precision not in ('fp32','amp_fp16') or (precision=='amp_fp16' and not str(device).startswith('cuda')):
+            raise ValueError('Kumo precision must be fp32, or amp_fp16 on CUDA.')
+        self.precision = precision
         self.session = session
         self.capture_provenance = capture_provenance
         self.task, self.device, self.size = task, device, size
@@ -53,18 +58,22 @@ class KumoTabular:
             labels['target'] = [f'__tfm_class_{i}' for i in codes]
         def create_model():
             return sdm.models.KumoTabular(task=self.task, size=self.size, device=self.device)
+        def autocast():
+            return torch.amp.autocast('cuda',dtype=torch.float16) if self.precision=='amp_fp16' else nullcontext()
         def fit_model(model):
             targets = sdm.TableTensor.from_pandas(
                 labels, stypes={'target': 'categorical' if mapping else 'numerical'}, device=self.device)
-            model.fit(x=table(X_context), y=targets, num_estimators=self.n_estimators,
-                      generator=torch.Generator(device=self.device).manual_seed(self.random_state))
+            with autocast():
+                model.fit(x=table(X_context), y=targets, num_estimators=self.n_estimators,
+                          generator=torch.Generator(device=self.device).manual_seed(self.random_state))
         if self.session is None:
             model = create_model()
             fit_model(model)
             invoke = lambda operation: operation(model)
         else:
             model, invoke = self.session.prepare(('kumo', self.task),
-                dict(device=self.device, size=self.size, n_estimators=self.n_estimators, random_state=self.random_state),
+                dict(device=self.device, size=self.size, n_estimators=self.n_estimators,
+                     random_state=self.random_state, precision=self.precision),
                 create_model, fit_model)
 
         if self.capture_provenance:
@@ -78,13 +87,15 @@ class KumoTabular:
                 return capture('structured-data-models', 'sdm', '0.3.0',
                     [weight] + ([config] if isinstance(config, str) else []),
                     dict(task=self.task, device=self.device, size=self.size, n_estimators=self.n_estimators,
+                         precision=self.precision,
                          random_state=self.random_state, point_estimate='mean_q001_to_q999' if self.task == 'regression' else 'argmax',
                          checkpoint_revision='v1.0.1', recipe='default_v0.3.0_max500_columns_per_estimator'))
             self.provenance_ = (resolve() if self.session is None or not self.session.cache_provenance else
                 self.session.record_provenance(('kumo', self.task), resolve))
 
         def read_output(model, X_query):
-            output = model.predict(table(X_query))
+            with autocast():
+                output = model.predict(table(X_query))
             columns = tuple(output.numerical_columns)
             values = output.numerical.detach().cpu().numpy()
             if values.ndim != 2 or values.shape[0] != len(X_query) or not np.isfinite(values).all():

@@ -105,6 +105,7 @@ def compare(toolkit, comparators, *, resamples=2000):
         for pair in sorted(common):
             by_pattern.setdefault(pair.split('/')[1], []).append(item['scores'][pair])
         results[item['run']['backend']] = dict(
+            operating_point=item['run'].get('model_options'),
             completed_pairs=len(item['complete']), matched_pairs=len(common),
             dataset_mean_nrmse=float(np.mean(list(means.values()))) if means else None,
             by_dataset=means,
