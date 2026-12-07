@@ -1,7 +1,9 @@
 # Calibration validation record
 
-Status: **Full Success Criterion unverified.** No model quality delta has been
-measured. Contract tests and prepared compute workflows are intermediate milestones.
+Status: **Full Success Criterion unverified.** One official Kumo IID split is
+measured below: blend128 reduces log loss by 0.160986% against the strongest
+fixed policy, short of the 2% target. Full-inventory and other-backend evidence
+remain outstanding. Contract tests and pilots are intermediate milestones.
 
 ## Implementation
 
@@ -302,3 +304,43 @@ allowance. The submission host accepted that exact GNU timeout command with a
 no-op child. Five local smoke contracts pass; the additional actual GNU parser
 fixture skips on the Mac where coreutils timeout is absent and runs on Linux.
 The Pool launcher already uses a valid seconds value and is unaffected.
+
+## Measured Kumo official-split pilot
+
+Job **4637**, request `12c2780f3b404b81bf28a8005b50d9f1`, completed `0:0` in
+104 seconds. Source: `d17caa0b93980b8fdef4a0ca1030d4d0c8742f0f`. Device: NVIDIA
+H100 80GB HBM3. Runtime: Python 3.12.16, SDM 0.3.0, torch 2.15.0, sklearn 1.9.1,
+scipy 1.18.1, numpy 2.5.5, pandas 2.3.3. Mode/checkpoint/provider pins are those
+in `kumo_studio_smoke.py`: small v1.0.1 classifier, eight estimators, batch one,
+model seed 42, canonical calibration seed 19.
+
+Fresh official `churn/r0f0` source-verified capture covers 1,667 test rows and
+nested calibration counts **128 / 512 / 834**. All seven applicable methods
+completed at all three budgets; failures are empty. The retained replay index
+hash matches the captured index; the provider hash matches its pin. No test
+label influenced fit, calibration reservation, folds or blending weights.
+
+At 128 labels:
+
+| Policy | Log loss | Brier (sum of class errors) |
+| --- | ---: | ---: |
+| raw | 0.1239263953 | 0.0575306172 |
+| sigmoid | 0.1269840020 | 0.0583044671 |
+| isotonic | 0.3226904381 | 0.0580540274 |
+| temperature | 0.1307076437 | 0.0580838627 |
+| beta | 0.1373082726 | 0.0577316816 |
+| conventional policy | 0.1239263953 | 0.0575306172 |
+| blend | 0.1237268908 | 0.0573707440 |
+
+Raw is the strongest fixed 128-label policy on this one paired cohort. Blend
+log loss is **0.160986% lower**, and Brier is **0.277892% lower**. The strongest
+fixed paired 512-label reference is beta (log loss 0.1235366424); blend128 is
+**0.154002% worse**, within the 1% margin on this split. Warm recalibration
+median is 2.605 ms per 1,667-row batch, and blend128 fitting takes 60.022 ms.
+
+The 2% log-loss target is **not met** here. Only one IID dataset/split was
+measured; grouped/temporal coverage is absent and a one-dataset bootstrap gives
+no useful cross-dataset uncertainty. Full criterion status remains unverified.
+The result is not used to retune the frozen candidate or choose dataset-specific
+test comparators. Detailed configs, scores, reliability, plots, receipts and
+raw predictions remain in the private Studio result tree.
