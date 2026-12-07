@@ -6,11 +6,11 @@ class KumoTabular:
     """Use structured-data-models 0.3.0 and its v1.0.1 checkpoint.
 
     Each prepared target owns its model and KV cache. This direct numeric route
-    returns q500 (the conditional median), without the optional ensemble recipe.
+    returns q500 (the conditional median) using the model's default recipe.
     """
 
-    def __init__(self, *, device: str = "cuda", size: str = "large") -> None:
-        self.device, self.size = device, size
+    def __init__(self, *, device: str = "cuda", size: str = "large", seed: int = 1) -> None:
+        self.device, self.size, self.seed = device, size, seed
 
     def prepare(self, X_context: pd.DataFrame, y_context: pd.Series):
         import torch
@@ -25,7 +25,8 @@ class KumoTabular:
 
         model = Model(task="regression", size=self.size, device=self.device).eval()
         with torch.inference_mode():
-            model.fit(x=table(X_context), y=table(y_context.to_frame()))
+            model.fit(x=table(X_context), y=table(y_context.to_frame()),
+                      generator=torch.Generator(device=self.device).manual_seed(self.seed))
 
         def predict(X_query):
             with torch.inference_mode():

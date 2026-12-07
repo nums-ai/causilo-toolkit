@@ -43,6 +43,7 @@ class ResidualOutlierDetector:
     def fit(self, X_train: pd.DataFrame) -> "ResidualOutlierDetector":
         """Prepare fixed train context without receiving anomaly labels."""
         self._train = None  # failed refits must not expose stale fitted state
+        self._predictors, self._constants = {}, {}
         X = self._numeric(X_train)
         if len(X) < 2:
             raise ValueError("At least two train rows are required.")

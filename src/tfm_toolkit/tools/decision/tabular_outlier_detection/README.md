@@ -35,7 +35,7 @@ Query order and duplicate index labels are preserved. Column order may differ;
 columns must be unique and match training exactly. Missing values use train
 medians. Entirely missing train columns and infinities raise an error. Constant
 train columns use their constant value; zero IQR falls back to train standard
- deviation, then one. Categorical probabilities are not yet implemented. Numeric
+deviation, then one. Categorical probabilities are not yet implemented. Numeric
 category codes remain numeric regression targets and are not silently labeled as
 categorical probability scoring.
 
@@ -63,12 +63,12 @@ value handling and target selection use train data only.
 | Backend | Local path | Current verification |
 | --- | --- | --- |
 | Causilo 1.5.1 | Shared Causilo regression adapter | Detector GPU validation pending |
-| Kumo Tabular | `structured-data-models==0.3.0`, v1.0.1 weights, numeric direct route, q500 median | GPU smoke pending; separate model/cache per target |
-| TabPFN 3.5 | `tabpfn==8.4.0`, explicit licensed checkpoint path, regression | Permission and compatibility preflight pending |
+| Kumo Tabular | `structured-data-models==0.3.0`, v1.0.1 weights, numeric default recipe, q500 median | GPU smoke pending; separate model/cache per target |
+| TabPFN 3.5 | `tabpfn==10.3.0`, explicit licensed checkpoint path, regression | Permission and compatibility preflight pending |
 | Official TabPFN density | Extensions 0.6.3, three estimators, permutations 1/3/10 | Separate specialist arm; not a residual route |
 
-Hosted endpoints are not part of this implementation. Kumo's direct model route
-does not silently use its optional ensemble recipe. TabPFN requires an explicit
+Hosted endpoints are not part of this implementation. Kumo uses its train-fitted default recipe and a fresh seeded generator per
+target, with separate model/cache ownership. No external ensemble is added. TabPFN requires an explicit
 checkpoint rather than following a moving default. More backend/mode coverage
 must be demonstrated before claiming support.
 
@@ -135,12 +135,28 @@ commit, dirty state, package versions, config, manifest/split/data hashes, devic
 job ID and saved prediction hash. The current coverage report preserves all 57
 outcomes and cannot certify adoption without the remaining audit gates.
 
+### Studio smoke
+
+After CPU correctness tests, copy the committed checkout to the approved
+worker-accessible location. Activate `/opt/gpu-studio/use.sh`, check
+`squeue --me`, export `TOOLKIT_CHECKOUT`, then use `studio submit --dry-run`
+and `studio submit` with the included `studio-smoke.sbatch`. Current managed
+Studio policy rejects direct sbatch and selects placement itself. The script
+requests one GPU, four CPUs, 24 GiB and 12 minutes; the service may reserve a
+larger allowed CPU slice. Keep one outstanding job from this chat and monitor
+its returned job/request ID to completion. No outlier job has run yet: the first
+submission failed at reservation begin with
+`64610ff674e84cf6ac3c94c985d25962 needs reconciliation at begin`.
+
 ## Measured results
 
-Initial CPU contract suite: 15 tests passed, including score parity between reuse
+Initial CPU contract suite: 18 tests passed, including score parity between reuse
 and reprepare, feature withholding, unlabeled fit, order, train-only imputation,
 constant columns, input failures and failed-refit state. This is interface
-evidence only. Full-57 quality and model speed deltas remain unmeasured.
+evidence only. Nine small parity checks against the unmodified pinned upstream generator pass
+for dataset sizes 20, 1200 and 10001 across seeds 1/2/3 (duplicate, unchanged and
+cap branches). Wheel install/import includes the frozen manifest. Full-57 quality
+and model speed deltas remain unmeasured.
 
 ## Sources & license
 

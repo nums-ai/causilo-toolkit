@@ -30,8 +30,12 @@ def summarize(records):
         for seed in entry["seeds"]:
             expected[entry["source"]].add((entry["path"], seed))
     grouped = defaultdict(dict)
+    configurations = {}
     excluded = []
     for record in records:
+        if "provenance" not in record:
+            excluded.append({"error": record.get("error"), "reason": "missing provenance"})
+            continue
         config = record["provenance"]["config"]
         if record.get("suite") == "synthetic":
             continue
@@ -42,6 +46,11 @@ def summarize(records):
         if route == "tabpfn-density":
             arm += f'/p{config["permutations"]}'
         key = (record.get("dataset_path", config.get("manifest_path")), config["seed"])
+        variable_fields = {"seed", "output", "data", "manifest_path"}
+        signature = {k:v for k,v in config.items() if k not in variable_fields}
+        if arm in configurations and configurations[arm] != signature:
+            raise ValueError(f"Mixed scorer configurations for {arm}; report separately")
+        configurations[arm] = signature
         if key in grouped[arm]:
             raise ValueError(f"Duplicate outcome for {arm} {key}; select one frozen configuration")
         if key not in expected.get(record.get("source"), set()):
@@ -50,7 +59,7 @@ def summarize(records):
             grouped[arm][key] = record
     arms = list(ROUTES[:-1]) + ["tabpfn-density/p1", "tabpfn-density/p3", "tabpfn-density/p10"]
     arms += [r+"/control" for r in ROUTES if r.endswith("residual")]
-    result = dict(manifest_sha256=digest(MANIFEST), excluded=excluded, arms={}, comparisons={},
+    result = dict(manifest_sha256=digest(MANIFEST), configurations=configurations, excluded=excluded, arms={}, comparisons={},
                   conclusion="inconclusive", success_criterion_met=False)
     for arm in arms:
         outcomes, per_source = grouped[arm], {}
@@ -91,9 +100,95 @@ def summarize(records):
                     wins=sum(d>0 for d in delta), losses=sum(d<0 for d in delta),
                     precision_at_1pct_delta=float(np.mean([ours[s]["metrics"]["precision_at_1pct"]-
                                                         ref[s]["metrics"]["precision_at_1pct"] for s in sources])))
-    # This report deliberately cannot certify success until the full quality,
-    # matched-score latency, specialist frontier, and permissions audit are done.
+    result["audit"] = audit_thresholds(result, grouped, expected)
     return result
+
+
+
+def audit_thresholds(report, grouped, expected):
+    """Numerical gates remain distinct from permissions and specialist preflight."""
+    audit = {}
+    density = report["arms"]["tabpfn-density/p10"]["datasets"]
+    for arm in ROUTES[2:5]:
+        datasets = report["arms"][arm]["datasets"]
+        comparison = report["comparisons"].get(arm, {})
+        gates = dict(classical_quality=False, full_quality=False,
+                     matched_score_latency=False, full_coverage=False)
+        item = dict(gates=gates, problems=[])
+        audit[arm] = item
+        required = [arm, arm+"/control", "tabpfn-density/p1", "tabpfn-density/p3",
+                    "tabpfn-density/p10", "pyod-knn", "pyod-iforest"]
+        gates["full_coverage"] = all(
+            report["arms"][a]["summaries"]["full"]["complete_sources"] == 57 for a in required)
+        if comparison:
+            precision = comparison["precision_at_1pct_delta"]
+            ci = comparison["paired_dataset_bootstrap_95pct"]
+            ref = report["arms"][report["fixed_pyod_reference"]]["datasets"]
+            sources = [s for s in expected if datasets[s]["suite"] == "classical"]
+            pci = paired_interval([datasets[s]["metrics"]["precision_at_1pct"]-
+                                   ref[s]["metrics"]["precision_at_1pct"] for s in sources])
+            comparison["precision_delta_bootstrap_95pct"] = pci
+            gates["classical_quality"] = bool(comparison["classical_ap_delta"] >= .02 and
+                precision >= 0 and ci and ci[0] >= .02 and pci and pci[0] >= 0)
+        if all(datasets[s]["status"] == density[s]["status"] == "ok" for s in expected):
+            differences = [datasets[s]["metrics"]["ap"]-density[s]["metrics"]["ap"] for s in expected]
+            ci = paired_interval(differences)
+            item["full_ap_delta_vs_density"] = float(np.mean(differences))
+            item["full_ap_delta_bootstrap_95pct"] = ci
+            gates["full_quality"] = bool(np.mean(differences) >= -.01 and ci and ci[0] >= -.01)
+        control = grouped[arm+"/control"]
+        observed = grouped[arm]
+        reductions = defaultdict(list)
+        matched = []
+        all_keys = set().union(*expected.values())
+        for key in sorted(all_keys):
+            ours, cold = observed.get(key), control.get(key)
+            if not ours or not cold or ours["status"] != "ok" or cold["status"] != "ok":
+                continue
+            try:
+                for record in (ours, cold):
+                    if digest(record["predictions"]) != record["predictions_sha256"]:
+                        raise ValueError("Saved prediction hash mismatch")
+                with np.load(ours["predictions"], allow_pickle=False) as a, np.load(cold["predictions"], allow_pickle=False) as b:
+                    np.testing.assert_array_equal(a["y"], b["y"])
+                    np.testing.assert_allclose(a["scores"], b["scores"], rtol=1e-5, atol=1e-6)
+                for field in ("hostname", "git_commit", "packages"):
+                    if ours["provenance"][field] != cold["provenance"][field]:
+                        raise ValueError("Control environment mismatch: " + field)
+                for field in ("split", "dataset_sha256"):
+                    if ours[field] != cold[field]:
+                        raise ValueError("Control data mismatch: " + field)
+                ignored = {"disable_reuse", "output"}
+                left = {k:v for k,v in ours["provenance"]["config"].items() if k not in ignored}
+                right = {k:v for k,v in cold["provenance"]["config"].items() if k not in ignored}
+                if left != right:
+                    raise ValueError("Control scorer configuration mismatch")
+                for record in (ours, cold):
+                    if record["provenance"]["git_dirty"]:
+                        raise ValueError("Uncommitted benchmark source")
+                om, cm = ours["metrics"], cold["metrics"]
+                for metric in ("ap", "precision_at_1pct", "auroc"):
+                    if abs(om[metric]-cm[metric]) > 1e-12:
+                        raise ValueError("Control quality mismatch: " + metric)
+                if om.get("accelerator") != cm.get("accelerator"):
+                    raise ValueError("Control accelerator mismatch")
+                reductions[ours["source"]].append(1-om["warm_p95_seconds"]/cm["warm_p95_seconds"])
+                matched.append(key)
+            except (OSError, ValueError, KeyError, AssertionError) as error:
+                item["problems"].append(dict(key=key, error=str(error)))
+        item["matched_runs"] = len(matched)
+        if len(matched) == len(all_keys):
+            values = [float(np.mean(reductions[s])) for s in expected]
+            ci = paired_interval(values)
+            item["warm_p95_relative_reduction"] = float(np.mean(values))
+            item["warm_p95_reduction_bootstrap_95pct"] = ci
+            gates["matched_score_latency"] = bool(np.mean(values) >= .3 and ci and ci[0] >= .3)
+        item["numerical_gates_met"] = all(gates.values())
+        item["additional_required_evidence"] = [
+            "Official density compatibility and unrelated-query sensitivity preflight",
+            "Checkpoint identity/hash and permitted execution/publication scope",
+            "Causilo and TabPFN comparison on identical accelerator class and batches"]
+    return audit
 
 
 def main():
@@ -101,7 +196,15 @@ def main():
     parser.add_argument("records", nargs="*")
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
-    report = summarize([json.loads(Path(p).read_text()) for p in args.records])
+    records = []
+    for filename in args.records:
+        path = Path(filename).resolve()
+        record = json.loads(path.read_text())
+        if record.get("status") == "ok":
+            # Runner writes the prediction artifact beside its JSON record.
+            record["predictions"] = str(path.with_suffix(".npz"))
+        records.append(record)
+    report = summarize(records)
     Path(args.output).write_text(json.dumps(report, indent=2, sort_keys=True)+"\n")
 
 

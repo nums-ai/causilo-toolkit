@@ -81,5 +81,50 @@ class ResidualTests(unittest.TestCase):
         self.assertEqual(len(a.targets_), 1)
 
 
+class BenchmarkTests(unittest.TestCase):
+    def test_manifest_and_missing_coverage_are_not_success(self):
+        import json
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.benchmark import MANIFEST
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.report import summarize
+        manifest = json.loads(MANIFEST.read_text())
+        self.assertEqual(len(manifest['files']), 121)
+        self.assertEqual(len({e['source'] for e in manifest['files']}), 57)
+        self.assertEqual(sum(len(e['seeds']) for e in manifest['files']), 215)
+        report = summarize([])
+        self.assertFalse(report['success_criterion_met'])
+        for arm in report['arms'].values():
+            self.assertEqual(len(arm['datasets']), 57)
+            self.assertEqual(arm['summaries']['classical']['expected_sources'], 47)
+            self.assertEqual(arm['summaries']['embedding']['expected_sources'], 10)
+            self.assertIsNone(arm['summaries']['full']['metrics'])
+
+    def test_review_budget_ceil_and_tie_rule(self):
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.benchmark import metrics
+        y = np.zeros(101, dtype=int)
+        y[0] = 1
+        # Two reviews, stable order decides tied scores; AP still threshold-based.
+        result = metrics(y, np.ones(101))
+        self.assertEqual(result['review_rows'], 2)
+        self.assertEqual(result['precision_at_1pct'], .5)
+        self.assertAlmostEqual(result['ap'], 1/101)
+
+    def test_final_partial_batch_and_scoring_time_transforms(self):
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.benchmark import evaluate, QueryTransform
+        observed=[]
+        class Scorer:
+            def fit(self, train):
+                return self
+            def score_samples(self, query):
+                observed.append(query.copy())
+                return query.iloc[:,0].to_numpy()
+        query = pd.DataFrame({'a':np.arange(257.)})
+        scorer = QueryTransform(Scorer(), {'query_scale':[2.], 'query_offset':[1.]})
+        result, scores = evaluate(scorer, query, query, (np.arange(257)>250).astype(int),
+                                  seed=1, repeats=2)
+        self.assertEqual([len(q) for q in observed], [256,256,1,256,1])
+        np.testing.assert_array_equal(scores, np.arange(257.)*2+1)
+        self.assertEqual(result['scored_rows'], 257)
+
+
 if __name__ == '__main__':
     unittest.main()

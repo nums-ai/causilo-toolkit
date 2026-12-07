@@ -14,7 +14,7 @@ dependencies = ["numpy>=1.26", "pandas>=2.2"]
 causilo = ["causilo==1.5.1"]
 kumo = ["structured-data-models==0.3.0"]
 outlier-benchmark = ["pyod==3.6.9", "scikit-learn==1.9.1"]
-tabpfn-density = ["tabpfn==8.4.0", "tabpfn-extensions==0.6.3"]
+tabpfn-density = ["tabpfn==10.3.0", "tabpfn-extensions==0.6.3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

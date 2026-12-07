@@ -133,7 +133,7 @@ class OfficialDensity:
     def __init__(self, args):
         from tabpfn import TabPFNClassifier, TabPFNRegressor
         from tabpfn_extensions.unsupervised import TabPFNUnsupervisedModel
-        for package, expected in [("tabpfn", "8.4.0"), ("tabpfn-extensions", "0.6.3")]:
+        for package, expected in [("tabpfn", "10.3.0"), ("tabpfn-extensions", "0.6.3")]:
             if importlib.metadata.version(package) != expected:
                 raise RuntimeError(f"Require {package}=={expected}")
         if not args.checkpoint:
@@ -161,7 +161,7 @@ def make_scorer(args):
     if args.route == "causilo-residual":
         factory = lambda: Causilo("regression", device=args.device)
     elif args.route == "kumo-residual":
-        factory = lambda: KumoTabular(device=args.device, size=args.kumo_size)
+        factory = lambda: KumoTabular(device=args.device, size=args.kumo_size, seed=args.seed)
     else:
         if not args.checkpoint:
             raise ValueError("Explicit licensed TabPFN checkpoint path required.")
@@ -206,6 +206,31 @@ def evaluate(scorer, train, query, y, *, seed, repeats=3, batch_size=256):
             result["peak_cuda_allocated_bytes"] = torch.cuda.max_memory_allocated()
             result["accelerator"] = torch.cuda.get_device_name()
     return result, all_scores[0]
+
+
+
+def model_assets(args):
+    """Hash existing local checkpoint bytes; never download during reporting."""
+    if args.route.startswith("pyod"):
+        return []
+    if args.route.startswith("tabpfn"):
+        return [dict(path=args.checkpoint, sha256=digest(args.checkpoint),
+                     model="TabPFN-3.5", repository="Prior-Labs/tabpfn_3_5")]
+    from huggingface_hub import try_to_load_from_cache
+    if args.route.startswith("causilo"):
+        repo, revision = "nums-ai/causilo-1.5", "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
+        filenames = ["regressor/config.json", "regressor/model.safetensors"]
+    else:
+        repo, revision = "nvidia/Kumo-Tabular", "v1.0.1"
+        filenames = [f"{args.kumo_size}/regressor.pt"]
+    assets = []
+    for filename in filenames:
+        path = try_to_load_from_cache(repo, filename, revision=revision)
+        if not isinstance(path, str):
+            raise ValueError(f"Cannot locate actual cached checkpoint {repo} {revision} {filename}")
+        assets.append(dict(repository=repo, revision=revision, filename=filename,
+                           path=path, sha256=digest(path)))
+    return assets
 
 
 def provenance(args):
@@ -253,8 +278,9 @@ def main():
         parser.error("Unset FAST_TEST_MODE for the official specialist")
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    record = dict(status="failed", provenance=provenance(args))
+    record = dict(status="failed")
     try:
+        record["provenance"] = provenance(args)
         if args.synthetic:
             rng = np.random.default_rng(args.seed)
             base = rng.normal(size=384)
@@ -268,6 +294,8 @@ def main():
         else:
             manifest = json.loads(MANIFEST.read_text())
             entry = next(e for e in manifest["files"] if e["path"] == args.manifest_path)
+            record.update(source=entry["source"], suite=entry["suite"], seed=args.seed,
+                          dataset_path=entry["path"])
             if args.seed not in entry["seeds"]:
                 raise ValueError("Seed is outside frozen upstream schedule")
             with open(args.data, "rb") as stream:
@@ -287,6 +315,10 @@ def main():
         result, scores = evaluate(scorer, train, query, y, seed=args.seed, repeats=args.repeats)
         predictions = output.with_suffix(".npz")
         np.savez(predictions, y=y, scores=scores)
+        try:
+            record["model_assets"] = model_assets(args)
+        except Exception as error:
+            record["model_assets_error"] = repr(error)
         record.update(status="ok", metrics=result, predictions=str(predictions),
                       predictions_sha256=digest(predictions))
     except Exception as error:
