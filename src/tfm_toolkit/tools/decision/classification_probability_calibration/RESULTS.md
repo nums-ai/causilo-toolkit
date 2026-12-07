@@ -89,8 +89,8 @@ The context-selection owner supplies additive Causilo.prepare_proba and has acce
    any failure, and safely retry only after the old job is terminal.
 2. Replay the saved pilot probabilities with the latest implementation; report
    raw and every baseline, observed deltas and label efficiency. Keep pilot
-   status explicit. Its old manually stratified pool is not evidence of a
-   completed canonical full-inventory capture.
+   status explicit. The current request uses the canonical source-derived
+   partition; one completed split would still be a pilot, not full coverage.
 3. Exercise full-source capture against actual published assets and pinned
    metadata. Then use the documented NUMS Pool route for long sweeps with
    explicit CPU/memory bounds, preserving all other workloads.
@@ -142,3 +142,13 @@ model capture and all calibration methods complete.
 
 The persistent Goal remains active. Neither pending scheduling nor this record
 changes the success definition.
+
+The latest admission checks still return `job_id: null`, `phase: STAGING`,
+`state: UNKNOWN`. The logs endpoint returns `The hub rejected the request.
+Check its state before retrying.` Newer peer jobs have scheduler IDs, so the
+operations owner has been asked to distinguish a live staging wait from an
+orphaned admission and identify supported recovery. These observations do not
+prove that this request is terminal. Its frozen inputs and single outstanding
+request are preserved; no model or calibration deltas are available.
+`nums doctor --json` passes installation, Python, Git, destination and authenticated
+hub checks (client 0.20.12, API 1); this does not validate request materialization.
