@@ -97,6 +97,9 @@ Freeze these settings before comparative evaluation:
   two labels per class in each fold's train; callers must verify the group/time
   semantics. Without supplied folds, non-IID selection uses explicit raw fallback
   (`selection_folds_unavailable`) and is not evidence of calibrated support.
+  A source-verified, predeclared low-support raw fallback still counts in the
+  operational aggregate and coverage. Safe-fold availability is reported
+  separately from the measured quality thresholds.
 
 Inspect `.selection_`, `.fallback_reason_`, `.class_support_`, and
 `.n_calibration_labels_`. The operational aggregate must retain fallback cases.
@@ -169,16 +172,30 @@ python -m tfm_toolkit.tools.decision.classification_probability_calibration.core
   --provenance provenance.json --cpus 3 --output /results/causilo-capture
 python -m tfm_toolkit.tools.decision.classification_probability_calibration.benchmark \
   --input /results/causilo-capture/probabilities.json \
-  --official-splits split-results.csv --output /results/causilo-calibration
+  --official-splits split-results.csv --asset-root /inputs/beyondarena/data \
+  --metadata BeyondArena_tasks_metadata.csv --metadata-sha256 METADATA_SHA256 \
+  --metadata-revision TABARENA_GIT_SHA --output /results/causilo-calibration
 ```
 
 Use time-limited Studio jobs for smoke tests; use the documented NUMS Pool
 route for long sweeps. Bound memory and CPU in the allocation as well as native
 CPU thread pools. The runner saves each split atomically, preserves explicit
 failures, and resumes completed records only with an identical frozen config.
+Tool source files and the estimator factory source are hashed in that config,
+so uncommitted code changes cannot silently reuse old records. The config is
+created atomically and is never rewritten on an identical resume.
 `--dataset`, `--max-splits` and `--time-budget-seconds` are explicit partial-run
 controls; they do not redefine the full inventory. The time budget is checked
 between splits, so the scheduler must still enforce the overall time limit.
+
+Full-criterion certification also requires replay's source verification options
+above. Replay reconstructs the frozen train-only plan from the verified source
+and metadata, checks the official regime, group/time boundaries, nested budgets,
+folds, labels and receipt, without repeating model inference. Imported scores
+without this source evidence can be scored quantitatively but remain unverified
+for the full criterion. Numeric time values retain their original numeric scale;
+timestamp values normalize to UTC. Dataset and model versions, invocation logs
+and probability provenance still need independent review before adoption.
 
 [partition.py](partition.py) freezes train-only reservation and nested budgets:
 

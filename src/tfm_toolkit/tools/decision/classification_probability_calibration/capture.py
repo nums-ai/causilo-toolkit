@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from .calibration import probabilities
+from .partition import normalized_times
 
 
 def row_hash(rows):
@@ -65,13 +66,12 @@ def validate_plan(plan, frame):
             if set(ids) != expected:
                 raise ValueError("Grouped budgets must retain intact groups.")
     elif regime == "temporal":
-        times = pd.to_datetime(frame[plan["time_column"]], errors="coerce", utc=True)
-        if times.iloc[required_rows].isna().any():
-            raise ValueError("Time metadata must not be missing.")
-        if not (times.iloc[plan["model_fit_ids"]].max() < times.iloc[plan["calibration_ids"]].min()
-                and times.iloc[plan["calibration_ids"]].max() < times.iloc[plan["test_ids"]].min()):
+        parsed, _ = normalized_times(frame[plan["time_column"]].iloc[required_rows])
+        times = pd.Series(parsed, index=required_rows)
+        if not (times.loc[plan["model_fit_ids"]].max() < times.loc[plan["calibration_ids"]].min()
+                and times.loc[plan["calibration_ids"]].max() < times.loc[plan["test_ids"]].min()):
             raise ValueError("Temporal partitions must be strictly past-only.")
-        calibration_times = times.iloc[plan["calibration_ids"]].reset_index(drop=True)
+        calibration_times = times.loc[plan["calibration_ids"]].reset_index(drop=True)
         if not calibration_times.is_monotonic_increasing:
             raise ValueError("Temporal calibration rows must be in chronological order.")
         for rows in plan["budgets"].values():
@@ -119,8 +119,8 @@ def capture(frame, target, plan, factory, options, provenance):
     if plan["regime"] == "grouped":
         record["calibration_groups"] = frame[plan["group_column"]].iloc[plan["calibration_ids"]].tolist()
     elif plan["regime"] == "temporal":
-        record["calibration_times"] = pd.to_datetime(
-            frame[plan["time_column"]].iloc[plan["calibration_ids"]], utc=True).astype(str).tolist()
+        _, record["calibration_times"] = normalized_times(
+            frame[plan["time_column"]].iloc[plan["calibration_ids"]])
     record.update(classes=[x.item() if isinstance(x, np.generic) else x for x in classes],
                   provenance=provenance, model_options=options,
                   timings={"model_fit_seconds": fit_seconds, **timings}, **outputs)

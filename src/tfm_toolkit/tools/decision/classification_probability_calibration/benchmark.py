@@ -399,7 +399,7 @@ def aggregate_datasets(scores):
 
 
 def summarize(scores, records, failures, expected=None, *, seed=19, bootstrap=2000,
-              partitions_verified=False):
+              partitions_verified=False, source_boundaries_verified=False):
     """Report pilot results without claiming full benchmark success."""
     keys = [(r["backend"], r["dataset"], r["split_id"]) for r in records]
     if len(keys) != len(set(keys)):
@@ -441,7 +441,9 @@ def summarize(scores, records, failures, expected=None, *, seed=19, bootstrap=20
         label_efficiency = paired_relative(
             paired_rows, ("blend", "128"), (reference512 or "raw", "512"),
             seed=seed, bootstrap=bootstrap)
-        full_attempt = expected is not None and attempted == expected
+        full_manifest = (expected is not None and len(expected) == 1446
+                         and len({d for d, _ in expected}) == 98)
+        full_attempt = full_manifest and attempted == expected
         complete_methods = not any(f["backend"] == backend and f["status"] == "failed" for f in failures)
         selection_covered = not any(row["fallback_reason"] == "selection_folds_unavailable" for row in rows)
         successful = {(row["dataset"], row["split_id"]) for row in rows
@@ -469,9 +471,10 @@ def summarize(scores, records, failures, expected=None, *, seed=19, bootstrap=20
             "selection_folds_covered": selection_covered, "all_methods_completed": complete_methods,
             "all_official_splits_scored": complete_coverage,
             "official_partitions_verified": partitions_verified,
+            "source_regimes_and_calibration_boundaries_verified": source_boundaries_verified,
             "criterion_status": ("met" if quality else "not_met")
                                 if (full_attempt and complete_coverage and complete_methods
-                                    and selection_covered and partitions_verified) else "unverified",
+                                    and partitions_verified and source_boundaries_verified) else "unverified",
             "measured_thresholds_pass_on_observed_cohort": bool(quality),
         }
     return {"scope": "full" if expected is not None else "pilot",
@@ -522,7 +525,7 @@ def _write_plots(output, reliability):
                                                          "split_id": key[2], "budget": key[3]}))
 
 
-def run(bundle, *, expected=None, official_hashes=None, seed=19, bootstrap=2000):
+def run(bundle, *, expected=None, official_hashes=None, source_verifier=None, seed=19, bootstrap=2000):
     if bundle.get("schema_version") != 1:
         raise ValueError("Expected bundle schema_version 1.")
     if importlib.metadata.version("scikit-learn") != "1.9.1":
@@ -537,6 +540,7 @@ def run(bundle, *, expected=None, official_hashes=None, seed=19, bootstrap=2000)
         raise ValueError("A record is not in the pinned official classification manifest.")
     scores, reliability, failures = [], [], []
     partition_checks_succeeded = official_hashes is not None
+    source_checks_succeeded = source_verifier is not None
     for record in records:
         try:
             if official_hashes is not None and record.get("status", "ok") == "ok":
@@ -545,13 +549,21 @@ def run(bundle, *, expected=None, official_hashes=None, seed=19, bootstrap=2000)
                 except Exception:
                     partition_checks_succeeded = False
                     raise
+            if source_verifier is not None and record.get("status", "ok") == "ok":
+                try:
+                    if source_verifier(record) is not True:
+                        raise ValueError("Source verifier did not confirm this record.")
+                except Exception:
+                    source_checks_succeeded = False
+                    raise
             result = evaluate_record(record, seed=seed)
             scores.extend(result[0]); reliability.extend(result[1]); failures.extend(result[2])
         except Exception as error:
             failures.append({**{k: record.get(k) for k in ("backend", "dataset", "split_id", "regime")},
                              "status": "failed", "reason": f"{type(error).__name__}: {error}"})
     return {"summary": summarize(scores, records, failures, expected, seed=seed, bootstrap=bootstrap,
-                                 partitions_verified=partition_checks_succeeded),
+                                 partitions_verified=partition_checks_succeeded,
+                                 source_boundaries_verified=source_checks_succeeded),
             "scores": scores, "reliability": reliability, "failures": failures,
             "records_provenance": [{**{k: r.get(k) for k in ("backend", "dataset", "split_id", "regime")},
                                     "provenance": r.get("provenance")} for r in records]}
@@ -562,6 +574,10 @@ def main():
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--official-splits", type=Path)
+    parser.add_argument("--asset-root", type=Path, help="Verify source regimes, labels and capture plan")
+    parser.add_argument("--metadata", type=Path)
+    parser.add_argument("--metadata-sha256")
+    parser.add_argument("--metadata-revision")
     parser.add_argument("--seed", type=int, default=19)
     parser.add_argument("--bootstrap", type=int, default=2000)
     args = parser.parse_args()
@@ -571,7 +587,15 @@ def main():
     bundle = json.loads(content)
     expected = read_official_manifest(args.official_splits) if args.official_splits else None
     official_hashes = read_official_partition_hashes(args.official_splits) if args.official_splits else None
-    result = run(bundle, expected=expected, official_hashes=official_hashes,
+    source_options = (args.asset_root, args.metadata, args.metadata_sha256, args.metadata_revision)
+    source_verifier = None
+    if any(source_options):
+        if not all(source_options) or official_hashes is None:
+            parser.error("Source verification requires asset root, metadata/hash/revision and official splits.")
+        from .source import load_metadata, saved_source_verifier
+        source_verifier = saved_source_verifier(args.asset_root,
+            load_metadata(args.metadata, args.metadata_sha256), official_hashes, seed=args.seed)
+    result = run(bundle, expected=expected, official_hashes=official_hashes, source_verifier=source_verifier,
                  seed=args.seed, bootstrap=args.bootstrap)
     try:
         commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
@@ -583,6 +607,8 @@ def main():
     result["reproduction"] = {"input_sha256": hashlib.sha256(content).hexdigest(),
                               "manifest_revision": PINNED_REVISION,
                               "manifest_sha256": PINNED_SPLIT_SHA256 if expected is not None else None,
+                              "source_metadata_sha256": args.metadata_sha256,
+                              "source_metadata_revision": args.metadata_revision,
                               "metadata": bundle.get("metadata", {}), "git_commit": commit, "git_dirty": dirty,
                               "source_sha256": {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
                                                 for name in ("calibration.py", "benchmark.py")},

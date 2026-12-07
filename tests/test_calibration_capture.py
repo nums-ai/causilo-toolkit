@@ -5,6 +5,7 @@ import pandas as pd
 
 from tfm_toolkit.tools.decision.classification_probability_calibration import CalibratedPredictor
 from tfm_toolkit.tools.decision.classification_probability_calibration.capture import capture, validate_plan
+from tfm_toolkit.tools.decision.classification_probability_calibration.partition import make_calibration_plan
 
 
 class CaptureContracts(unittest.TestCase):
@@ -62,6 +63,22 @@ class CaptureContracts(unittest.TestCase):
                 return pd.DataFrame(np.tile([.5,.5], (len(X),1)), index=X.index[::-1])
         with self.assertRaisesRegex(ValueError, "row identity"):
             capture(self.frame, "target", self.plan, Model, {}, {})
+
+    def test_fractional_numeric_time_is_not_converted_to_nanoseconds(self):
+        frame = pd.DataFrame({"x": range(18), "time": [i/100 for i in range(18)],
+                              "target": [0, 1]*9})
+        plan = make_calibration_plan(range(16), [16, 17], frame.target,
+                                     regime="temporal", times=frame.time)
+        plan.update(backend="fixture", dataset="fixture", split_id="fixture/r0f0",
+                    time_column="time", exclude_columns=["time"])
+        class Model:
+            classes_ = [0, 1]
+            def fit(self, X, y):
+                return self
+            def predict_proba(self, X):
+                return np.tile([.5, .5], (len(X), 1))
+        record = capture(frame, "target", plan, Model, {}, {})
+        self.assertEqual(record["calibration_times"], [.12, .13, .14, .15])
 
     def test_wrapper_forwards_non_iid_and_rejects_provider_row_loss(self):
         class Provider:

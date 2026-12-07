@@ -4,16 +4,28 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import pandas as pd
 
 from tfm_toolkit.tools.decision.classification_probability_calibration.capture import row_hash, validate_plan
 from tfm_toolkit.tools.decision.classification_probability_calibration.core2k import (
-    file_hash, load_published, prepare_plan,
+    file_hash, load_published, prepare_plan, freeze_config,
 )
 
 
 class Core2KCaptureContracts(unittest.TestCase):
+    def test_resume_config_is_atomic_and_never_rewritten_when_identical(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "capture-config.json"
+            config = {"git_commit": "same", "tool_source_sha256": {"capture.py": "abc"}}
+            freeze_config(path, config)
+            with patch.object(Path, "write_text", side_effect=AssertionError("must not rewrite")):
+                freeze_config(path, config)
+            changed = {**config, "tool_source_sha256": {"capture.py": "changed-dirty-source"}}
+            with self.assertRaisesRegex(ValueError, "different frozen"):
+                freeze_config(path, changed)
+
     def test_source_receipt_and_file_hashes_are_verified(self):
         with tempfile.TemporaryDirectory() as root:
             name = "fixture-abcdef012345"
@@ -59,6 +71,44 @@ class Core2KCaptureContracts(unittest.TestCase):
         validate_plan(plan, prepared)
         self.assertIn("entity", plan["exclude_columns"])
         self.assertIn(plan["group_column"], plan["exclude_columns"])
+
+    def test_source_replay_rejects_relabeling_a_grouped_task_as_iid(self):
+        import numpy as np
+        from tfm_toolkit.tools.decision.classification_probability_calibration.capture import capture
+        from tfm_toolkit.tools.decision.classification_probability_calibration.source import saved_source_verifier
+        with tempfile.TemporaryDirectory() as root:
+            name = "fixture-abcdef012345"
+            key = hashlib.sha256(json.dumps(name, separators=(",", ":")).encode()).hexdigest()
+            directory = Path(root) / "published-sources" / "beyondarena" / key
+            directory.mkdir(parents=True)
+            frame = pd.DataFrame({"x": range(256), "entity": [i//8 for i in range(256)]})
+            y = pd.Series([0, 1]*128)
+            train, test = list(range(192)), list(range(192, 256))
+            frame.to_pickle(directory/"X.pkl")
+            y.to_pickle(directory/"y.pkl")
+            (directory/"splits.json").write_text(json.dumps([
+                {"repeat": 0, "fold": 0, "train": train, "test": test}]))
+            receipt = {"dataset": name, "files": {n: file_hash(directory/n)
+                       for n in ("X.pkl", "y.pkl", "splits.json")}}
+            (directory/"receipt.json").write_text(json.dumps(receipt))
+            meta = {"fixture": {"task_type": "grouped", "group_on": "entity", "time_on": "",
+                                "tabarena_task_name": name}}
+            hashes = {("fixture", "fixture/r0f0"): (row_hash(train), row_hash(test))}
+            prepared, plan, target = prepare_plan("fixture", "fixture/r0f0", meta["fixture"],
+                frame, y, {(0, 0): (train, test)}, 19, hashes[("fixture", "fixture/r0f0")])
+            plan["backend"] = "fixture"
+            class Model:
+                classes_ = [0, 1]
+                def fit(self, X, y):
+                    return self
+                def predict_proba(self, X):
+                    return np.tile([.5, .5], (len(X), 1))
+            record = capture(prepared, target, plan, Model, {}, {"dataset_receipt": receipt})
+            verify = saved_source_verifier(root, meta, hashes)
+            self.assertTrue(verify(record))
+            record["regime"] = "iid"
+            with self.assertRaisesRegex(ValueError, "regime differs"):
+                verify(record)
 
 
 if __name__ == "__main__":

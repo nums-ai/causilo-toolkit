@@ -8,139 +8,32 @@ Interrupted runs resume identical completed records, including failures. Use a
 new output directory to change the model, data, seed or protocol.
 """
 import argparse
-import csv
 import hashlib
 import importlib
+import inspect
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import time
 
-import numpy as np
-import pandas as pd
 
 from .benchmark import (PINNED_REVISION, PINNED_SPLIT_SHA256, read_official_manifest,
                         read_official_partition_hashes)
-from .capture import capture, row_hash
-from .partition import make_calibration_plan
+from .capture import capture
+from .source import file_hash, load_metadata, load_published, prepare_plan
 
 
-def file_hash(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def load_metadata(path, expected_hash):
-    if file_hash(path) != expected_hash:
-        raise ValueError("Metadata CSV checksum differs from the frozen protocol.")
-    by_name = {}
-    for row in csv.DictReader(Path(path).open()):
-        name = row["dataset_name"]
-        # Repeated split-level metadata must agree on partition semantics.
-        semantics = ("tabarena_task_name", "target_name", "task_type", "group_on", "time_on")
-        if name in by_name and any(by_name[name].get(k) != row.get(k) for k in semantics):
-            raise ValueError(f"Inconsistent partition semantics for {name}.")
-        by_name[name] = row
-    return by_name
-
-
-def load_published(root, dataset, metadata):
-    names = set((dataset, metadata["tabarena_task_name"]))
-    candidates = []
-    for name in names:
-        key = hashlib.sha256(json.dumps(name, separators=(",", ":")).encode()).hexdigest()
-        directory = Path(root) / "published-sources" / "beyondarena" / key
-        if (directory / "receipt.json").is_file():
-            receipt = json.loads((directory / "receipt.json").read_text())
-            if receipt["dataset"] != name:
-                raise ValueError("Published dataset identity differs from its keyed receipt.")
-            candidates.append((directory, receipt))
-    if not candidates:
-        # Older framework aliases contain a metadata-derived 12-hex suffix.
-        # A unique receipt may identify the same named dataset; official row
-        # hashes below still have to match the pinned split export exactly.
-        for file in (Path(root) / "published-sources" / "beyondarena").glob("*/receipt.json"):
-            receipt = json.loads(file.read_text())
-            if re.fullmatch(re.escape(dataset)+r"-[0-9a-f]{12}", receipt["dataset"]):
-                candidates.append((file.parent, receipt))
-    if len(candidates) != 1:
-        raise ValueError(f"Expected one approved published asset for {dataset}; found {len(candidates)}.")
-    directory, receipt = candidates[0]
-    for name in ("X.pkl", "y.pkl", "splits.json"):
-        if file_hash(directory / name) != receipt["files"][name]:
-            raise ValueError(f"Published asset checksum mismatch: {dataset}/{name}.")
-    frame = pd.read_pickle(directory / "X.pkl").reset_index(drop=True)
-    labels = pd.read_pickle(directory / "y.pkl")
-    if isinstance(labels, pd.DataFrame):
-        if labels.shape[1] != 1:
-            raise ValueError("Published labels must contain exactly one target.")
-        labels = labels.iloc[:, 0]
-    labels = pd.Series(np.asarray(labels), index=frame.index)
-    splits = json.loads((directory / "splits.json").read_text())
-    splits = {(int(s["repeat"]), int(s["fold"])): (s["train"], s["test"]) for s in splits}
-    return frame, labels, splits, receipt
-
-
-def metadata_columns(value):
-    """Warehouse group metadata is a column name or a serialized list."""
-    if not value:
-        return []
-    if value.startswith("["):
-        # Metadata is data; parse literals, never evaluate executable code.
-        import ast
-        result = ast.literal_eval(value)
-        if not isinstance(result, list) or not all(isinstance(x, str) for x in result):
-            raise ValueError("Invalid group column metadata.")
-        return result
-    return [value]
-
-
-def prepare_plan(dataset, split_id, metadata, frame, labels, splits, seed, official_hashes):
-    match = re.fullmatch(re.escape(dataset) + r"/r(\d+)f(\d+)", split_id)
-    if match is None:
-        raise ValueError("Official split ID is not a dataset/repeat/fold identity.")
-    train, test = splits[tuple(map(int, match.groups()))]
-    if (row_hash(train), row_hash(test)) != official_hashes:
-        raise ValueError("Source train/test row hashes differ from the pinned official split.")
-    regime = {"random": "iid", "iid": "iid", "grouped": "grouped",
-              "temporal": "temporal"}.get(metadata["task_type"])
-    if regime is None:
-        raise ValueError("Unsupported official regime metadata.")
-    groups = None
-    group_columns = metadata_columns(metadata.get("group_on", ""))
-    if regime == "grouped":
-        if not group_columns or frame[group_columns].isna().any().any():
-            raise ValueError("Grouped task lacks complete group metadata.")
-        groups = frame[group_columns].apply(
-            lambda row: json.dumps(row.tolist(), default=str, separators=(",", ":")), axis=1)
-    times = frame[metadata["time_on"]] if regime == "temporal" else None
-    plan = make_calibration_plan(train, test, labels, regime=regime,
-                                 groups=groups, times=times, seed=seed)
-    plan.update(dataset=dataset, split_id=split_id)
-    # Add metadata-only validation columns to a private copy for capture. They
-    # are excluded from model inference; original warehouse metadata columns
-    # also stay out of inference, matching the official task preparation.
-    reserved = ["__tfm_calibration_target__", "__tfm_calibration_group__", "__tfm_calibration_time__"]
-    if any(name in frame for name in reserved):
-        raise ValueError("Dataset collides with reserved capture metadata columns.")
-    prepared = frame.copy()
-    excluded = list(group_columns)
-    time_column = metadata.get("time_on")
-    if time_column:
-        excluded.append(time_column)
-    if groups is not None:
-        prepared[reserved[1]] = groups
-        plan["group_column"] = reserved[1]
-        excluded.append(reserved[1])
-    if times is not None:
-        prepared[reserved[2]] = times
-        plan["time_column"] = reserved[2]
-        excluded.append(reserved[2])
-    plan["exclude_columns"] = list(dict.fromkeys(excluded))
-    prepared[reserved[0]] = labels
-    return prepared, plan, reserved[0]
+def freeze_config(path, config):
+    """Do not rewrite a validated existing config; create new configs atomically."""
+    path = Path(path)
+    if path.exists():
+        if json.loads(path.read_text()) != config:
+            raise ValueError("Output belongs to a different frozen capture config; choose a new directory.")
+        return
+    temporary = path.with_name(path.name + f".tmp.{os.getpid()}")
+    temporary.write_text(json.dumps(config, indent=2, allow_nan=False))
+    temporary.replace(path)
 
 
 def main():
@@ -194,11 +87,13 @@ def main():
               "git_commit": commit, "metadata_revision": args.metadata_revision,
               "metadata_sha256": args.metadata_sha256, "official_revision": PINNED_REVISION,
               "official_sha256": PINNED_SPLIT_SHA256}
+    config["tool_source_sha256"] = {path.name: file_hash(path)
+                                     for path in sorted(Path(__file__).parent.glob("*.py"))}
+    factory_path = inspect.getsourcefile(factory)
+    config["factory_source_sha256"] = file_hash(factory_path) if factory_path else None
     args.output.mkdir(parents=True, exist_ok=True)
     config_path = args.output / "capture-config.json"
-    if config_path.exists() and json.loads(config_path.read_text()) != config:
-        raise ValueError("Output belongs to a different frozen capture config; choose a new directory.")
-    config_path.write_text(json.dumps(config, indent=2, allow_nan=False))
+    freeze_config(config_path, config)
     records_dir = args.output / "records"
     records_dir.mkdir(exist_ok=True)
     started = time.monotonic()

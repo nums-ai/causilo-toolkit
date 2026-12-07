@@ -64,7 +64,7 @@ def _metadata(series, ids, name):
     return result
 
 
-def _times(series):
+def normalized_times(series):
     values = series.tolist()
     numeric = [isinstance(value, (int, float, np.integer, np.floating))
                and not isinstance(value, (bool, np.bool_)) for value in values]
@@ -250,7 +250,7 @@ def make_calibration_plan(official_train_ids, official_test_ids, labels: pd.Seri
         metadata["calibration_groups"] = all_groups.iloc[pool_positions].tolist()
     else:
         all_times = _metadata(times, train.append(test), "times")
-        parsed, serialized = _times(all_times)
+        parsed, serialized = normalized_times(all_times)
         train_times, test_times = parsed[:len(train)], parsed[len(train):]
         if train_times.max() >= test_times.min():
             raise ValueError("Every official train time must be strictly before every test time.")
