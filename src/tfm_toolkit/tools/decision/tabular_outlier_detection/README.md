@@ -137,27 +137,29 @@ outcomes and cannot certify adoption without the remaining audit gates.
 
 ### Studio smoke
 
-After CPU correctness tests, copy the committed checkout to the approved
-worker-accessible location. Activate `/opt/gpu-studio/use.sh`, check
-`squeue --me`, export `TOOLKIT_CHECKOUT`, then use `studio submit --dry-run`
-and `studio submit` with the included `studio-smoke.sbatch`. Current managed
-Studio policy rejects direct sbatch and selects placement itself. The script
-requests one GPU, four CPUs, 24 GiB and 12 minutes; the service may reserve a
-larger allowed CPU slice. Keep one outstanding job from this chat and monitor
-its returned job/request ID to completion. The first submission failed at reservation begin with
-`64610ff674e84cf6ac3c94c985d25962 needs reconciliation at begin`.
-A retry submitted job 4540, which failed after 14 seconds. Managed shell jobs
-filter caller environment variables and isolate worker scratch; they cannot
-rely on `TOOLKIT_CHECKOUT` or a login-host path. The included shell script is a
-legacy direct-path example and is not a working managed launch.
+After CPU correctness tests, activate `/opt/gpu-studio/use.sh` on node-05 and
+check `squeue --me`. Use the included committed-project manifest:
 
-Use the committed-project manifest instead: `nums submit --target studio
---gpus 1 --manifest src/tfm_toolkit/tools/decision/tabular_outlier_detection/nums-studio.yaml
---dry-run`, followed by the same command without `--dry-run`. It uses the
-registered `tabular-eval-runtime:v1` environment and read-only Causilo checkpoint
-asset, stages committed source, saves to `RESULT_DIR`, and bounds each smoke
-process with `timeout`. Check the preview's allocation limits before submission
-and monitor the returned NUMS request ID through completion.
+```sh
+nums submit --target studio --gpus 1 --name outlier-causilo-smoke \
+  --manifest src/tfm_toolkit/tools/decision/tabular_outlier_detection/nums-studio.yaml \
+  --dry-run
+# Inspect the pinned environment/assets and bounded worker allocation, then
+# run the same command without --dry-run. Record the returned NUMS request ID.
+```
+
+The manifest stages committed source, uses the registered
+`tabular-eval-runtime:v1` environment and read-only
+`causilo-1-5-checkpoints:v1` asset, saves to `RESULT_DIR`, and limits each smoke
+process to 600 seconds. The managed profile reserves one GPU and ten CPUs
+(with a fixed memory bound); the workload limits its math threads to four.
+Monitor `nums status`, `nums logs`, `nums results`, and `nums fetch` through
+completion. Keep at most one outstanding Studio job from this chat.
+
+Current Studio policy rejects direct sbatch. A shell-path attempt submitted
+job 4540, which failed after 14 seconds: managed shell jobs filter caller
+environment variables and isolate worker scratch, so they cannot rely on a
+login-host checkout. Committed-project submission avoids that assumption.
 
 ## Measured results
 
