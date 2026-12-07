@@ -1,0 +1,15 @@
+version: 2
+environment:
+  name: tabular-eval-runtime:v1
+caches:
+  - id: causilo-1-5-checkpoints:v1
+    target: /inputs/checkpoints
+command:
+  - timeout
+  - '900'
+  - bash
+  - src/tfm_toolkit/tools/data/missing_value_imputation/studio-smoke.sh
+env:
+  OMP_NUM_THREADS: '4'
+  MKL_NUM_THREADS: '4'
+  OPENBLAS_NUM_THREADS: '4'
