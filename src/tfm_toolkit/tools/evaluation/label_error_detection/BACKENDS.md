@@ -3,8 +3,9 @@
 Status: implemented with mocked contracts and bounded GPU evidence (see the tool
 README). Causilo's Car pilot was negative (17/20 versus 20/20 matched Cleanlab);
 Mushrooms reached the shared 70/70 ceiling, and Adult class-dependent job 4621
-found 198/200 versus 199/200 with verified native cold timing. Recovered Dry Bean
-quality results remain partial because original cold preparation time is missing.
+found 198/200 versus 199/200 with verified native cold timing. Historical recovered Dry Bean
+results remain partial; fresh Causilo job4634 completed the same cell with all
+comparators and native cold timing (116/116 tied SC, zero yield gain).
 Kumo completed the same negative Car pilot on H100 (job 4586):
 17/20 candidate versus 20/20 matched Cleanlab, pipeline 5.0144s. TabPFN
 execution and all six-dataset adoption results remain unverified. Kumo also
