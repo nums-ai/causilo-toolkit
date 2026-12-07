@@ -1,4 +1,4 @@
-"""Versioned isolated-worker development capture; currently Concrete/Causilo.
+"""Versioned isolated-worker research capture with explicit dataset policies.
 
 Provider calls live in this tool's backends package. Raw data/predictions stay
 in private result storage; only aggregate evidence should be published.
@@ -9,7 +9,6 @@ import gc
 import hashlib
 import json
 import os
-import pickle
 from importlib.metadata import version
 from pathlib import Path
 from time import perf_counter
@@ -22,6 +21,7 @@ from .backends.causilo import CausiloCapture
 from .cohort import evaluate_cohort
 from .manifest import INVENTORY_SHA256
 from .protocol import calibration_partition, verify_partition_provenance
+from .source_data import load_published_source
 
 CHECKPOINT_SHA256 = "0f4e40f1ca671dd5d85cbb159e7e638606274f02bc73cdf861265a10fedbf3be"
 
@@ -40,30 +40,14 @@ def write_json(path,value):
     temporary.replace(path)
 
 
-def load_concrete(root):
-    name="concrete_compressive_strength"
-    key=hashlib.sha256(json.dumps(name,separators=(',',':')).encode()).hexdigest()
-    folder=root/"published-sources/beyondarena"/key
-    receipt=json.loads((folder/"receipt.json").read_text())
-    if receipt["dataset"] != name:
-        raise ValueError("Dataset receipt identity mismatch.")
-    for filename in ("X.pkl","y.pkl","splits.json"):
-        declared=receipt["files"][filename]
-        expected=declared["sha256"] if isinstance(declared,dict) else declared
-        if file_hash(folder/filename) != expected:
-            raise ValueError(f"Dataset receipt checksum mismatch: {filename}")
-    with (folder/"X.pkl").open("rb") as stream:
-        X=pickle.load(stream)
-    with (folder/"y.pkl").open("rb") as stream:
-        y=pickle.load(stream)
-    if isinstance(y,pd.DataFrame) and y.shape[1]==1:
-        y=y.iloc[:,0]
-    if not isinstance(X,pd.DataFrame) or not isinstance(y,pd.Series) or not X.index.equals(y.index):
-        raise ValueError("Expected aligned published feature DataFrame and target Series.")
-    splits=json.loads((folder/"splits.json").read_text())
-    if not isinstance(splits,list):
-        raise ValueError("Expected the published split list.")
-    return X,y,{f"r{s['repeat']}f{s['fold']}":s for s in splits},file_hash(folder/"receipt.json"),receipt
+def source_policy(expected):
+    """Derive policy only from the checksum-pinned official inventory."""
+    policy={"regime":expected["regime"]}
+    if expected["group_on"]:
+        policy["group_key"]=expected["group_on"]
+    if expected["group_time_on"] or expected["time_on"]:
+        policy["time_key"]=expected["group_time_on"] or expected["time_on"]
+    return policy
 
 
 def serving_measurements(prepared,X_cal,y_cal,X_test,config,scale):
@@ -116,8 +100,10 @@ def main():
         os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:4])
     config=json.loads(args.config.read_text())
     backend=config["backend"]
-    if backend not in ("causilo","kumo","tabpfn") or config["dataset"]!="concrete_compressive_strength":
-        raise ValueError("This development capture supports only approved Concrete backend routes.")
+    if backend not in ("causilo","kumo","tabpfn"):
+        raise ValueError("Unsupported backend capture route.")
+    if config["dataset"]!="concrete_compressive_strength" and not config.get("permission_basis"):
+        raise ValueError("Expanded captures must record the approved internal-research permission basis.")
     inventory=json.loads(args.inventory.read_text())
     if hashlib.sha256(json.dumps(inventory,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=INVENTORY_SHA256:
         raise ValueError("Inventory differs from the pinned protocol.")
@@ -136,7 +122,20 @@ def main():
             "reason":"prespecified development cohort" if chosen else expected["reason"]})
     ledger_path=args.output/"ledger.json"
     write_json(ledger_path,ledger)  # Predeclare before loading source outcomes.
-    X,y,splits,receipt_hash,receipt=load_concrete(args.data)
+    expected_dataset=[r for r in inventory["splits"] if r["dataset"]==config["dataset"]]
+    policy=source_policy(expected_dataset[0])
+    if any(source_policy(r)!=policy for r in expected_dataset):
+        raise ValueError("Dataset has inconsistent pinned separation policies.")
+    try:
+        source=load_published_source(args.data,config["dataset"],policy)
+    except Exception as error:
+        for entry in ledger["runs"]:
+            if entry["status"]=="planned":
+                entry.update(status="rejected",reason=f"source {type(error).__name__}: {error}")
+        write_json(ledger_path,ledger)
+        write_json(args.output/"evaluation.json",evaluate_cohort(ledger,args.output))
+        raise
+    X,y,splits,receipt_hash,receipt=source.X,source.y,source.splits,source.receipt_sha256,source.receipt
     checkpoint=(args.weights/"hub/models--nums-ai--causilo-1.5/snapshots"/config["checkpoint_revision"]/"regressor/model.safetensors"
                 if backend=="causilo" else args.weights/config["checkpoint_file"])
     checkpoint_sha=config.get("checkpoint_sha256",CHECKPOINT_SHA256)
@@ -158,7 +157,9 @@ def main():
             digest=lambda rows:hashlib.sha256(np.asarray(rows,dtype='<i8').tobytes()).hexdigest()
             if digest(train)!=expected["official_train_sha256"] or digest(test)!=expected["official_test_sha256"]:
                 raise ValueError("Published official split differs from pinned train/test hashes.")
-            proper_local,cal_local=calibration_partition(len(train),seed=config["seed"],regime=expected["regime"])
+            groups,timestamps=source.validate_train_policy(train)
+            proper_local,cal_local=calibration_partition(len(train),seed=config["seed"],regime=expected["regime"],
+                groups=groups,timestamps=timestamps)
             proper,cal=train[proper_local],train[cal_local]
             torch.cuda.reset_peak_memory_stats()
             start=perf_counter()
@@ -178,10 +179,17 @@ def main():
             ordinal={int(row):i for i,row in enumerate(train)}
             for partition,rows in (("proper_train",proper),("calibration",cal),("test",test)):
                 native=prepared.native(X.iloc[rows])
-                records.append(pd.DataFrame({"partition":partition,"row_position":rows,
+                record=pd.DataFrame({"partition":partition,"row_position":rows,
                     "train_ordinal":[ordinal.get(int(row),-1) for row in rows],"y":y.iloc[rows].to_numpy(),
                     "prediction":prepared.predict(X.iloc[rows]).to_numpy(),
-                    **{c:native[c].to_numpy() for c in ("lower","median","upper")}}))
+                    **{c:native[c].to_numpy() for c in ("lower","median","upper")}})
+                if groups is not None:
+                    record["calibration_group"]=source.groups.iloc[rows].to_numpy()
+                if timestamps is not None:
+                    normalized=dict(zip(train,timestamps.tolist()))
+                    record["calibration_time"]=[normalized[int(row)] if int(row) in normalized
+                        else source.timestamps.iloc[int(row)] for row in rows]
+                records.append(record)
             predictions=pd.concat(records,ignore_index=True)
             metadata={"dataset":entry["dataset"],"official_split":split_id,"seed":config["seed"],
                 "git_commit":args.source_commit,"request_id":args.request_id,
@@ -196,6 +204,8 @@ def main():
                 "rows":{"proper_train":len(proper),"calibration":len(cal),"test":len(test)},
                 "license":config.get("license","UCI Concrete CC BY4.0; Yeh1998 DOI10.24432/C5PK67; noncommercial Causilo research"),
                 "external_reference":backend=="tabpfn"}
+            metadata["separation_policy"]=policy
+            metadata["permission_basis"]=config.get("permission_basis",metadata["license"])
             verify_partition_provenance(predictions,metadata,expected,seed=config["seed"])
             if split_id==config["latency_split"]:
                 scale=float(np.subtract(*np.percentile(y.iloc[proper],[75,25])))

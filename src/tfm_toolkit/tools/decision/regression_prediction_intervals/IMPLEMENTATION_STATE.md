@@ -13,7 +13,8 @@ from fixture parity or the Concrete pilot.
   partition policies; pinned inventory; MAPIE parity; independently validated
   asymmetric arms; fixed curves/matched-width diagnostics; train-defined
   slices; dataset-equal descriptive cohort aggregation; strict row provenance.
-- Validation: 31 offline tests pass with MAPIE 1.6.0. Installed wheel/example
+- Validation: 51 offline tests pass with MAPIE 1.6.0, including capture-to-CSV
+  strict replay for grouped and temporal fixtures. Installed wheel/example
   checked during development. Re-run relevant checks after any source changes.
 - Measured evidence: `results/pilot-4528.json`. Causilo/H100 concrete r0f0 only;
   point coverage93.90%, CQR92.15%; exact MAPIE parity and **0% improvement**.
@@ -45,17 +46,30 @@ from fixture parity or the Concrete pilot.
   budget4GiB/120s. Source35a8664 adds the declared LightGBM4.6 dependency missing
   from the base image before TabPFN model use. Do not confuse import with fit.
   Kumo GPU4622/requestc327820c30624a908768bec6ed28a583 completed exit0;
-  retained prediction/parity/serving evidence is awaiting publication/audit.
-  No actual model
-  result is claimed for either until a completed job and replay are checked.
+  checked result: `results/kumo-4622.json`, one Concrete split, strict replay,
+  exact point/CQR MAPIE parity and all nine observed p95 cells within10%.
+  Native-scaled CQR improves nominal score0.24%/width4.03%, below target;
+  the same-backend CQR grid does not bracket90%, so no matched-width win.
+  TabPFN CPU4623/requestd359c01a937e4f34bb63104a4e4ff231 completed exit0
+  with LightGBM4.6,31 contracts,31.48s/773MB peak sampled RSS. TabPFN GPU4624,
+  requestd2177c5857bd4c29be41929662da25f0, source5124523, is outstanding.
+  Monitor it through terminal state before any other submission from this chat.
+  No TabPFN model result is claimed before retained evidence is checked.
   User confirmed TabPFN professional, permitted noncommercial research use.
 - Dataset terms audit: three earlier flags have affirmative underlying grants
   (diamonds MIT, ASlib GPLv3, ChEMBL-derived QSAR CC-BY-SA3.0 with attribution
   and transformation provenance still needed). Ten inspected permission-basis
   gaps remain, plus separate5G gated-access provenance. These are missing
   evidence, not observed prohibitions. Do not call all44 approved without basis.
+- Full-source/calibration CPU preflight is implemented but not yet run remotely.
+  It predeclares all554 entries and only loads33 inspected research-basis cases;
+  eleven permission/access evidence cases remain explicit. The generalized
+  capture derives group/time policy from the pinned inventory and saves proofs.
+- Fixed999-level nested native bands are implemented in `nested.py` with11
+  fixtures, not yet integrated into benchmark/capture. Backend family coherence,
+  real serving cost and any efficiency gain remain unverified. No claim follows.
 
-Remaining: completed cohort/model smoke, approved full-data capture, all available
+Remaining: TabPFN model smoke, full-source preflight, approved full-data capture, all available
 backend/route arms, source-receipt and row audits, proper independent-unit slice
 support, dataset-level paired uncertainty with within-dataset groups/blocks,
 strongest qualifying matched-coverage comparator selection, memory/calibration

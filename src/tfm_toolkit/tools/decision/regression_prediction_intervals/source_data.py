@@ -168,7 +168,8 @@ def load_published_source(root, dataset: str, policy: Mapping) -> PublishedSourc
         raise ValueError("Expected nonempty aligned published feature DataFrame and target Series.")
     if not X.columns.is_unique:
         raise ValueError("Published feature column names must be unique.")
-    if (not pd.api.types.is_numeric_dtype(y.dtype)
+    if (not pd.api.types.is_numeric_dtype(y.dtype) or pd.api.types.is_bool_dtype(y.dtype)
+            or pd.api.types.is_complex_dtype(y.dtype)
             or not np.isfinite(y.to_numpy(dtype=float, na_value=np.nan)).all()):
         raise ValueError("Published regression targets must be finite numeric values.")
     for key, observed in (("rows", len(X)), ("columns", X.shape[1])):

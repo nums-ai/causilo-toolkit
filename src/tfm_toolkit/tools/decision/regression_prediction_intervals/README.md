@@ -256,3 +256,36 @@ user-confirmed permitted professional noncommercial/internal research. Models
 and dataset rows are not redistributed. CPU-only preflight uses arguments
 `preflight all` with `nums-preflight.yaml` and zero GPUs. A preflight/import pass
 is not model validation; record completed capture evidence separately.
+
+The one-split Kumo smoke is checked in
+[`results/kumo-4622.json`](results/kumo-4622.json): point and CQR reproduce MAPIE
+exactly, and all nine measured p95 cells are within 10%. Native-scaled CQR has
+only 0.24% nominal score and 4.03% nominal width gains. Its strongest CQR baseline
+grid does not bracket 90%, so no extrapolated matched-coverage win is reported.
+This does not establish backend adoption or full benchmark coverage.
+
+`source_data.py` verifies published source receipts, original official positions
+and complete feature/label alignment. It preserves policy columns and validates
+groups/times only inside the selected official train. `capture.py` derives the
+separation policy from the checksum-pinned inventory; expanded datasets must
+record their existing approved research permission basis. Group/time values are
+saved for strict replay; group-time clocks never trigger an IID fallback.
+
+For a bounded CPU-only source audit, use the data-bearing manifest with zero
+GPUs and `run.sh <commit> <request> data_preflight causilo`. The committed
+`permission-decisions.json` records 33 inspected research bases and 11 pending
+permission/access evidence cases; pending means missing evidence, not a ban.
+The audit declares all 554 entries before loading source outcomes, checks only
+approved cases, and retains source failures and partition exclusions. It fits
+no model and cannot establish any quality target. Apply the same job/resource
+and monitoring rules as model captures.
+
+`nested.NestedQuantileIntervals` is an experimental fixed-grid alternative:
+calibration uses native quantiles .001 through .999 and selects one central
+band by the exact finite rank; serving requests its selected endpoints once.
+It rejects the unbounded sentinel explicitly. Its IID marginal coverage
+construction assumes a frozen, monotone quantile family coherent across full
+grid/pair requests, batches and calls; successful finite returns have no
+conditional guarantee. Real backend coherence, benchmark quality and serving
+cost remain unverified. It is not yet part of the saved-output benchmark routes
+and carries no 5% improvement claim.

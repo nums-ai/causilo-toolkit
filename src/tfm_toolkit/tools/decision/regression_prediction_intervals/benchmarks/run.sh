@@ -20,6 +20,8 @@ if [[ "${3:-capture}" == "preflight" ]]; then
   seconds=120
   rss=4
   worker_args=(--preflight-only)
+elif [[ "${3:-capture}" == "data_preflight" ]]; then
+  worker_args=(--data-preflight)
 fi
 "$runtime_python" -m tfm_toolkit.tools.decision.regression_prediction_intervals.supervise \
   --seconds "$seconds" --rss-gib "$rss" --audit "$output/resource-audit.json" \
