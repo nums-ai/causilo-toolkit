@@ -2,13 +2,14 @@
 
 import argparse
 import hashlib
-from importlib.metadata import version
+from importlib.metadata import distribution, version
 import json
 import os
 from pathlib import Path
 import platform
 import subprocess
 from time import perf_counter
+from urllib.parse import unquote, urlparse
 
 import numpy as np
 
@@ -18,9 +19,25 @@ from . import provider_arms
 from .benchmark import Reduction, QUANTILES, timing_summary
 
 CAUSILO_VERSION = "1.5.1"
+CAUSILO_CODE_REVISION = "9507adc1a700b8f39a80355f7e18be3eb232b85c"
 CAUSILO_REVISION = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
 CAUSILO_SHA256 = "0f4e40f1ca671dd5d85cbb159e7e638606274f02bc73cdf861265a10fedbf3be"
 ARMS = ("causilo", "kumo", "tabpfn", "tabpfn-ts")
+
+
+def _causilo_code_revision():
+    direct = json.loads(distribution("causilo").read_text("direct_url.json") or "{}")
+    installed = direct.get("vcs_info", {}).get("commit_id")
+    if installed:
+        return installed
+    url = urlparse(direct.get("url", ""))
+    if direct.get("dir_info", {}).get("editable") and url.scheme == "file":
+        directory = unquote(url.path)
+        return subprocess.check_output(["git", "-C", directory, "rev-parse", "HEAD"], text=True).strip()
+    raise RuntimeError(
+        "Install Causilo from the recorded Git revision so code provenance can be verified: "
+        f"git+https://github.com/nums-ai/causilo.git@{CAUSILO_CODE_REVISION}"
+    )
 
 
 def arm_factory(args):
@@ -30,6 +47,9 @@ def arm_factory(args):
 
         if version("causilo") != CAUSILO_VERSION:
             raise RuntimeError(f"Expected causilo=={CAUSILO_VERSION}")
+        code_revision = _causilo_code_revision()
+        if code_revision != args.causilo_code_revision:
+            raise RuntimeError(f"Causilo code revision {code_revision} differs from {args.causilo_code_revision}")
         source = MODEL_SOURCES["1.5", "regression"]
         if source.revision != CAUSILO_REVISION:
             raise RuntimeError("Unexpected Causilo regression model revision")
@@ -41,7 +61,10 @@ def arm_factory(args):
         if digest.hexdigest() != CAUSILO_SHA256:
             raise RuntimeError("Unexpected Causilo regression checkpoint SHA-256")
         make_backend = lambda: Causilo("regression", device=args.device, random_state=args.seed)
-        identity = {"package_version": CAUSILO_VERSION, "revision": CAUSILO_REVISION, "sha256": CAUSILO_SHA256}
+        identity = {
+            "package_version": CAUSILO_VERSION, "code_revision": code_revision,
+            "revision": CAUSILO_REVISION, "sha256": CAUSILO_SHA256,
+        }
     elif args.arm == "kumo":
         provider_arms.kumo_checkpoint()
         make_backend = lambda: provider_arms.KumoTabularBackend(device=args.device, seed=args.seed)
@@ -110,6 +133,7 @@ def _arguments():
     parser.add_argument("--data-revision", required=True, help="Full revision of the dataset snapshot")
     parser.add_argument("--arm", choices=ARMS, required=True)
     parser.add_argument("--tabpfn-checkpoint", type=Path)
+    parser.add_argument("--causilo-code-revision", default=CAUSILO_CODE_REVISION)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
     parser.add_argument("--reuse", action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument("--seed", type=int, default=42)

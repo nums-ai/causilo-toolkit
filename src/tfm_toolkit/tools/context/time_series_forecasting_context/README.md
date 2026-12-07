@@ -132,6 +132,11 @@ python -m "$module.results" --gift-repo "$GIFT_REPO" \
   --specialist "$PRIVATE_RUNS/tabpfn-ts.json"
 ```
 
+For Causilo, install the pinned source:
+`python -m pip install git+https://github.com/nums-ai/causilo.git@9507adc1a700b8f39a80355f7e18be3eb232b85c`.
+When reproducing an earlier run from editable source, pass its commit with
+`--causilo-code-revision`.
+
 Use `--no-reuse` for each backend's control. For `--arm tabpfn` and
 `--arm tabpfn-ts`, install TabPFN 9.2.0 and pass the authorized local v3.5
 checkpoint via `--tabpfn-checkpoint`. For the specialist also install
