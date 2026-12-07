@@ -127,6 +127,17 @@ class MaskingTests(unittest.TestCase):
                 self.assertGreater(masker.mask(query, seed=42).to_numpy().sum(), mask.to_numpy().sum())
         pd.testing.assert_series_equal(train.anchor, pd.Series(np.arange(100.), name='anchor'))
 
+    def test_mar_categorical_only_tables(self):
+        from tfm_toolkit.tools.data.missing_value_imputation.masking import AuditMasker
+        train = pd.DataFrame({'anchor': pd.Categorical(['a', 'b'] * 30),
+                              'feature': ['x', 'y'] * 30})
+        masker = AuditMasker('mar30').fit(train)
+        query = pd.DataFrame({'anchor': ['new', None, 'a', 'b'], 'feature': ['x'] * 4})
+        output = masker.mask(query, seed=42)
+        self.assertFalse(output.anchor.any())
+        self.assertFalse((output & query.isna()).any().any())
+        self.assertEqual(masker._state[1][4], {'a': 0., 'b': 1.})
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -34,8 +34,10 @@ Run the offline [example](example.py):
 `python -m tfm_toolkit.tools.data.missing_value_imputation.example`.
 Add `--backend causilo --device cuda` for the optional local adapter.
 Factory receives `classification` for categorical/boolean columns and `regression`
-for numeric columns. It must return a fresh shared `Predictor`. Causilo 1.5.1
-local execution is wired; Kumo Tabular and TabPFN adapter integration is pending.
+for numeric columns. It must return a fresh shared `Predictor`. Causilo 1.5.1, Kumo Tabular (structured-data-models 0.3.0), and TabPFN 3.5
+(tabpfn 10.3.0) local adapters are wired. Offline adapter contracts pass;
+model-backed coverage for all three remains pending. Kumo/TabPFN extras require
+a Python version supported by those packages (use Python 3.12).
 No shared Predictor or adapter contract changes are required by this tool.
 
 ## TFM mechanism
@@ -80,7 +82,7 @@ synthetic smoke predictions contain no user data.
 ## Evaluation
 
 [Contract tests](../../../../../tests/test_missing_value_imputation.py):
-`python -m unittest discover -s tests` (16 offline tests passed after metric and masking checks).
+`python -m unittest discover -s tests` (20 offline tests passed, including optional adapter contracts).
 [Smoke benchmark](benchmark.py):
 
 ```sh
@@ -153,10 +155,11 @@ terminal before retrying. They provide no model quality or latency measurement.
 
 `AuditMasker` in [masking.py](masking.py) independently implements MCAR 10/30%
 and MAR 30%. MAR uses the first nonconstant numeric observed training predictor
-as an anchor, leaves it synthetically unmasked, and calibrates a logistic intercept
+as an anchor, falling back to a categorical predictor encoded in first-observed
+training category order, leaves it synthetically unmasked, and calibrates a logistic intercept
 on training observed-cell counts for an expected 30% overall mask rate. Freeze
 mean/std/median/intercept before held-out masking. Originally missing cells are
-never scored or remasked. A task without a usable numeric anchor fails explicitly;
+never scored or remasked. A task without any usable nonconstant anchor fails explicitly;
 record it in the audit denominator rather than substituting MCAR. Seeds for train
 and test must be declared separately in the eventual audit runner. This operating
 point is implemented and tested; full task scoring remains pending.
@@ -199,3 +202,28 @@ requiring a declared point-estimate rule in its adapter. Exact checkpoint limits
 and backend coverage still need model preflight. Extensions accepts encoded
 float32 tables: fit categorical encoders only on training data and log unsupported
 high-cardinality categorical targets rather than rounding regressor output.
+
+### Backend input/output contracts
+
+Install optional extras explicitly: `pip install -e '.[causilo]'`, `'.[kumo]'`
+or `'.[tabpfn]'`. The example, smoke benchmark and numeric runner accept
+`--backend causilo|kumo|tabpfn|demo`. Runtime construction uses identical column
+order and one estimator with seed 42. See [runtime.py](runtime.py) for frozen
+operating points. Shared adapter additions are additive; existing Predictor and
+Causilo contracts are unchanged.
+
+Kumo maps original target labels through explicit training-only string tokens,
+then maps provider probability columns back by name; it never assumes probability
+column order. Regression averages its 999 quantiles, an approximate mean fixed
+before benchmarking. Its default recipe selects at most 500 columns per estimator;
+this operating point uses one estimator and must report wide-table limitations.
+TabPFN explicitly requests model V3_5 and numeric regression mean. Exact checkpoint
+limits must be read during GPU preflight. These are local modes only.
+
+Sources & license additions: independent wrappers call
+[structured-data-models v0.3.0](https://github.com/NVIDIA/structured-data-models/tree/v0.3.0)
+and [TabPFN v10.3.0](https://github.com/PriorLabs/TabPFN/tree/v10.3.0) as runtime
+dependencies. Both code packages declare Apache-2.0. Model weights and outputs
+follow `kumo-weights` and `tabpfn-3.5-weights` in the shared registry separately.
+TabPFN model download requires provider authentication and accepted model terms;
+the adapter does not bypass that gate. No provider source was copied into toolkit.

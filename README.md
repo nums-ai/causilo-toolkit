@@ -28,7 +28,8 @@ python -m tfm_toolkit.tools.context.per_query_context_selection.example --backen
 
 Causilo downloads its checkpoint on first use. See the
 [shared registry](docs/licensing.md#shared-registry) for checkpoint terms.
-Kumo Tabular and TabPFN integrations are planned.
+Optional local Kumo Tabular and TabPFN 3.5 adapters are available with the
+`kumo` and `tabpfn` extras. Their model-backed evaluation is pending.
 
 ### Python API
 

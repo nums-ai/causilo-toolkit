@@ -15,10 +15,8 @@ import time
 import numpy as np
 import pandas as pd
 
-from tfm_toolkit import Predictor
-from tfm_toolkit.backends import Causilo
 from . import MissingValueImputer
-from .example import DemoBackend
+from .runtime import BACKENDS, PACKAGES, make_predictor, operating_point
 from .metrics import columnwise_nrmse
 
 
@@ -31,7 +29,7 @@ def main():
     parser.add_argument('--data-root', type=Path, required=True,
                         help='Upstream benchmark root containing openml/<dataset>/<pattern>_0.4/')
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--backend', choices=['demo', 'causilo'], required=True)
+    parser.add_argument('--backend', choices=BACKENDS, required=True)
     parser.add_argument('--device', default='cpu')
     parser.add_argument('--repeats', type=int, default=20)
     parser.add_argument('--pilot-pairs', type=int, help='Explicit development subset; never full coverage')
@@ -48,16 +46,14 @@ def main():
         ['git', 'rev-parse', 'HEAD'], text=True).strip()
     run = dict(backend=args.backend, device=args.device, git_commit=revision,
                job_id=os.getenv('SLURM_JOB_ID'), seed=42, iterations=1,
-               model_options=dict(model_version='1.5', n_estimators=1, random_state=42),
+               model_options=operating_point(args.backend),
                manifest_sha256=file_sha256(manifest_path), repeats=args.repeats,
                expected_pairs=462, requested_pairs=len(pairs), pilot=args.pilot_pairs is not None,
                versions={p: importlib.metadata.version(p) for p in ['numpy', 'pandas'] +
-                         (['causilo', 'torch'] if args.backend == 'causilo' else [])})
+                         PACKAGES[args.backend]})
     (args.output / 'run.json').write_text(json.dumps(run, indent=2) + '\n')
     def factory(task):
-        backend = DemoBackend(task) if args.backend == 'demo' else Causilo(
-            task, device=args.device, model_version='1.5', n_estimators=1, random_state=42)
-        return Predictor(backend=backend)
+        return make_predictor(args.backend, task, device=args.device)
     def synchronize():
         if args.device.startswith('cuda'):
             import torch

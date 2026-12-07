@@ -7,7 +7,7 @@ from pandas.api.types import is_numeric_dtype, is_bool_dtype
 class AuditMasker:
     """Fixed MCAR 10/30% or observed-feature MAR 30% on observed cells.
 
-    MAR leaves the first usable numeric predictor observed as an anchor. Its
+    MAR leaves the first usable numeric (or categorical fallback) predictor observed as an anchor. Its
     training mean/std/median and a training-calibrated logistic intercept are
     frozen. Probability increases with anchor value; the anchor itself is never
     synthetically masked. Native missing anchor values use its training median.
@@ -30,17 +30,29 @@ class AuditMasker:
                 if is_numeric_dtype(series.dtype) and not is_bool_dtype(series.dtype):
                     values = series.dropna().to_numpy(dtype=float)
                     if len(values) and np.isfinite(values).all() and values.std() > 0:
-                        anchor_state = (col, float(np.median(values)), float(values.mean()), float(values.std()))
+                        anchor_state = (col, float(np.median(values)), float(values.mean()), float(values.std()), None)
                         break
             if anchor_state is None:
-                raise ValueError('MAR requires a nonconstant numeric observed anchor predictor.')
-            col, median, mean, std = anchor_state
+                for col in X_train:
+                    series = X_train[col].dropna()
+                    if series.nunique() > 1:
+                        # Nominal categories have no inherent numeric order. Freeze
+                        # first-observed training order as this audit's operating point.
+                        mapping = {value: float(i) for i, value in enumerate(pd.unique(series))}
+                        scores = series.map(mapping).to_numpy(dtype=float)
+                        anchor_state = (col, float(np.median(scores)), float(scores.mean()),
+                                        float(scores.std()), mapping)
+                        break
+            if anchor_state is None:
+                raise ValueError('MAR requires a nonconstant observed anchor predictor.')
+            col, median, mean, std, mapping = anchor_state
             observed = X_train.notna().to_numpy()
             eligible = observed.copy()
             eligible[:, X_train.columns.get_loc(col)] = False
             if not eligible.any() or .3 * observed.sum() >= eligible.sum():
                 raise ValueError('Too few cells outside the observed MAR anchor for 30% missingness.')
-            z = (X_train[col].fillna(median).to_numpy(dtype=float) - mean) / std
+            scores = X_train[col].map(mapping).astype(float) if mapping is not None else X_train[col]
+            z = (scores.fillna(median).to_numpy(dtype=float) - mean) / std
             weights = eligible.sum(axis=1)
             # Calibrate expected fraction of all initially observed training cells.
             low, high = -50., 50.
@@ -69,9 +81,10 @@ class AuditMasker:
         if anchor is None:
             probability = .1 if self.pattern == 'mcar10' else .3
         else:
-            col, median, mean, std, intercept = anchor
+            col, median, mean, std, mapping, intercept = anchor
             eligible[:, columns.get_loc(col)] = False
-            values = X[col].fillna(median).to_numpy(dtype=float)
+            scores = X[col].map(mapping).astype(float) if mapping is not None else X[col]
+            values = scores.fillna(median).to_numpy(dtype=float)
             if not np.isfinite(values).all():
                 raise ValueError('MAR query anchor must be finite.')
             probability = self._sigmoid((values - mean) / std + intercept)[:, None]
