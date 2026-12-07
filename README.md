@@ -72,6 +72,7 @@ expected outputs, and verified results.
 
 | Tool | Use it when | Status |
 | --- | --- | --- |
+| [Global Feature Importance](src/tfm_toolkit/tools/interpretation/global_feature_importance/README.md) | You want to rank groups of columns for a fitted predictor or choose groups to retain. | Implemented. Comparative evaluation in progress. |
 | [Per-Prediction Feature Attribution](src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/README.md) | You want signed feature contributions for one existing prediction. | Proposal. |
 
 ### Make decisions
