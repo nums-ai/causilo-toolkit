@@ -66,3 +66,26 @@ class ForecastReplayTests(unittest.TestCase):
             self.assertEqual(values.shape, (9, 4))
             np.testing.assert_array_equal(values, control_values)
             self.assertTrue(np.all(np.diff(values, axis=0) >= 0))
+
+    def test_gate_rejects_coverage_and_split_mismatch(self):
+        from tfm_toolkit.tools.context.time_series_forecasting_context.results import qualify
+
+        configurations = tuple(f"dataset{i}/D/short" for i in range(97))
+        baseline = {
+            name: {"mase": 1.0, "crps": 1.0, "split_sha256": "split",
+                   "batch_plan_sha256": "batch", "warm_blocks_seconds": [[1.0, 1.0]]}
+            for name in configurations
+        }
+        reuse = {
+            name: {**row, "mase": 1.01, "crps": 1.02, "warm_blocks_seconds": [[0.6, 0.6]]}
+            for name, row in baseline.items()
+        }
+        arguments = {"expected_configurations": configurations}
+        with self.assertRaisesRegex(ValueError, "97-configuration"):
+            qualify(reuse, baseline, baseline, configurations[:-1], **arguments)
+        result = qualify(reuse, baseline, baseline, configurations, **arguments)
+        self.assertTrue(result["recommend"])
+        self.assertAlmostEqual(result["latency"]["reduction"], 0.4)
+        reuse[configurations[0]]["split_sha256"] = "mismatch"
+        with self.assertRaisesRegex(ValueError, "split differs"):
+            qualify(reuse, baseline, baseline, configurations, **arguments)

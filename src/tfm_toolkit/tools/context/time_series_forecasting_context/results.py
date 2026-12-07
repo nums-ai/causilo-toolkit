@@ -1,0 +1,161 @@
+"""Paired benchmark deltas and uncertainty for the Notion acceptance gate."""
+
+from math import isclose
+
+import numpy as np
+
+SCORES = ("mase", "crps")
+
+
+def _positive(values):
+    values = np.asarray(values, dtype=float)
+    if not np.isfinite(values).all() or (values <= 0).any():
+        raise ValueError("Baseline scores and recorded latencies must be finite and positive")
+    return values
+
+
+def _interval(draws):
+    return np.quantile(draws, (0.025, 0.975)).tolist()
+
+
+def paired_quality(candidate, specialist, configurations, *, seed=42, draws=2000):
+    """Relative change in official aggregates, with dataset-cluster intervals."""
+    dataset_rows = {}
+    for i, name in enumerate(configurations):
+        dataset_rows.setdefault(name.split("/")[0], []).append(i)
+    if not dataset_rows or draws < 1:
+        raise ValueError("Expected at least one dataset and bootstrap draw")
+    clusters = list(dataset_rows.values())
+    rng = np.random.default_rng(seed)
+    resamples = [
+        np.concatenate([clusters[i] for i in rng.integers(len(clusters), size=len(clusters))])
+        for _ in range(draws)
+    ]
+
+    results = {}
+    for metric in SCORES:
+        baseline = _positive([specialist[name][metric] for name in configurations])
+        proposed = np.asarray([candidate[name][metric] for name in configurations], dtype=float)
+        if not np.isfinite(proposed).all() or (proposed < 0).any():
+            raise ValueError(f"Invalid candidate {metric} scores")
+        ratios = proposed / baseline
+
+        def relative_change(values):
+            if np.any(values == 0):
+                return -1.0
+            return float(np.expm1(np.log(values).mean()))
+
+        results[metric] = {
+            "relative_change": relative_change(ratios),
+            "ci95": _interval([relative_change(ratios[rows]) for rows in resamples]),
+            "by_configuration": dict(zip(configurations, (ratios - 1).tolist())),
+        }
+    return results
+
+
+def paired_latency(reuse, control, *, seed=42, draws=2000):
+    """Bootstrap matched replay blocks while preserving consecutive origins.
+
+    Each block contains milliseconds or seconds in the same unit for both arms.
+    Pass one block per configuration and repeat, with the same batch sequence.
+    """
+    if len(reuse) != len(control) or not reuse or draws < 1:
+        raise ValueError("Expected the same nonempty timing blocks for both arms")
+    pairs = [(_positive(a), _positive(b)) for a, b in zip(reuse, control)]
+    if any(a.ndim != 1 or a.shape != b.shape or not a.size for a, b in pairs):
+        raise ValueError("Timing blocks must contain the same number of batches")
+
+    def p95(indices, arm):
+        values = np.concatenate([pairs[i][arm] for i in indices])
+        return float(np.quantile(values, .95))
+
+    indices = range(len(pairs))
+    reuse_p95, control_p95 = p95(indices, 0), p95(indices, 1)
+    rng = np.random.default_rng(seed)
+    deltas = []
+    for _ in range(draws):
+        sample = rng.integers(len(pairs), size=len(pairs))
+        deltas.append(1 - p95(sample, 0) / p95(sample, 1))
+    return {
+        "reuse_p95": reuse_p95, "control_p95": control_p95,
+        "samples_per_arm": sum(len(a) for a, _ in pairs),
+        "reduction": 1 - reuse_p95 / control_p95,
+        "ci95": _interval(deltas),
+    }
+
+
+def qualify(candidate, specialist, control, configurations, *, expected_configurations, seed=42):
+    """Return a gate decision only after exact coverage for all three arms.
+
+    Each score row is paired with timing blocks and its official split hash.
+    """
+    configurations = tuple(configurations)
+    official = set(expected_configurations)
+    if len(configurations) != 97 or set(configurations) != official:
+        raise ValueError("The recommendation gate requires the complete official 97-configuration manifest")
+    for arm in (candidate, specialist, control):
+        if set(arm) != official:
+            raise ValueError(f"Incomplete arm coverage: {len(arm)}/{len(official)} configurations")
+    for name in configurations:
+        hashes = {arm[name]["split_sha256"] for arm in (candidate, specialist, control)}
+        if len(hashes) != 1 or not next(iter(hashes)):
+            raise ValueError(f"Official split differs between arms for {name}")
+        if candidate[name]["batch_plan_sha256"] != control[name]["batch_plan_sha256"]:
+            raise ValueError(f"Replay batch plan differs between timing arms for {name}")
+
+    quality = paired_quality(candidate, specialist, configurations, seed=seed)
+    reuse_blocks = [block for name in configurations for block in candidate[name]["warm_blocks_seconds"]]
+    control_blocks = [block for name in configurations for block in control[name]["warm_blocks_seconds"]]
+    latency = paired_latency(reuse_blocks, control_blocks, seed=seed)
+    deltas = [quality[metric]["relative_change"] for metric in SCORES]
+    speedup = latency["reduction"]
+    return {
+        "configurations": len(configurations),
+        "quality": quality, "latency": latency,
+        "recommend": all(delta <= .02 or isclose(delta, .02, abs_tol=1e-15) for delta in deltas)
+        and (speedup >= .30 or isclose(speedup, .30, abs_tol=1e-15)),
+    }
+
+
+def main():
+    import argparse
+    import json
+    from pathlib import Path
+
+    from .gift_eval import manifest
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--gift-repo", required=True, type=Path)
+    parser.add_argument("--reuse", required=True, type=Path)
+    parser.add_argument("--control", required=True, type=Path)
+    parser.add_argument("--specialist", required=True, type=Path)
+    args = parser.parse_args()
+    candidate, control, specialist = (
+        json.loads(path.read_text()) for path in (args.reuse, args.control, args.specialist)
+    )
+    runs = [result["run"] for result in (candidate, control, specialist)]
+    reused, direct, reference = runs
+    if not reused["reuse"] or direct["reuse"] or reference["arm"] != "tabpfn-ts":
+        raise ValueError("Supply the reuse arm, its no-reuse control, and the specialist")
+    shared = ("commit", "seed", "data_revision", "device", "device_type", "batch_size", "threads", "quantiles")
+    for field in shared:
+        if not reused[field] == direct[field] == reference[field]:
+            raise ValueError(f"Arms differ in {field}")
+    for field in ("arm", "model", "python", "pandas", "numpy", "torch", "cuda", "rows_per_horizon", "repeats"):
+        if reused[field] != direct[field]:
+            raise ValueError(f"Timing arms differ in {field}")
+    names = manifest(args.gift_repo)
+    result = qualify(
+        candidate["configurations"], specialist["configurations"], control["configurations"],
+        names, expected_configurations=names, seed=reused["seed"],
+    )
+    result["arm"] = reused["arm"]
+    result["official_aggregate"] = {
+        label: report["official_aggregate"]
+        for label, report in (("reuse", candidate), ("control", control), ("specialist", specialist))
+    }
+    print(json.dumps(result, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

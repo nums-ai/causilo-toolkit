@@ -101,3 +101,48 @@ seed 42 and 16 context rows per step. The verified regression checkpoint was
 The first batch took 7.22 s for the first arm and 0.39 s for the second in
 one process, so this run supplies one process-cold observation. The pilot
 did not score GIFT-Eval quality.
+
+### Reproduce the GIFT-Eval run
+
+Prepare the official Hugging Face save-to-disk directories at snapshot
+`30841734ac5cfddbd0c3bad6d09d2b6b32becbb0` and check out the GIFT-Eval
+repository at `c81dada87a38be2eae3b01042944204c8f949acf`. The benchmark verifies
+the official manifest, Seasonal Naive reference and loader bytes. For the
+official CPU evaluator, install the toolkit and the tested dependencies:
+
+```sh
+python -m pip install -e . 'numpy==1.26.4' 'pandas==2.2.3' 'pyarrow==20.0.0' \
+  'gluonts==0.15.1' 'datasets==3.6.0' 'python-dotenv==1.1.1' 'toolz==0.12.1' packaging
+```
+
+Run each model arm in its own process on equivalent hardware with the same
+CPU and batch budgets. The default includes all 97 configurations. Add
+`--configuration saugeen/D/short` for a pilot. A private output directory
+must be new, so a rerun cannot silently overwrite forecasts.
+
+```sh
+module=tfm_toolkit.tools.context.time_series_forecasting_context
+python -m "$module.experiment" --gift-repo "$GIFT_REPO" --data-root "$GIFT_DATA" \
+  --data-revision 30841734ac5cfddbd0c3bad6d09d2b6b32becbb0 --arm causilo \
+  --reuse --output "$PRIVATE_RUNS/causilo-reuse"
+python -m "$module.gift_eval" --gift-repo "$GIFT_REPO" --data-root "$GIFT_DATA" \
+  --run "$PRIVATE_RUNS/causilo-reuse" > "$PRIVATE_RUNS/causilo-reuse.json"
+python -m "$module.results" --gift-repo "$GIFT_REPO" \
+  --reuse "$PRIVATE_RUNS/causilo-reuse.json" --control "$PRIVATE_RUNS/causilo-control.json" \
+  --specialist "$PRIVATE_RUNS/tabpfn-ts.json"
+```
+
+Use `--no-reuse` for each backend's control. For `--arm tabpfn` and
+`--arm tabpfn-ts`, install TabPFN 9.2.0 and pass the authorized local v3.5
+checkpoint via `--tabpfn-checkpoint`. For the specialist also install
+TabPFN-TS 1.4.0. For `--arm kumo`, use the pinned
+[provider source and weights](provider_arms.py). Provider dependencies may
+need their own virtual environments. The benchmark uses native quantiles
+when the provider exposes them. Missing values on the shared route are
+filled forward using only earlier values, with zero for leading gaps.
+
+The scorer verifies all saved keys against official rolling windows. Official
+aggregates are geometric means of configuration scores normalized by Seasonal
+Naive. The gate reports paired quality changes with dataset-cluster bootstrap
+intervals and latency reduction with matched replay-block intervals. Partial
+scores and timings are diagnostic and the gate refuses incomplete coverage.

@@ -1,0 +1,231 @@
+"""Pinned official GIFT-Eval inputs, saved-forecast scoring, and aggregation."""
+
+import csv
+import hashlib
+from itertools import islice
+import json
+import os
+from pathlib import Path
+import sys
+
+import numpy as np
+import pandas as pd
+
+from .benchmark import QUANTILES, Window
+
+GIFT_REVISION = "c81dada87a38be2eae3b01042944204c8f949acf"
+DATA_REVISION = "30841734ac5cfddbd0c3bad6d09d2b6b32becbb0"
+MANIFEST_SHA256 = "f76c589a64440e7c9f4ea2a9083aaa409dc61a38a3e2eef37795d26a2f011f70"
+LOADER_SHA256 = "5a3ddfd9701418a43a8a8a15090b6e654645888cdd36912e65fd4a48608da35c"
+REFERENCE_SHA256 = "d89f8247cf455a953cdfb961b1ddd8fe452bfd8e3131b641fcc54234b710d949"
+METRICS = {
+    "mase": "MASE[0.5]",
+    "crps": "mean_weighted_sum_quantile_loss",
+}
+ALIASES = {
+    "saugeen": "saugeenday", "temperature_rain": "temperature_rain_with_missing",
+    "car_parts": "car_parts_with_missing", "kdd_cup_2018": "kdd_cup_2018_with_missing",
+    "loop_seattle": "LOOP_SEATTLE", "sz_taxi": "SZ_TAXI", "m_dense": "M_DENSE",
+}
+UNSUFFIXED = {
+    "hospital", "covid_deaths", "temperature_rain", "car_parts", "restaurant",
+    "bizitobs_application", "bizitobs_service",
+}
+
+
+def _csv(path, sha256):
+    content = path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != sha256:
+        raise ValueError(f"GIFT-Eval fixture hash mismatch: {path}")
+    return list(csv.DictReader(content.decode().splitlines()))
+
+
+def manifest(repository):
+    rows = _csv(repository / "scripts/dataset_configurations.csv", MANIFEST_SHA256)
+    names = tuple(row["dataset"] for row in rows)
+    if len(names) != 97 or len(set(names)) != 97:
+        raise ValueError("The official GIFT-Eval manifest needs 97 unique configurations")
+    return names
+
+
+def dataset_path(configuration):
+    name, frequency, term = configuration.split("/")
+    path = ALIASES.get(name, name)
+    if name not in UNSUFFIXED and not name.startswith("m4_"):
+        path += f"/{frequency}"
+    return path, term
+
+
+def load_dataset(repository, data_root, configuration):
+    """Use the official dataset to determine horizons and rolling windows."""
+    source = repository / "src/gift_eval/data.py"
+    if hashlib.sha256(source.read_bytes()).hexdigest() != LOADER_SHA256:
+        raise ValueError("GIFT-Eval loader differs from the pinned source")
+    source_root = str(repository / "src")
+    if source_root not in sys.path:
+        sys.path.insert(0, source_root)
+    from gift_eval import data as official
+
+    if Path(official.__file__).resolve() != source.resolve():
+        raise ValueError("A different GIFT-Eval Python module is already loaded")
+    Dataset = official.Dataset
+    env_var = "TFM_GIFT_EVAL_DATA"
+    os.environ[env_var] = str(data_root)
+    path, term = dataset_path(configuration)
+    data = Dataset(path, term, storage_env_var=env_var)
+    if data.target_dim > 1:
+        return Dataset(path, term, to_univariate=True, storage_env_var=env_var)
+    return data
+
+
+def _entry(entry, horizon):
+    target = np.asarray(entry["target"], dtype=float)
+    if target.ndim != 1 or not len(target):
+        raise ValueError("Expected a nonempty official univariate history")
+    start = entry["start"]
+    if not isinstance(start, pd.Period):
+        raise ValueError("Expected a GluonTS period start")
+    # Start-of-period timestamps preserve calendar periods without using labels.
+    sample = pd.period_range(start, periods=3).to_timestamp()
+    frequency = pd.infer_freq(sample)
+    index = pd.date_range(sample[0], periods=len(target), freq=frequency)
+    return Window(str(entry["item_id"]), pd.Series(target, index=index), horizon, frequency)
+
+
+def _key(window):
+    return window.series_id, window.history.index[-1].isoformat()
+
+
+def _signature(dataset, configuration, batch_size):
+    split = hashlib.sha256(configuration.encode())
+    for entry in dataset.test_data.input:
+        origin = entry["start"] + len(entry["target"]) - 1
+        fields = [str(entry["item_id"]), str(entry["start"]), str(origin), dataset.prediction_length]
+        split.update(json.dumps(fields, separators=(",", ":")).encode())
+        # Include the available target values as well as the window coordinates.
+        split.update(np.asarray(entry["target"], dtype="<f8").tobytes())
+    split_hash = split.hexdigest()
+    plan = hashlib.sha256(f"{split_hash}:{batch_size}:{dataset.windows}:item-major-v1".encode())
+    return split_hash, plan.hexdigest()
+
+
+def batches(dataset, batch_size):
+    """Take a fixed batch of series through each consecutive official origin."""
+    windows = dataset.windows
+    inputs = iter(dataset.test_data.input)
+    while group := list(islice(inputs, windows * batch_size)):
+        if len(group) % windows:
+            raise ValueError("Unexpected official window count")
+        entries = [_entry(entry, dataset.prediction_length) for entry in group]
+        for i in range(0, len(entries), windows):
+            series = entries[i:i + windows]
+            if len({window.series_id for window in series}) != 1:
+                raise ValueError("Official test inputs must be grouped by series")
+        yield [entries[origin::windows] for origin in range(windows)]
+
+
+def group_loader(repository, data_root):
+    def load(configuration, batch_size):
+        data = load_dataset(repository, data_root, configuration)
+        return (*_signature(data, configuration, batch_size), batches(data, batch_size))
+    return load
+
+
+def score_saved(dataset, path):
+    """Score saved predictions against official labels, using strict key matching."""
+    from gluonts.ev.metrics import MASE, MeanWeightedSumQuantileLoss
+    from gluonts.model.evaluation import evaluate_forecasts
+    from gluonts.model.forecast import QuantileForecast
+    from gluonts.time_feature import get_seasonality
+
+    with path.open("rb") as stream:
+        offsets = {}
+        while True:
+            offset = stream.tell()
+            line = stream.readline()
+            if not line:
+                break
+            row = json.loads(line)
+            key = row["series_id"], row["origin"]
+            if key in offsets:
+                raise ValueError(f"Duplicate forecast key {key}")
+            offsets[key] = offset
+
+        def ordered():
+            for entry in dataset.test_data.input:
+                window = _entry(entry, dataset.prediction_length)
+                key = _key(window)
+                if key not in offsets:
+                    raise ValueError(f"Missing official window forecast {key}")
+                stream.seek(offsets.pop(key))
+                row = json.loads(stream.readline())
+                start = entry["start"] + len(entry["target"])
+                times = pd.period_range(start, periods=window.horizon).to_timestamp()
+                if row["timestamps"] != [value.isoformat() for value in times]:
+                    raise ValueError(f"Forecast timestamps differ from the official horizon for {key}")
+                values = np.asarray(row["quantiles"], dtype=float)
+                if values.shape != (len(QUANTILES), window.horizon) or not np.isfinite(values).all():
+                    raise ValueError(f"Invalid quantiles for {key}")
+                yield QuantileForecast(values, start, [str(q) for q in QUANTILES], item_id=key[0])
+
+        scores = evaluate_forecasts(
+            ordered(), test_data=dataset.test_data,
+            metrics=[MASE(), MeanWeightedSumQuantileLoss(QUANTILES)], axis=None, batch_size=512,
+            mask_invalid_label=True, allow_nan_forecast=False, seasonality=get_seasonality(dataset.freq),
+        )
+        if offsets:
+            raise ValueError(f"Unexpected saved forecasts for {len(offsets)} windows")
+    return {metric: float(scores[column].iloc[0]) for metric, column in METRICS.items()}
+
+
+def official_aggregate(repository, results):
+    names = manifest(repository)
+    if set(results) != set(names):
+        raise ValueError("Official aggregate requires all 97 configurations")
+    baseline = _csv(repository / "results/Seasonal_Naive/all_results.csv", REFERENCE_SHA256)
+    reference = {row["dataset"]: row for row in baseline}
+    output = {}
+    for metric, column in METRICS.items():
+        ratios = np.array([
+            results[name][metric] / float(reference[name][f"eval_metrics/{column}"]) for name in names
+        ])
+        if not np.isfinite(ratios).all() or (ratios < 0).any():
+            raise ValueError(f"Invalid {metric} ratio")
+        output[metric] = 0.0 if (ratios == 0).any() else float(np.exp(np.log(ratios).mean()))
+    return output
+
+
+def main():
+    """Run the official CPU scorer over a forecast directory."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("--gift-repo", required=True, type=Path)
+    parser.add_argument("--data-root", required=True, type=Path)
+    parser.add_argument("--run", required=True, type=Path)
+    args = parser.parse_args()
+    repository = args.gift_repo.resolve()
+    names = manifest(repository)
+    metadata = json.loads((args.run / "run.json").read_text())
+    if metadata["data_revision"] != DATA_REVISION:
+        raise ValueError("The saved forecasts use a different dataset revision")
+    coverage = json.loads((args.run / "coverage.json").read_text())
+    rows = {}
+    for name in names:
+        if coverage.get(name, {}).get("state") != "predicted":
+            continue
+        location = args.run / name.replace("/", "__")
+        data = load_dataset(repository, args.data_root.resolve(), name)
+        timing = json.loads((location / "timing.json").read_text())
+        expected = _signature(data, name, metadata["batch_size"])
+        if expected != (timing["split_sha256"], timing["batch_plan_sha256"]):
+            raise ValueError(f"Scoring inputs or the batch plan differ for {name}")
+        rows[name] = {**timing, **score_saved(data, location / "forecasts.jsonl")}
+    outcome = {"run": metadata, "coverage": len(rows), "configurations": rows}
+    if len(rows) == len(names):
+        outcome["official_aggregate"] = official_aggregate(repository, rows)
+    print(json.dumps(outcome, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

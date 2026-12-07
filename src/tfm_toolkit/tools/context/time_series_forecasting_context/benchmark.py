@@ -55,8 +55,12 @@ class Reduction:
                 )
                 if self.reuse:
                     self.builders[window.series_id] = builder
+            history = window.history
+            if not np.isfinite(history.to_numpy(dtype=float)).all():
+                # A missing value can use only an earlier finite observation.
+                history = history.replace([np.inf, -np.inf], np.nan).ffill().fillna(0.0)
             context = builder.build(
-                window.history, cutoff=window.history.index[-1], horizon=window.horizon,
+                history, cutoff=history.index[-1], horizon=window.horizon,
                 freq=window.freq, series_id=window.series_id,
             )
             quantile_prepare = getattr(self.backend, "prepare_quantiles", None)
