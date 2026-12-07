@@ -36,7 +36,7 @@ below as a diagnosed regression, not the current pilot result.
   source SHA-256 `5a3ddfd9701418a43a8a8a15090b6e654645888cdd36912e65fd4a48608da35c`.
   This does not by itself verify data or prepared-input parity.
 
-## Compute and exact outstanding job
+## Compute and exact outstanding work
 
 - Read `/home/dooho/AGENTS.md` on node-05. Submission host is reachable through
   `ssh node-05-dooho`; activate `/opt/gpu-studio/use.sh` before queue operations.
@@ -45,12 +45,21 @@ below as a diagnosed regression, not the current pilot result.
 - Job **4532**, lease `77441bebbe514123809e33f3537118a8`, failed before inference:
   `cd: /home/dooho/research/tfm-rolling-backtests-01a2514d/repo: No such file or directory`.
   Its terminal Slurm state is FAILED, exit 1. No model result exists for this job.
-- The packaged retry is **4546**, request **`f53bf43f04e04b25b270161f3e666faf`**,
-  source commit `ac40e9cdf0f1b4bfd6faca1197589d42ad0c6cdb`.
-  Last confirmed state: PENDING, protected Studio queue, not terminal.
-  Keep monitoring this exact request. Do not duplicate, release, hold, reprioritize,
-  or infer termination from a log/status timeout. Keep at most one outstanding
-  Studio job from this chat; other chats' jobs belong to their owners.
+- Packaged retry **4546**, request `f53bf43f04e04b25b270161f3e666faf`, failed
+  before inference: the registered runtime has no Python `pip` module. The source
+  `ac40e9c` had assumed pip existed. The repair uses the runtime's verified
+  `/usr/local/bin/uv` and explicitly stages the missing auxiliary packages.
+- Retry **4556**, request **`fbdc144aa94f420882b653b42e7cc1b0`**, completed,
+  exit 0, on node-05/H100. Source is `dfc47aef68d83a08d953b7cf80d55525d8e132c8`.
+  It ran two actual Causilo point windows: cold 2 forecast calls in 15.542 s,
+  warm 0 calls/2 cache hits in 0.636 ms with identical rows. This is a synthetic
+  point smoke, not all-97, FEV, native-quantile or adoption evidence.
+  Original result is `logs/gpu-4556/model-smoke.json` in this chat's remote root.
+  Its payload job_id is null because the container does not receive SLURM_JOB_ID;
+  use the authenticated request/Slurm receipt and keep the payload unchanged.
+- No Studio job from this chat remains outstanding after 4556. Check the queue
+  before the next submission and keep at most one outstanding. Other chats'
+  jobs belong to their owners. Never infer termination from a logging timeout.
 - Retry uses the committed `studio/nums-smoke.yaml` and `run-smoke.sh`, a 900-second
   process timeout, one GPU and four computation threads. Dry-run chose node-05,
   6 allocated CPUs, 128 GiB RAM and 192 GiB scratch. Output is `/results/model-smoke.json`.
@@ -62,8 +71,49 @@ below as a diagnosed regression, not the current pilot result.
   Python `/opt/ts-eval/runtime/venv/bin/python`. Model overlay installs causilo 1.5.1
   in scratch without changing any existing source environment.
 - Monitor with `nums status REQUEST --json`, `nums logs REQUEST`, `nums results REQUEST`
-  and Slurm `squeue -j 4546`/`sacct`. Hub rate limiting occurred while peer chats
+  and Slurm `squeue`/`sacct`. Hub rate limiting occurred while peer chats
   also polled; reduce hub polling frequency and retain the same handle.
+
+## Remote CPU and full-data audit
+
+- Remote root: `/home/dooho/research/tfm-rolling-backtests-01a2514d`.
+  The private `cpu-venv` installs this tool's pinned reference requirements.
+  CPU work runs in user-service cgroups with explicit CPUQuota, MemoryMax,
+  TasksMax, RuntimeMaxSec and low scheduling/IO priority. `cpu_audit` records
+  observed limits, exit codes and cgroup memory peak; GPU inference stays in Slurm.
+- All 35 integrated contracts passed remotely at `a1920d2`: one CPU, 2 GiB cap,
+  90-second deadline; observed cgroup peak 281,370,624 bytes. Three subsequent
+  staging/source-identity contracts passed at `a6df81d` under one CPU/1 GiB.
+- Actual `saugeen/D/short` replay passed all 20 windows and 6,000 rows at
+  `a1920d2`. Official MASE 3.4130492934385144 and CRPS 0.4937202057525053
+  are identical in the frozen reference and replay. Peak cgroup memory was
+  160,628,736 bytes and elapsed audit 9.82 s. This is a deterministic fixture
+  forecast on real data, not a model-quality result.
+- Original data for all 97 configurations is now staged at `data/` under the
+  remote root: 55 source directories, 170 files including the dataset card,
+  1,590,360,458 bytes. Staging verified every file against pinned Hub Git/LFS
+  metadata; verified manifest digest is
+  `d42584810ab83f1f74a2fbd8b622729ea9db4e4efdfbf13d93da8b23cbcc9a94`.
+  Evidence: `logs/data-verified-a6df81d.json`. Do not download this dataset to
+  the Mac control machine. Jena's qualified sources are selected from the
+  official notebook, rather than ambiguous unqualified Hub directories.
+- **Active full audit:** user unit **`tfm-rolling-gift97-a6df81d`** on node-05,
+  invocation `33409390050d4f8eabc24ea081b247a8`, MainPID 2032828 at last check.
+  It uses an isolated immutable clone `cpu-audit-a6df81d`, one CPU, 8 GiB RAM,
+  128 tasks and a 21,600-second deadline. Last authoritative state: active/running.
+  Watch with `systemctl --user show UNIT -p ActiveState -p SubState -p Result
+  -p ExecMainStatus -p ExecMainPID` and `journalctl --user -u UNIT` over SSH.
+  Results update atomically at `logs/gift97-correctness-a6df81d.json` after each
+  configuration. Resource/exit evidence is `logs/gift97-resource-a6df81d.json`.
+  First completed configuration: `bitbrains_fast_storage/H/short`, 5,000 windows.
+  Keep checking the same live unit; do not duplicate it or modify its clone/data.
+- The active audit covers frozen deterministic decile forecasts only. Real
+  backend saved forecasts and all full workflow speed/restart gates remain required.
+- Forecast-context integration now exists through an injected public builder and
+  the native quantile capability in `context_bridge.py`; no sibling implementation
+  was copied or merged. A real external-builder import smoke passed six frequency
+  families. An immutable runtime dependency ref is still being coordinated with
+  the forecasting-context owner for model-backed integration jobs.
 
 ## Remaining full criterion evidence
 
@@ -76,8 +126,8 @@ below as a diagnosed regression, not the current pilot result.
   `30841734ac5cfddbd0c3bad6d09d2b6b32becbb0`, loader `40124b11a577684c4dc9293cc00dbd5265d9d0a1`,
   input-manifest SHA `b7ee3db20203431105489487ad4ac05cf44a50788be6f7641da6f558406946f0`.
   Verify any reconstruction against original pinned data before claiming parity.
-- Model-backed Causilo evidence is still queued. Kumo Tabular/TabPFN shared
-  adapters, approved checkpoints and execution/license setup remain unverified.
+- Causilo point smoke is complete; model-backed full coverage is not. Kumo
+  portability and TabPFN runtime/checkpoint/approved-use setup remain unverified.
   Coordination requests were sent to the existing context-selection and
   forecasting-context chats; do not duplicate their shared adapter ownership.
 - Shared reduction must run on all three required providers; specialist arms

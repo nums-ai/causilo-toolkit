@@ -86,6 +86,33 @@ public builder can be passed here without changing replay or shared adapters.
 The Studio `model_smoke` module exercises a small direct lag/horizon reduction
 through Causilo on synthetic data. It does not establish quantile capability.
 
+When the forecasting-context builder is available, pass its public object to
+`ForecastContextAdapter`. No sibling source is bundled or merged by this tool.
+
+```python
+from tfm_toolkit.tools.evaluation.rolling_forecast_backtests import (
+    ForecastContextAdapter, QuantileBackendForecast,
+)
+
+context = ForecastContextAdapter(builder, period_frequency="M", missing="ffill_zero")
+forecast = QuantileBackendForecast(backend_factory, context)
+```
+
+The adapter translates official Period ordinals to period-start timestamps and
+checks exact series/origin/target dates before inference, including anchored
+monthly, quarterly and weekly dates. `missing="raise"` is the default;
+`"ffill_zero"` uses only earlier released values and zero for leading gaps.
+This route is target-only and requires a regular consecutive horizon; unsupported
+covariates fail explicitly. Record the builder revision, lags, row budgets,
+frequency, missing policy and runtime/model settings in `ForecastSpec`.
+
+`QuantileBackendForecast` calls the provider-neutral capability
+`backend.prepare_quantiles(X_context, y_context, levels) -> callable(X_query)`.
+It requires finite `(quantiles, horizon)` output and uses native 0.5 as the point
+statistic. A cache hit skips both context construction and backend preparation.
+This bridge is an integration contract; it does not establish measured Kumo or
+TabPFN coverage.
+
 ## Reference execution
 
 Install `reference-requirements.txt` from this directory in a separate CPU
@@ -102,7 +129,8 @@ external GIFT checkout at the required pin:
 ```sh
 python -m tfm_toolkit.tools.evaluation.rolling_forecast_backtests.gift_replay \
   --gift-checkout /path/to/pinned-gift-eval --data-root /path/to/GiftEval \
-  --data-revision <resolved-HF-commit> --cache /path/to/replay-cache \
+  --data-revision <resolved-HF-commit> --data-manifest /path/to/staged.json \
+  --cache /path/to/replay-cache \
   --output /path/to/correctness.json
 ```
 
@@ -115,6 +143,19 @@ For real backend artifacts, supply `--spec spec.json --saved-forecast-cache DIR`
 missing saved predictions fail rather than silently substituting a forecaster.
 `--configuration ID` is an explicitly reported development subset. This runner
 does not establish FEV speed or model-backed coverage.
+
+`stage_data` stages the pinned public snapshot anonymously on an approved worker.
+It resolves all 97 configurations to the 55 original source directories, checks
+downloaded LFS SHA-256 or Git blob hashes against pinned Hub metadata, and emits
+the manifest consumed by `--data-manifest`. A plain local hash without that
+evidence is reported as diagnostic, not verified revision identity. The exact
+source paths follow the [pinned official notebook](https://github.com/SalesforceAIResearch/gift-eval/blob/c81dada87a38be2eae3b01042944204c8f949acf/notebooks/naive.ipynb);
+unqualified Hub directories are not substituted for frequency-qualified sources.
+Use `--list` for a metadata-only staging plan. Keep the full dataset on the worker.
+
+CPU validation can run through `cpu_audit` in a time-limited Linux cgroup. It
+refuses unbounded CPU/RAM/task execution and records actual limits, exit status
+and cgroup peak memory. Run GPU inference only in the approved scheduler allocation.
 
 `workflow_benchmark --output pilot-workflow.json` runs a five-repeat synthetic
 native-FEV pilot with cold, warm, one-model-change, scorer-only, interrupted,

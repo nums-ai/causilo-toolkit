@@ -15,6 +15,8 @@ import tempfile
 from time import perf_counter
 from typing import Callable, Mapping, Sequence
 
+from .identity import forecast_identity
+
 
 def _json(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -160,7 +162,7 @@ class ArtifactCache:
         self.path.mkdir(parents=True, exist_ok=True)
 
     def identity(self, inputs, spec):
-        return _digest({"schema": 1, "inputs": asdict(inputs), "spec": asdict(spec)})
+        return forecast_identity(inputs, spec)
 
     def _artifact_path(self, key):
         if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
