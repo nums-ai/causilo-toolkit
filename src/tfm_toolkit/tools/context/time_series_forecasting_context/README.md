@@ -213,3 +213,44 @@ sequentially on the same GPU and store their score reports in the Studio
 result lease. The Causilo pilot covers saugeen daily. The Kumo pilot also
 checks the 900-step bizitobs application configuration. Full evaluation uses
 the sharding and scoring steps above.
+
+### NUMS Pool sweep
+
+The [Pool manifest](nums-pool-causilo.yaml) uses eight GPUs on one node.
+It stages the data and verified checkpoint once, then places each
+series-group shard on the same GPU for both timing arms. Each CUDA worker
+uses three runtime CPU threads. The sweep retains forecast shards and raw
+timings in the run's result directory for scoring outside the GPU job.
+
+Preview a bounded configuration tranche by overriding the manifest
+command with exact configuration keys:
+
+```sh
+tool=src/tfm_toolkit/tools/context/time_series_forecasting_context
+nums submit --target pool --gpus 8 --site vessl \
+  --manifest "$tool/nums-pool-causilo.yaml" --dry-run -- \
+  timeout 2h bash "$tool/nums_native_causilo.sh" /results causilo pool \
+  hospital/M/short restaurant/D/short saugeen/D/short ett1/15T/short \
+  bizitobs_application/10S/long solar/10T/long
+```
+
+Without the configuration arguments, the manifest requests all 97.
+Long runs can use disjoint configuration tranches to keep time bounds
+and resume from completed reports. After a tranche completes, score
+each arm from its retained shards in the CPU evaluator, using the same
+pinned raw data revision:
+
+```sh
+module=tfm_toolkit.tools.context.time_series_forecasting_context
+for mode in reuse no-reuse; do
+  shards=()
+  for directory in "$RUN_DIR/$mode"/shard-*/; do
+    shards+=(--run "$directory")
+  done
+  python -m "$module.gift_eval" --gift-repo "$RUN_DIR/official" \
+    --data-root "$GIFT_DATA" "${shards[@]}" > "$RUN_DIR/$mode.json"
+done
+```
+
+Keep the Pool job identity alongside each result. Merge completed scored
+tranches into one report per arm before applying the full gate.
