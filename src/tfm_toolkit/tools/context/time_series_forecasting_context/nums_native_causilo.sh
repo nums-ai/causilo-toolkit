@@ -33,6 +33,14 @@ done
 "$base" -c 'import causilo, scipy, torch; print(scipy.__version__, torch.__version__, torch.cuda.get_device_name())'
 "$base" -m "$module.stage_gift" --gift-repo "$gift" --data-root "$scratch/arrow" \
     --configuration saugeen/D/short --workers 2
+HF_HUB_DISABLE_XET=1 "$base" - <<'PYTHON'
+from huggingface_hub import hf_hub_download
+from tfm_toolkit.tools.context.time_series_forecasting_context.experiment import CAUSILO_REVISION
+
+for name in ("config.json", "model.safetensors"):
+    hf_hub_download("nums-ai/causilo-1.5", f"regressor/{name}", revision=CAUSILO_REVISION, token=False)
+PYTHON
+export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1
 for mode in reuse no-reuse; do
     "$base" -m "$module.experiment" --gift-repo "$gift" --data-root "$scratch/arrow" \
         --data-revision "$data_revision" --arm causilo --device cuda \

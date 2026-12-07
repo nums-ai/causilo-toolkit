@@ -51,7 +51,13 @@ def arm_factory(args):
         source = MODEL_SOURCES["1.5", "regression"]
         if source.revision != CAUSILO_REVISION:
             raise RuntimeError("Unexpected Causilo regression model revision")
-        weights, = (path for path in checkpoint_files(source) if path.name == "model.safetensors")
+        files = {path.name: path for path in checkpoint_files(source)}
+        if not {"model.safetensors", "config.json"}.issubset(files):
+            raise RuntimeError(
+                "Stage the official Causilo regression checkpoint in the Hugging Face cache "
+                f"before benchmarking: nums-ai/causilo-1.5 at {CAUSILO_REVISION}, regressor/."
+            )
+        weights = files["model.safetensors"]
         digest = hashlib.sha256()
         with weights.open("rb") as file:
             for chunk in iter(lambda: file.read(1024 * 1024), b""):
