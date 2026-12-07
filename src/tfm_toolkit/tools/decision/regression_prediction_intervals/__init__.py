@@ -40,18 +40,30 @@ class RegressionIntervals:
     """
 
     def __init__(self, predictor, *, coverage=0.9, quantiles: Callable | None = None,
-                 scale: Callable | None = None):
+                 scale: Callable | str | None = None, scale_floor=1e-12):
         if isinstance(coverage, bool) or not np.isscalar(coverage) or not np.isfinite(coverage) or not 0 < coverage < 1:
             raise ValueError("coverage must be between zero and one.")
+        if quantiles is not None and not callable(quantiles):
+            raise ValueError("quantiles must be a callable returning native bands.")
         self.predictor = predictor
         self.coverage = coverage
         self.quantiles = quantiles
+        if isinstance(scale, str):
+            if scale != "native_width" or quantiles is None:
+                raise ValueError("native_width scale requires a native quantile callable.")
+        elif scale is not None and not callable(scale):
+            raise ValueError("scale must be a callable, native_width, or None.")
+        if not np.isscalar(scale_floor) or not np.isfinite(scale_floor) or scale_floor <= 0:
+            raise ValueError("scale_floor must be finite and strictly positive.")
         self.scale = scale
+        self.scale_floor = scale_floor
         self._radius = None
 
-    def _scales(self, X):
+    def _scales(self, X, lower, upper):
         if self.scale is None:
             return np.ones(len(X))
+        if isinstance(self.scale, str):
+            return np.maximum(upper - lower, self.scale_floor)
         values = self.scale(X)
         if not isinstance(values, pd.Series) or not values.index.equals(X.index):
             raise ValueError("Scales must be a Series aligned with query rows.")
@@ -82,8 +94,10 @@ class RegressionIntervals:
         if not isinstance(y_calibration, pd.Series) or not y_calibration.index.equals(X_calibration.index):
             raise ValueError("Calibration labels must be a Series aligned with calibration rows.")
         labels = _vector(y_calibration, "calibration labels")
+        if not len(labels) or math.ceil((len(labels) + 1) * self.coverage) > len(labels):
+            raise ValueError("Insufficient calibration rows for a finite interval.")
         lower, upper = self._bands(X_calibration)
-        scores = np.maximum(lower - labels, labels - upper) / self._scales(X_calibration)
+        scores = np.maximum(lower - labels, labels - upper) / self._scales(X_calibration, lower, upper)
         radius = conformal_radius(scores, self.coverage)
         self._radius = radius
         return self
@@ -93,7 +107,7 @@ class RegressionIntervals:
         if self._radius is None:
             raise ValueError("Call calibrate before predict.")
         lower, upper = self._bands(X_query)
-        correction = self._radius * self._scales(X_query)
+        correction = self._radius * self._scales(X_query, lower, upper)
         lower, upper = lower - correction, upper + correction
         if not np.isfinite(lower).all() or not np.isfinite(upper).all():
             raise ValueError("Interval bounds must remain finite.")

@@ -165,3 +165,10 @@ coverage drop, and add at most 10% serving p95 overhead. Required coverage is al
 routes, dataset-equal aggregation, dataset-level paired uncertainty and
 within-dataset groups/temporal blocks. Keep TabPFN 10.3.0/v3.5 CQR separate as an
 external adoption reference. No current result establishes these requirements.
+
+For normalized CQR, `scale="native_width"` reuses the already computed native
+bands in each request. Set `scale_floor` using proper train (the benchmark uses
+1e-6 times its target scale). This avoids a second model call. A contract test
+verifies one native inference per request; actual serving p95 still needs a
+model measurement. Point intervals using a native scale need both point and
+uncertainty outputs, so account for that full serving path separately.

@@ -117,6 +117,18 @@ class IntervalTests(unittest.TestCase):
             covered = (y.iloc[1000:][rows] >= bands.lower[rows]) & (y.iloc[1000:][rows] <= bands.upper[rows])
             self.assertTrue(.87 <= covered.mean() <= .93)
 
+    def test_native_width_cqr_reuses_one_inference_per_request(self):
+        calls = []
+        def bands(X):
+            calls.append(len(X))
+            return pd.DataFrame({"lower": -X.x-1., "upper": X.x+1.}, index=X.index)
+        tool = RegressionIntervals(self.predictor, quantiles=bands, scale="native_width")
+        tool.calibrate(self.X, self.y)
+        tool.predict(self.X.iloc[:3])
+        self.assertEqual(calls, [100,3])
+        with self.assertRaisesRegex(ValueError, "native quantile"):
+            RegressionIntervals(self.predictor, scale="native_width")
+
 
 if __name__ == "__main__":
     unittest.main()

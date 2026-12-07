@@ -110,7 +110,9 @@ def evaluate(frame):
         for route, quantiles in (("native_scaled_point", None),
                                   ("native_scaled_cqr", lambda X: X[["lower", "upper"]])):
             try:
-                tool = RegressionIntervals(Points(), quantiles=quantiles, scale=width_scale).calibrate(cal, cal.y)
+                tool = RegressionIntervals(Points(), quantiles=quantiles,
+                    scale="native_width" if quantiles is not None else width_scale,
+                    scale_floor=scale*1e-6).calibrate(cal, cal.y)
                 results[route] = {"uncertainty_source": "native_quantiles",
                                   "tool": metrics(y, tool.predict(test).to_numpy(), scale)}
             except ValueError as error:
