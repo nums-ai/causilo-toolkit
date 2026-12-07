@@ -156,3 +156,49 @@ class QuantileBackendForecast:
             (q, tuple(result[i])) for i, q in enumerate(self.quantiles)))
         forecast.validate(len(inputs.timestamps))
         return forecast
+
+
+class SynchronousQuantileBackendForecast:
+    """Forecast with one explicit backend whose weights may remain resident.
+
+    ``backend.forecast_quantiles(X_context, y_context, X_query, levels)`` must
+    synchronously refit/use the supplied context and return a numeric (q, h)
+    array. The bridge never stores a deferred prediction callback. The caller
+    owns the backend's residency policy, version, settings and single-caller
+    lifecycle; record these in ForecastSpec and use the same policy in each
+    benchmark arm. This does not change QuantileBackendForecast's fresh-prepare
+    semantics. Artifact reuse remains owned by backtest().
+    """
+
+    def __init__(self, backend, context_builder, quantiles=tuple(i / 10 for i in range(1, 10))):
+        levels = tuple(float(q) for q in quantiles)
+        if (not levels or levels != tuple(sorted(set(levels))) or .5 not in levels
+                or any(not np.isfinite(q) or not 0 < q < 1 for q in levels)):
+            raise ValueError("Quantiles must increase uniquely inside (0,1) and include 0.5.")
+        if not isinstance(context_builder, ForecastContextAdapter):
+            raise ValueError("Supply a ForecastContextAdapter for provenance validation.")
+        if not callable(getattr(backend, "forecast_quantiles", None)):
+            raise ValueError("Backend must expose synchronous forecast_quantiles capability.")
+        self.backend = backend
+        self.context_builder = context_builder
+        self.quantiles = levels
+
+    def __call__(self, inputs):
+        xc, yc, xq = self.context_builder(inputs)
+        if len(xq) != len(inputs.timestamps):
+            raise ValueError("Context adapter must produce exactly one query per requested timestamp.")
+        raw = self.backend.forecast_quantiles(xc, yc, xq, self.quantiles)
+        if callable(raw):
+            raise ValueError("Synchronous forecast_quantiles must return an array, not a deferred callable.")
+        try:
+            result = np.asarray(raw, dtype=float)
+        except (TypeError, ValueError) as error:
+            raise ValueError("Native quantile output must be a finite numeric (quantiles, horizon) array.") from error
+        if result.shape != (len(self.quantiles), len(inputs.timestamps)) or not np.isfinite(result).all():
+            raise ValueError("Native quantile output must be finite with shape (quantiles, horizon).")
+        # Convert now to immutable scalar tuples so a resident backend's next
+        # fit/prediction cannot mutate an earlier forecast through shared buffers.
+        forecast = Forecast(tuple(float(v) for v in result[self.quantiles.index(.5)]), tuple(
+            (q, tuple(float(v) for v in result[i])) for i, q in enumerate(self.quantiles)))
+        forecast.validate(len(inputs.timestamps))
+        return forecast

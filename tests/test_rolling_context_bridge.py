@@ -12,7 +12,7 @@ from tfm_toolkit.tools.evaluation.rolling_forecast_backtests import (
     ArtifactCache, ForecastSpec, Observation, Window, backtest,
 )
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.context_bridge import (
-    ForecastContextAdapter, QuantileBackendForecast,
+    ForecastContextAdapter, QuantileBackendForecast, SynchronousQuantileBackendForecast,
 )
 
 
@@ -174,6 +174,93 @@ class ContextBridgeTests(unittest.TestCase):
                 QuantileBackendForecast(lambda: Backend(output), adapter)(window().inputs)
         with self.assertRaisesRegex(ValueError, "capability"):
             QuantileBackendForecast(object, adapter)(window().inputs)
+
+
+class SynchronousBridgeTests(unittest.TestCase):
+    def test_refits_each_window_without_stale_context_or_shared_output_buffers(self):
+        class ResidentBackend:
+            def __init__(self):
+                self.calls = []
+                self.buffer = np.empty((3, 2))
+            def forecast_quantiles(self, X, y, query, levels):
+                self.calls.append((X.copy(), y.copy(), query.copy(), levels))
+                fitted = float(X.iloc[-1, 0] + y.iloc[-1])
+                for row, level in enumerate(levels):
+                    self.buffer[row] = fitted + query["lag"].to_numpy() + level
+                return self.buffer
+        backend = ResidentBackend()
+        adapter = ForecastContextAdapter(FakeBuilder(), period_frequency="D")
+        bridge = SynchronousQuantileBackendForecast(backend, adapter, (.1, .5, .9))
+        original = window().inputs
+        shifted = replace(original, history=tuple(replace(o, value=o.value + 100.) for o in original.history))
+        first = bridge(original)
+        first_point = first.point
+        second = bridge(shifted)
+        third = bridge(original)
+        self.assertEqual(len(backend.calls), 3)
+        self.assertEqual(first.point, first_point)
+        self.assertEqual(first, third)
+        self.assertEqual(second.point, tuple(value + 300. for value in first.point))
+        self.assertFalse(backend.calls[0][1].equals(backend.calls[1][1]))
+        self.assertEqual(first.point, dict(first.quantiles)[.5])
+        self.assertIs(bridge.backend, backend)
+
+    def test_provenance_is_validated_before_synchronous_model_invocation(self):
+        class Backend:
+            calls = 0
+            def forecast_quantiles(self, X, y, query, levels):
+                self.calls += 1
+                return np.ones((len(levels), len(query)))
+        def malformed(context):
+            context.query_keys.loc[0, "series_id"] = "wrong series"
+        backend = Backend()
+        bridge = SynchronousQuantileBackendForecast(backend,
+            ForecastContextAdapter(FakeBuilder(malformed), period_frequency="D"))
+        with self.assertRaisesRegex(ValueError, "query keys"):
+            bridge(window().inputs)
+        self.assertEqual(backend.calls, 0)
+
+    def test_wrong_shape_nonfinite_and_deferred_outputs_are_rejected(self):
+        class Backend:
+            def __init__(self, output):
+                self.output, self.calls = output, 0
+            def forecast_quantiles(self, X, y, query, levels):
+                self.calls += 1
+                return self.output
+        adapter = ForecastContextAdapter(FakeBuilder(), period_frequency="D")
+        for output in (np.ones((2,9)), np.ones((9,1)), np.full((9,2), np.nan),
+                       np.full((9,2), np.inf), lambda query: np.ones((9,2)), [["invalid"]]):
+            backend = Backend(output)
+            with self.subTest(output=type(output)):
+                with self.assertRaises(ValueError):
+                    SynchronousQuantileBackendForecast(backend,adapter)(window().inputs)
+                self.assertEqual(backend.calls,1)
+        with self.assertRaisesRegex(ValueError,"capability"):
+            SynchronousQuantileBackendForecast(object(),adapter)
+        with self.assertRaisesRegex(ValueError,"ForecastContextAdapter"):
+            SynchronousQuantileBackendForecast(Backend(None),lambda inputs:None)
+        for levels in ((.1,.9),(.5,.1),(.5,.5),(.1,.5,float("nan"))):
+            with self.assertRaisesRegex(ValueError,"Quantiles"):
+                SynchronousQuantileBackendForecast(Backend(None),adapter,levels)
+
+    def test_resident_bridge_is_skipped_on_artifact_hits(self):
+        class Backend:
+            calls = 0
+            def forecast_quantiles(self, X, y, query, levels):
+                self.calls += 1
+                return np.array([[float(y.iloc[0]) + q] * len(query) for q in levels])
+        backend = Backend()
+        adapter = ForecastContextAdapter(FakeBuilder(),period_frequency="D")
+        bridge = SynchronousQuantileBackendForecast(backend,adapter)
+        first = window()
+        data = [first,replace(first,inputs=replace(first.inputs,series_id="B"))]
+        spec = ForecastSpec("fixture:resident","1","synchronous-1")
+        with tempfile.TemporaryDirectory() as directory:
+            cold = backtest(data,spec=spec,forecast=bridge,cache=ArtifactCache(directory))
+            warm = backtest(list(reversed(data)),spec=spec,forecast=bridge,cache=ArtifactCache(directory))
+        self.assertEqual(backend.calls,2)
+        self.assertEqual((warm.forecast_calls,warm.cache_hits),(0,2))
+        self.assertEqual(cold.rows,warm.rows)
 
 
 if __name__ == "__main__":
