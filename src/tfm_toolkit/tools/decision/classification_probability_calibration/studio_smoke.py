@@ -4,6 +4,7 @@ All inference uses the generic capture factory. This config is an explicit
 reference backend mode, not an executed-support claim for other providers.
 """
 import importlib.metadata
+import argparse
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ import subprocess
 import sys
 import urllib.request
 
-from .source import file_hash
+from .source import file_hash, resolve_source_commit
 
 METADATA_REVISION = "51f76f86f6d9550560d315da80d3f805b2c6697e"
 METADATA_SHA256 = "5158cfa427771ee76302e764aafc649aabdc675aabc21dd65a93dafb265c1208"
@@ -20,6 +21,10 @@ CHECKPOINT_REVISION = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-commit")
+    args = parser.parse_args()
+    commit = resolve_source_commit(args.source_commit)
     import torch
     from .benchmark import PINNED_REVISION, PINNED_SPLIT_SHA256
     if importlib.metadata.version("causilo") != "1.5.1":
@@ -48,11 +53,12 @@ def main():
                      "checkpoint_path": str(checkpoint), "use_kv_cache": False}
     options_file = output / "model-options.json"
     options_file.write_text(json.dumps(model_options, indent=2))
-    provenance = {"model_version": "causilo==1.5.1; tabular-eval-runtime:v1",
+    provenance = {"model_version": "causilo==1.5.1; tabular-eval-runtime:v1", "git_commit": commit,
                   "execution_mode": "local light n_estimators=1 use_kv_cache=False",
                   "device": torch.cuda.get_device_name(0), "job_id": job_id, "seed": 19,
                   "dataset_revision": "beyondarena-inputs:v1",
                   "checkpoint_revision": CHECKPOINT_REVISION,
+                  "provider_wheel_sha256": "9d4c82528162404d77612ea5fde71978417ae708e1c278e2723ae499d7f27e77",
                   "checkpoint_sha256": file_hash(checkpoint), "python": platform.python_version(),
                   "packages": {name: importlib.metadata.version(name) for name in
                                ("numpy", "pandas", "scipy", "scikit-learn", "causilo", "torch")},
@@ -62,7 +68,7 @@ def main():
     base = "tfm_toolkit.tools.decision.classification_probability_calibration."
     common = ["--asset-root", "/inputs/beyondarena/data", "--official-splits", str(official),
               "--metadata", str(metadata), "--metadata-sha256", METADATA_SHA256,
-              "--metadata-revision", METADATA_REVISION]
+              "--metadata-revision", METADATA_REVISION, "--source-commit", commit]
     capture = output / "capture"
     subprocess.run([sys.executable, "-u", "-m", base+"core2k", *common,
                     "--backend", "causilo", "--factory", "causilo:CausiloClassifier",
@@ -71,8 +77,12 @@ def main():
                     "--output", str(capture)], check=True)
     subprocess.run([sys.executable, "-u", "-m", base+"benchmark", *common,
                     "--capture-dir", str(capture), "--output", str(output/"evaluation")], check=True)
-    print(json.dumps(json.loads((output/"evaluation"/"summary.json").read_text())
-                     ["backends"]["causilo"], indent=2), flush=True)
+    summary = json.loads((output/"evaluation"/"summary.json").read_text())["backends"]["causilo"]
+    failures = json.loads((output/"evaluation"/"failures.json").read_text())
+    print(json.dumps(summary, indent=2), flush=True)
+    if (summary["successful_splits_by_budget"]["full"] != 1
+            or any(row["status"] == "failed" for row in failures)):
+        raise RuntimeError("Model smoke did not complete capture and all calibration methods; inspect retained failures.")
 
 
 if __name__ == "__main__":

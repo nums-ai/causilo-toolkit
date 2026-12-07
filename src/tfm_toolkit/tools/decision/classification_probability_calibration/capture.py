@@ -106,7 +106,9 @@ def capture(frame, target, plan, factory, options, provenance):
                 raise ValueError("Provider score DataFrame must retain query row identity.")
             scores = probabilities(scores, classes)
         scores = np.asarray(scores)
-        probabilities(pd.DataFrame(scores, columns=classes))
+        if scores.shape != (len(ids), len(classes)):
+            raise ValueError("Provider must return one probability row per query and one column per class.")
+        scores = probabilities(pd.DataFrame(scores, columns=classes))
         outputs[f"p_{part}"] = scores.tolist()
         outputs[f"y_{part}"] = labels.iloc[ids].tolist()
     record = {key: plan[key] for key in ("backend", "dataset", "split_id", "regime",

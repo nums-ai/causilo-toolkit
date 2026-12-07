@@ -32,7 +32,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from .calibration import EPSILON, ProbabilityCalibrator, loss, probabilities
+from .calibration import EPSILON, PROBABILITY_SUM_TOLERANCE, ProbabilityCalibrator, loss, probabilities
 from .capture import row_hash
 
 PINNED_REVISION = "ec07168e1df86ba4b008ab6c11fdc2056f1f8ffb"
@@ -599,7 +599,9 @@ def summarize(scores, records, failures, expected=None, *, seed=19, bootstrap=20
             "near_zero_reference_rule": "reference <= 1e-12; counts reported for each paired comparison",
             "brier_definition": "mean over rows of sum over classes squared probability error; range [0,2]",
             "bootstrap": {"unit": "paired dataset", "replicates": bootstrap, "seed": seed},
-            "reliability_bins": BIN_EDGES.tolist(), "epsilon": EPSILON}
+            "reliability_bins": BIN_EDGES.tolist(), "epsilon": EPSILON,
+            "probability_sum_tolerance": PROBABILITY_SUM_TOLERANCE,
+            "probability_canonicalization": "float64 row normalization for raw and every calibrator"}
 
 
 def _write_plots(output, reliability):
@@ -756,6 +758,7 @@ def main():
     parser.add_argument("--metadata-sha256")
     parser.add_argument("--metadata-revision")
     parser.add_argument("--seed", type=int, default=19)
+    parser.add_argument("--source-commit", help="Submitted Git SHA when executing a source archive")
     parser.add_argument("--bootstrap", type=int, default=2000)
     args = parser.parse_args()
     if args.bootstrap < 1:
@@ -782,12 +785,12 @@ def main():
                      seed=args.seed, bootstrap=args.bootstrap)
         input_hashes = {"input_sha256": hashlib.sha256(content).hexdigest()}
         metadata = bundle.get("metadata", {})
+    from .source import resolve_source_commit
+    commit = resolve_source_commit(args.source_commit, required=False)
     try:
-        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
         dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], text=True,
                                             stderr=subprocess.DEVNULL).strip())
     except (OSError, subprocess.CalledProcessError):
-        commit = None
         dirty = None
     result["reproduction"] = {**input_hashes,
                               "manifest_revision": PINNED_REVISION,

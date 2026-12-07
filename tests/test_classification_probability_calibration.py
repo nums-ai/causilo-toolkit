@@ -108,6 +108,14 @@ class CalibrationContracts(unittest.TestCase):
             fitted.fit(self.p, self.y, model_fit_ids=self.p.index)
         pd.testing.assert_frame_equal(before, fitted.transform(self.p))
 
+    def test_native_float32_probability_rows_are_canonicalized_for_raw(self):
+        p = pd.DataFrame(np.array([[.2,.2,.6]], dtype=np.float32), columns=["a","b","c"], index=[100])
+        y = pd.Series(["c"], index=p.index)
+        model = ProbabilityCalibrator(method="raw").fit(p, y, model_fit_ids=[1,2])
+        out = model.transform(p)
+        np.testing.assert_allclose(out.sum(axis=1), 1, rtol=0, atol=1e-15)
+        np.testing.assert_allclose(out.to_numpy(), p.to_numpy(), rtol=0, atol=3e-8)
+
 
 if __name__ == "__main__":
     unittest.main()

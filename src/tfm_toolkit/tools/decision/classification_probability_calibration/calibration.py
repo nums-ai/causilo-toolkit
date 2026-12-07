@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 EPSILON = 1e-12
+PROBABILITY_SUM_TOLERANCE = 1e-6
 METHODS = ("raw", "sigmoid", "isotonic", "temperature", "beta", "dirichlet",
            "conventional_policy", "blend")
 
@@ -24,9 +25,11 @@ def probabilities(frame, classes=None):
         frame = frame.reindex(columns=classes)
     values = frame.to_numpy(dtype=float)
     if (not np.isfinite(values).all() or (values < 0).any() or (values > 1).any()
-            or not np.allclose(values.sum(axis=1), 1, atol=1e-8, rtol=0)):
+            or not np.allclose(values.sum(axis=1), 1, atol=PROBABILITY_SUM_TOLERANCE, rtol=0)):
         raise ValueError("Probabilities must be finite, in [0, 1], and sum to one.")
-    return values
+    # Canonicalize harmless FP32 row-sum error once, in float64, for every
+    # candidate and the raw comparator. Do not repair genuinely invalid rows.
+    return values / values.sum(axis=1, keepdims=True)
 
 
 def safe(values):

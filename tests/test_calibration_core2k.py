@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import os
 from unittest.mock import patch
 
 import pandas as pd
@@ -13,9 +14,22 @@ from tfm_toolkit.tools.decision.classification_probability_calibration.core2k im
     file_hash, load_published, prepare_plan, freeze_config, record_entry,
     write_bundle, write_record_index,
 )
+from tfm_toolkit.tools.decision.classification_probability_calibration.source import resolve_source_commit
 
 
 class Core2KCaptureContracts(unittest.TestCase):
+    def test_archive_revision_is_explicit_and_must_match_a_real_checkout(self):
+        revision = "c" * 40
+        module = "tfm_toolkit.tools.decision.classification_probability_calibration.source.subprocess.check_output"
+        with patch.dict(os.environ, {}, clear=True), patch(module, side_effect=OSError("no .git")):
+            self.assertEqual(resolve_source_commit(revision), revision)
+            self.assertIsNone(resolve_source_commit(required=False))
+            with self.assertRaisesRegex(ValueError, "pass --source-commit"):
+                resolve_source_commit()
+        with patch.dict(os.environ, {}, clear=True), patch(module, return_value="d"*40+"\n"):
+            with self.assertRaisesRegex(ValueError, "differs from the current"):
+                resolve_source_commit(revision)
+
     def test_index_and_optional_bundle_preserve_record_bytes_without_eager_loading(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

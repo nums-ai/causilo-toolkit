@@ -4,12 +4,35 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
+import os
 
 import numpy as np
 import pandas as pd
 
 from .capture import row_hash, validate_plan
 from .partition import make_calibration_plan
+
+
+def resolve_source_commit(explicit=None, *, required=True):
+    """Resolve Git checkouts or an explicitly pinned source archive revision."""
+    claimed = explicit
+    if claimed is None:
+        claimed = next((os.environ[k] for k in ("NUMS_SOURCE_COMMIT", "NUMS_COMMIT", "NUMS_PROJECT_COMMIT")
+                        if os.environ.get(k)), None)
+    if claimed is not None and not re.fullmatch(r"[0-9a-f]{40}", claimed):
+        raise ValueError("Source commit must be a full lowercase 40-character Git SHA.")
+    try:
+        actual = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True,
+                                         stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        actual = None
+    if claimed and actual and claimed != actual:
+        raise ValueError("Explicit source commit differs from the current Git checkout.")
+    commit = claimed or actual
+    if required and commit is None:
+        raise ValueError("Source archive has no Git metadata; pass --source-commit from its submitted revision.")
+    return commit
 
 
 def file_hash(path):

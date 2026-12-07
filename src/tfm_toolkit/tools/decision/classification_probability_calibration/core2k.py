@@ -14,7 +14,6 @@ import inspect
 import json
 import os
 from pathlib import Path
-import subprocess
 import shutil
 import time
 
@@ -22,7 +21,7 @@ import time
 from .benchmark import (PINNED_REVISION, PINNED_SPLIT_SHA256, read_official_manifest,
                         read_official_partition_hashes)
 from .capture import capture
-from .source import file_hash, load_metadata, load_published, prepare_plan
+from .source import file_hash, load_metadata, load_published, prepare_plan, resolve_source_commit
 
 
 def freeze_config(path, config):
@@ -90,6 +89,7 @@ def main():
     parser.add_argument("--provenance", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=19)
+    parser.add_argument("--source-commit", help="Submitted Git SHA when executing a source archive")
     parser.add_argument("--cpus", type=int, default=1, help="Bound native CPU thread pools")
     parser.add_argument("--dataset", action="append", help="Explicit pilot subset; default all 98")
     parser.add_argument("--max-splits", type=int, help="Explicit pilot cap")
@@ -123,7 +123,7 @@ def main():
     provenance = json.loads(args.provenance.read_text())
     module, name = args.factory.split(":")
     factory = getattr(importlib.import_module(module), name)
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    commit = resolve_source_commit(args.source_commit)
     config = {"backend": args.backend, "factory": args.factory, "model_options": options,
               "seed": args.seed, "pool_fraction": .25, "provenance": provenance,
               "cpus": args.cpus,

@@ -42,7 +42,9 @@ p_calibrated = calibrator.transform(p_query)
 `p_calibration` and `p_query` are pandas DataFrames of shape `(rows, classes)`.
 Columns are actual class labels in the provider's declared order, including
 classes absent from calibration/test labels. Values must be finite, in `[0,1]`,
-and sum to one within `1e-8`. No class is silently dropped. Query columns can
+and sum to one within `1e-6`. Valid rows normalize in float64 for the raw
+comparator and every calibrator, accepting native FP32 rounding without
+repairing invalid rows. No class is silently dropped. Query columns can
 be reordered but must contain the identical class set. Query row order and
 duplicate query indices are preserved. Calibration indices must be unique,
 stable original dataset row IDs, disjoint from `model_fit_ids`. Resetting both
@@ -173,7 +175,7 @@ python -m tfm_toolkit.tools.decision.classification_probability_calibration.core
   --factory causilo:CausiloClassifier --model-options causilo-options.json \
   --provenance provenance.json --cpus 3 --output /results/causilo-capture
 python -m tfm_toolkit.tools.decision.classification_probability_calibration.benchmark \
-  --input /results/causilo-capture/probabilities.json \
+  --capture-dir /results/causilo-capture \
   --official-splits split-results.csv --asset-root /inputs/beyondarena/data \
   --metadata BeyondArena_tasks_metadata.csv --metadata-sha256 METADATA_SHA256 \
   --metadata-revision TABARENA_GIT_SHA --output /results/causilo-calibration
@@ -183,6 +185,11 @@ Use time-limited Studio jobs for smoke tests; use the documented NUMS Pool
 route for long sweeps. Bound memory and CPU in the allocation as well as native
 CPU thread pools. The runner saves each split atomically, preserves explicit
 failures, and resumes completed records only with an identical frozen config.
+It writes `record-index.json` and individually hashed files under `records/`.
+Replay reads one split at a time and streams reliability output. Prediction
+arrays from the complete inventory are never assembled in memory. An optional
+`--write-bundle` capture flag exports `probabilities.json` by streaming record
+bytes; the ordinary small-bundle replay path remains available with `--input`.
 Tool source files and the estimator factory source are hashed in that config,
 so uncommitted code changes cannot silently reuse old records. The config is
 created atomically and is never rewritten on an identical resume.
@@ -198,6 +205,39 @@ without this source evidence can be scored quantitatively but remain unverified
 for the full criterion. Numeric time values retain their original numeric scale;
 timestamp values normalize to UTC. Dataset and model versions, invocation logs
 and probability provenance still need independent review before adoption.
+
+### Registered Studio smoke
+
+The committed [Studio manifest](studio_smoke.yaml) uses the approved
+`tabular-eval-runtime:v1`, `beyondarena-inputs:v1`, and
+`causilo-1-5-checkpoints:v1` assets. It reads the runtime's registered Python,
+uses a 15-minute command envelope including setup, bounds CPU thread pools to
+three, and captures/replays one official `churn` split. Submit from node-05:
+
+```sh
+source /opt/gpu-studio/use.sh
+calibration_project=/path/to/isolated/tfm-toolkit
+calibration_revision="$(git -C "$calibration_project" rev-parse HEAD)"
+nums submit --project "$calibration_project" --target studio \
+  --manifest src/tfm_toolkit/tools/decision/classification_probability_calibration/studio_smoke.yaml \
+  --gpus 1 --name tfm-calibration-smoke --dry-run -- \
+  timeout --signal=TERM --kill-after=30s 15m bash \
+  src/tfm_toolkit/tools/decision/classification_probability_calibration/studio_smoke.sh \
+  --source-commit "$calibration_revision"
+squeue --me
+# Repeat the same submission without --dry-run only after reviewing its pins/resources.
+```
+
+Record and monitor the returned request/job ID. An unconfirmed submission must
+be inspected by its existing request ID before retrying. This manifest is a
+reference Causilo pilot, not evidence of full coverage or Kumo/TabPFN support.
+See [checked results and outstanding evidence](RESULTS.md).
+
+The manifest uploads a source archive, so the command explicitly passes its
+submitted Git revision; capture rejects a mismatched revision in a checkout.
+The SDK wheel is installed in a temporary directory with a fixed SHA256, without
+replacing the registered runtime's inference stack. Host-global Python is not
+the registered runtime and need not contain pip or the provider SDK.
 
 [partition.py](partition.py) freezes train-only reservation and nested budgets:
 

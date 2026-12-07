@@ -64,6 +64,16 @@ class CaptureContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "row identity"):
             capture(self.frame, "target", self.plan, Model, {}, {})
 
+    def test_capture_rejects_a_provider_dropping_array_query_rows(self):
+        class Model:
+            classes_ = [0, 1]
+            def fit(self, X, y):
+                return self
+            def predict_proba(self, X):
+                return np.tile([.5,.5], (len(X)-1,1))
+        with self.assertRaisesRegex(ValueError, "one probability row per query"):
+            capture(self.frame, "target", self.plan, Model, {}, {})
+
     def test_fractional_numeric_time_is_not_converted_to_nanoseconds(self):
         frame = pd.DataFrame({"x": range(18), "time": [i/100 for i in range(18)],
                               "target": [0, 1]*9})
