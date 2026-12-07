@@ -135,6 +135,30 @@ commit, dirty state, package versions, config, manifest/split/data hashes, devic
 job ID and saved prediction hash. The current coverage report preserves all 57
 outcomes and cannot certify adoption without the remaining audit gates.
 
+### Full-suite orchestration
+
+`run_suite.py` enumerates every seed/variant and launches one bounded child
+process per case. Missing data, failures and timeouts produce explicit outcomes;
+none disappear from the denominator. It defaults to planning only and refuses
+to overwrite an existing output root. Dataset download is opt-in and checks the
+pinned Git blob; use it only for approved data inside an approved remote job.
+
+```sh
+python -m tfm_toolkit.tools.decision.tabular_outlier_detection.run_suite \
+  --routes pyod-knn pyod-iforest --data-root /approved/adbench \
+  --output-root /results/cpu-plan
+# In a bounded remote job, add --execute; add --download-approved-data only
+# when the approved files need fetching. Both CPU arms schedule 430 cases.
+```
+
+Run foundation arms with identical prespecified train/target budgets and run
+their controls separately with `--disable-reuse`. Run official density at each
+prespecified permutation count. The latency gate is the reduction in the mean
+of per-source p95 values (average seeds/variants within source first), with
+source-paired bootstrap confidence intervals. Saved-prediction hashes, quality,
+split, config, software, commit, machine and accelerator must match controls.
+Keep these checks separate from permission and density-query preflight evidence.
+
 ### Studio smoke
 
 After CPU correctness tests, activate `/opt/gpu-studio/use.sh` on node-05 and
@@ -163,7 +187,7 @@ login-host checkout. Committed-project submission avoids that assumption.
 
 ## Measured results
 
-Initial CPU contract suite: 18 tests passed, including score parity between reuse
+Initial CPU contract suite: 21 tests passed, including score parity between reuse
 and reprepare, feature withholding, unlabeled fit, order, train-only imputation,
 constant columns, input failures and failed-refit state. This is interface
 evidence only. Nine small parity checks against the unmodified pinned upstream generator pass

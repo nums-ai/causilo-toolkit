@@ -279,7 +279,14 @@ def main():
         parser.error("Unset FAST_TEST_MODE for the official specialist")
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    record = dict(status="failed")
+    record = dict(status="failed", provenance=dict(config=vars(args), manifest_sha256=digest(MANIFEST)))
+    if args.synthetic:
+        record.update(source="synthetic", suite="synthetic", seed=args.seed)
+    else:
+        for entry in json.loads(MANIFEST.read_text())["files"]:
+            if entry["path"] == args.manifest_path:
+                record.update(source=entry["source"], suite=entry["suite"], seed=args.seed,
+                              dataset_path=entry["path"])
     try:
         record["provenance"] = provenance(args)
         if args.synthetic:

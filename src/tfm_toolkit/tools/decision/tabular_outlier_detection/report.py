@@ -21,6 +21,17 @@ def paired_interval(differences, seed=2026, draws=10000):
     return [float(x) for x in np.quantile(means, [.025, .975])]
 
 
+
+def paired_latency_interval(warm, control, seed=2026, draws=10000):
+    warm, control = np.asarray(warm), np.asarray(control)
+    if len(warm) < 2:
+        return None
+    rng = np.random.default_rng(seed)
+    positions = rng.integers(len(warm), size=(draws,len(warm)))
+    reduction = 1-warm[positions].mean(axis=1)/control[positions].mean(axis=1)
+    return [float(v) for v in np.quantile(reduction,[.025,.975])]
+
+
 def summarize(records):
     manifest = json.loads(MANIFEST.read_text())
     expected = defaultdict(set)
@@ -138,7 +149,6 @@ def audit_thresholds(report, grouped, expected):
             gates["full_quality"] = bool(np.mean(differences) >= -.01 and ci and ci[0] >= -.01)
         control = grouped[arm+"/control"]
         observed = grouped[arm]
-        reductions = defaultdict(list)
         matched = []
         all_keys = set().union(*expected.values())
         for key in sorted(all_keys):
@@ -172,17 +182,18 @@ def audit_thresholds(report, grouped, expected):
                         raise ValueError("Control quality mismatch: " + metric)
                 if om.get("accelerator") != cm.get("accelerator"):
                     raise ValueError("Control accelerator mismatch")
-                reductions[ours["source"]].append(1-om["warm_p95_seconds"]/cm["warm_p95_seconds"])
                 matched.append(key)
             except (OSError, ValueError, KeyError, AssertionError) as error:
                 item["problems"].append(dict(key=key, error=str(error)))
         item["matched_runs"] = len(matched)
         if len(matched) == len(all_keys):
-            values = [float(np.mean(reductions[s])) for s in expected]
-            ci = paired_interval(values)
-            item["warm_p95_relative_reduction"] = float(np.mean(values))
+            warm = [report["arms"][arm]["datasets"][s]["metrics"]["warm_p95_seconds"] for s in expected]
+            cold = [report["arms"][arm+"/control"]["datasets"][s]["metrics"]["warm_p95_seconds"] for s in expected]
+            reduction = float(1-np.mean(warm)/np.mean(cold))
+            ci = paired_latency_interval(warm,cold)
+            item["warm_p95_relative_reduction"] = reduction
             item["warm_p95_reduction_bootstrap_95pct"] = ci
-            gates["matched_score_latency"] = bool(np.mean(values) >= .3 and ci and ci[0] >= .3)
+            gates["matched_score_latency"] = bool(reduction >= .3 and ci and ci[0] >= .3)
         item["numerical_gates_met"] = all(gates.values())
         item["additional_required_evidence"] = [
             "Official density compatibility and unrelated-query sensitivity preflight",
