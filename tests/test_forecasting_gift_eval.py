@@ -8,8 +8,9 @@ import unittest
 import numpy as np
 import pandas as pd
 
+from tfm_toolkit.tools.context.time_series_forecasting_context import ForecastContextBuilder
 from tfm_toolkit.tools.context.time_series_forecasting_context.gift_eval import (
-    batches, dataset_path, score_saved,
+    _entry, batches, dataset_path, score_saved,
 )
 
 
@@ -27,6 +28,18 @@ class OfficialWindowTests(unittest.TestCase):
         for batch, expected in zip(group, (4, 6), strict=True):
             self.assertEqual([window.series_id for window in batch], ["a", "b"])
             self.assertEqual([len(window.history) for window in batch], [expected] * 2)
+
+    def test_timestamps_match_official_periods_for_all_frequency_families(self):
+        for frequency in ("Y", "Q", "M", "W-SUN", "D", "h", "15min", "10min", "5min", "10s"):
+            with self.subTest(frequency=frequency):
+                start = pd.Period("2024-11-19 03:44:17", freq=frequency)
+                window = _entry({"start": start, "target": np.arange(20), "item_id": "a"}, 3)
+                result = ForecastContextBuilder().build(
+                    window.history, cutoff=window.history.index[-1],
+                    freq=window.freq, horizon=window.horizon,
+                )
+                expected = pd.period_range(start + 20, periods=3).to_timestamp()
+                self.assertEqual(result.query_keys.timestamp.tolist(), expected.tolist())
 
     @unittest.skipUnless(find_spec("gluonts"), "optional official scoring dependency")
     def test_official_scorer_matches_keys_after_reordering(self):
