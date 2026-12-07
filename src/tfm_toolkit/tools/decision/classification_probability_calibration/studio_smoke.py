@@ -13,12 +13,13 @@ import subprocess
 import sys
 import urllib.request
 
-from .source import file_hash, resolve_source_commit
+from .source import file_hash, find_verified_checkpoint, resolve_source_commit
 from .provenance import job_identity
 
 METADATA_REVISION = "51f76f86f6d9550560d315da80d3f805b2c6697e"
 METADATA_SHA256 = "5158cfa427771ee76302e764aafc649aabdc675aabc21dd65a93dafb265c1208"
 CHECKPOINT_REVISION = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
+CHECKPOINT_SHA256 = "b378d856b0d4cf894426b5d2023db186c44b5e0d1b9261046ccb1f433bc99bf2"
 
 
 def main():
@@ -45,10 +46,7 @@ def main():
         urllib.request.urlretrieve(url, path)
         if file_hash(path) != expected:
             raise ValueError(f"Pinned benchmark metadata checksum mismatch: {path.name}.")
-    checkpoint = Path("/inputs/causilo-weights/data/hub/models--nums-ai--causilo-1.5/snapshots")
-    checkpoint /= CHECKPOINT_REVISION + "/classifier/model.safetensors"
-    if not checkpoint.is_file():
-        raise RuntimeError("Approved checkpoint input does not contain the pinned classifier file.")
+    checkpoint = find_verified_checkpoint("/inputs/causilo-weights/data", CHECKPOINT_SHA256)
     model_options = {"mode": "light", "n_estimators": 1, "device": "cuda", "random_state": 19,
                      "checkpoint_path": str(checkpoint), "use_kv_cache": False}
     options_file = output / "model-options.json"

@@ -1,6 +1,7 @@
 """Verified published sources and canonical train-only capture plans."""
 import csv
 import hashlib
+from itertools import islice
 import json
 from pathlib import Path
 import re
@@ -12,6 +13,26 @@ import pandas as pd
 
 from .capture import row_hash, validate_plan
 from .partition import make_calibration_plan
+
+
+def find_verified_checkpoint(root, expected_sha256, *, max_candidates=16):
+    """Locate immutable approved weights by bytes, without assuming cache layout."""
+    root = Path(root).resolve(strict=True)
+    if not root.is_dir() or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+        raise ValueError("Need an approved checkpoint directory and full SHA256.")
+    candidates = sorted(islice(root.rglob("*.safetensors"), max_candidates + 1))
+    if len(candidates) > max_candidates:
+        raise ValueError("Unexpected checkpoint asset layout: too many candidate files.")
+    matches = []
+    for candidate in candidates:
+        path = candidate.resolve(strict=True)
+        if not path.is_relative_to(root) or not path.is_file():
+            raise ValueError("Checkpoint candidate escapes the approved asset directory.")
+        if file_hash(path) == expected_sha256:
+            matches.append(path)
+    if not matches:
+        raise ValueError("Approved classifier checkpoint hash was not found in the mounted asset.")
+    return sorted(matches)[0]
 
 
 def resolve_source_commit(explicit=None, *, required=True):
