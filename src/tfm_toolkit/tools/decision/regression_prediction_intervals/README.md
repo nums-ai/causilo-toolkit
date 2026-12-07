@@ -172,3 +172,24 @@ bands in each request. Set `scale_floor` using proper train (the benchmark uses
 verifies one native inference per request; actual serving p95 still needs a
 model measurement. Point intervals using a native scale need both point and
 uncertainty outputs, so account for that full serving path separately.
+
+For a declared cohort, run:
+
+```sh
+python -m tfm_toolkit.tools.decision.regression_prediction_intervals.cohort ledger.json
+```
+The ledger contains a `runs` list; each entry records `backend`, `dataset`,
+`split_id`, `regime`, `status`, and relative `predictions` / `metadata` paths for
+`ready` entries, or a `reason` for rejected/unrun entries. Aggregate metrics
+weight splits equally within dataset and datasets equally within regime. Each
+route retains its dataset/split/row denominators; missing cases are not successes.
+A fixed-grid interpolation reports width at 90% attained coverage only where
+operating points bracket 90%, without extrapolation or changing deployment.
+This descriptive report still does not perform a full adoption decision.
+
+The CQR replay also independently verifies MAPIE's default asymmetric tail
+corrections. If a saved `median` column is provided, it supplies the third prefit
+estimator. Older point-only-center captures use the frozen point estimator for
+that unused center and disclose this in the result; native median capture is
+required for a full documented prefit-quantile contract. It does not affect the
+interval bounds used in the reported pilot parity check.

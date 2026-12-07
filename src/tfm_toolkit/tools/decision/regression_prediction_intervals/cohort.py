@@ -1,0 +1,80 @@
+"""Replay a declared run ledger and aggregate splits then datasets equally.
+
+This produces descriptive evidence, never an automatic adoption decision.
+Ledger entries retain rejected/unrun splits and missing route denominators.
+"""
+
+import argparse
+import json
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .benchmark import evaluate
+
+METRICS = ("coverage", "scaled_width", "scaled_interval_score", "lower_miss_rate", "upper_miss_rate")
+
+
+def evaluate_cohort(ledger, root):
+    attempts = []
+    dataset_values = defaultdict(list)
+    identities = set()
+    for entry in ledger["runs"]:
+        identity = (entry["backend"], entry["dataset"], entry["split_id"])
+        if identity in identities:
+            raise ValueError(f"Duplicate split/backend in ledger: {identity}")
+        identities.add(identity)
+        record = dict(entry)
+        if entry["status"] != "ready":
+            attempts.append(record)
+            continue
+        try:
+            prediction_path = root / entry["predictions"]
+            result = evaluate(pd.read_csv(prediction_path))
+            metadata = json.loads((root / entry["metadata"]).read_text())
+            record.update(status="evaluated", evaluation=result, provenance=metadata)
+            for route, values in result["results"].items():
+                if "rejected" in values:
+                    continue
+                arms = {"tool": values["tool"]} if "tool" in values else {"raw": values}
+                if "mapie" in values:
+                    arms["mapie"] = values["mapie"]
+                if "mapie_default_asymmetric" in values:
+                    arms["mapie_default_asymmetric"] = values["mapie_default_asymmetric"]
+                for arm, measurements in arms.items():
+                    dataset_values[(entry["backend"], route, arm, entry["regime"], entry["dataset"])].append(measurements)
+        except (ValueError, OSError) as error:
+            record.update(status="rejected", reason=str(error))
+        attempts.append(record)
+    datasets = []
+    across_datasets = defaultdict(list)
+    for (backend, route, arm, regime, dataset), values in sorted(dataset_values.items()):
+        averages = {m: float(np.mean([v[m] for v in values])) for m in METRICS}
+        record = dict(backend=backend, route=route, arm=arm, regime=regime, dataset=dataset,
+                      evaluated_splits=len(values), evaluated_rows=sum(v["rows"] for v in values), **averages)
+        datasets.append(record)
+        across_datasets[(backend, route, arm, regime)].append(record)
+    aggregate = []
+    for (backend, route, arm, regime), values in sorted(across_datasets.items()):
+        aggregate.append(dict(backend=backend, route=route, arm=arm, regime=regime,
+                              datasets=len(values), dataset_names=[v["dataset"] for v in values],
+                              evaluated_splits=sum(v["evaluated_splits"] for v in values),
+                              **{m:float(np.mean([v[m] for v in values])) for m in METRICS}))
+    return {"scope": ledger.get("scope", "unspecified"), "aggregation": "splits equally within dataset; datasets equally within backend/route/arm/regime",
+            "declared_attempts": len(attempts), "attempts": attempts, "dataset_metrics": datasets,
+            "aggregate_metrics": aggregate,
+            "gate_status": "not assessed: needs full inventory reconciliation, paired uncertainty, independent-unit slice support, matched-coverage comparator selection and serving audit"}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ledger", type=Path)
+    args = parser.parse_args()
+    ledger = json.loads(args.ledger.read_text())
+    print(json.dumps(evaluate_cohort(ledger, args.ledger.parent), indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

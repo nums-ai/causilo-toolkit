@@ -1,4 +1,7 @@
 import unittest
+import json
+import tempfile
+from pathlib import Path
 import numpy as np
 import pandas as pd
 
@@ -128,6 +131,29 @@ class IntervalTests(unittest.TestCase):
         self.assertEqual(calls, [100,3])
         with self.assertRaisesRegex(ValueError, "native quantile"):
             RegressionIntervals(self.predictor, scale="native_width")
+
+    def test_cohort_weights_datasets_equally_and_keeps_unrun_attempts(self):
+        try:
+            import mapie
+        except ImportError:
+            self.skipTest("Install MAPIE 1.6.0 for cohort replay tests.")
+        from tfm_toolkit.tools.decision.regression_prediction_intervals.cohort import evaluate_cohort
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runs = []
+            for i, (dataset, radius) in enumerate((("a",.5),("a",1.5),("b",5.))):
+                frame = pd.DataFrame({"partition":["proper_train"]*10+["calibration"]*50+["test"]*10,
+                                      "y":[0.]*10+[radius]*50+[0.]*10, "prediction":0.})
+                frame.to_csv(root/f"{i}.csv",index=False)
+                (root/f"{i}.json").write_text(json.dumps({"seed":42}))
+                runs.append(dict(backend="fixture",dataset=dataset,split_id=str(i),regime="iid",status="ready",predictions=f"{i}.csv",metadata=f"{i}.json"))
+            runs.append(dict(backend="fixture",dataset="c",split_id="0",regime="iid",status="ineligible",reason="calibration support"))
+            result = evaluate_cohort({"runs":runs},root)
+            self.assertEqual(result["declared_attempts"],4)
+            self.assertEqual(result["attempts"][-1]["status"],"ineligible")
+            arm = next(r for r in result["aggregate_metrics"] if r["arm"]=="tool")
+            self.assertEqual(arm["datasets"],2)
+            self.assertEqual(arm["scaled_width"],6.)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,22 @@ def metrics(y, bands, scale):
             "lower_miss_rate": float(below.mean()), "upper_miss_rate": float(above.mean())}
 
 
+def matched_width(operating_points, target=.9):
+    """Interpolate a diagnostic width only when fixed points bracket coverage."""
+    points = sorted((p["coverage"], p["scaled_width"]) for p in operating_points if "coverage" in p)
+    exact = [width for coverage, width in points if coverage == target]
+    if exact:
+        return {"coverage": target, "scaled_width": min(exact), "interpolated": False}
+    lower = [p for p in points if p[0] < target]
+    upper = [p for p in points if p[0] > target]
+    if not lower or not upper:
+        return {"coverage": target, "unavailable": "fixed grid does not bracket target; no extrapolation"}
+    lo, hi = lower[-1], upper[0]
+    width = lo[1] + (hi[1]-lo[1]) * (target-lo[0]) / (hi[0]-lo[0])
+    return {"coverage": target, "scaled_width": width, "interpolated": True,
+            "bracket_coverage": [lo[0], hi[0]]}
+
+
 def evaluate(frame):
     from sklearn.base import BaseEstimator, RegressorMixin
     from mapie.regression import SplitConformalRegressor, ConformalizedQuantileRegressor
@@ -37,7 +53,7 @@ def evaluate(frame):
     required = {"partition", "y", "prediction"}
     if not required <= set(frame.columns) or frame.partition.isna().any():
         raise ValueError("Saved outputs require partition, y, and prediction.")
-    numeric = ["y", "prediction"] + [c for c in ("lower", "upper") if c in frame]
+    numeric = ["y", "prediction"] + [c for c in ("lower", "upper", "median") if c in frame]
     if not np.isfinite(frame[numeric].to_numpy(dtype=float)).all():
         raise ValueError("Saved labels and predictions must be finite numeric values.")
     if ("lower" in frame) != ("upper" in frame):
@@ -89,7 +105,7 @@ def evaluate(frame):
             baseline = SplitConformalRegressor(Frozen(), confidence_level=0.9, prefit=True)
         else:
             baseline = ConformalizedQuantileRegressor(
-                [Frozen("lower"), Frozen("upper"), Frozen()], confidence_level=0.9, prefit=True)
+                [Frozen("lower"), Frozen("upper"), Frozen("median" if "median" in frame else "prediction")], confidence_level=0.9, prefit=True)
         baseline.conformalize(cal, cal.y.to_numpy())
         _, reference = baseline.predict_interval(test, **({"symmetric_correction": True} if route == "cqr" else {}))
         reference = reference[:, :, 0]
@@ -100,7 +116,13 @@ def evaluate(frame):
                           "width_improvement_fraction": 1 - own["scaled_width"] / ref["scaled_width"] if ref["scaled_width"] else None,
                           "score_improvement_fraction": 1 - own["scaled_interval_score"] / ref["scaled_interval_score"] if ref["scaled_interval_score"] else None}
         if route == "cqr":
+            results[route]["central_estimator"] = "native median" if "median" in frame else "frozen point; native median not separately saved; center does not affect interval bounds"
             _, asymmetric = baseline.predict_interval(test)
+            lower_radius = conformal_radius(cal.lower.to_numpy()-cal.y.to_numpy(), .95)
+            upper_radius = conformal_radius(cal.y.to_numpy()-cal.upper.to_numpy(), .95)
+            independent = np.column_stack((test.lower.to_numpy()-lower_radius,
+                                           test.upper.to_numpy()+upper_radius))
+            np.testing.assert_allclose(independent, asymmetric[:, :, 0], atol=1e-12, rtol=1e-12)
             results[route]["mapie_default_asymmetric"] = metrics(y, asymmetric[:, :, 0], scale)
     if {"lower", "upper"} <= set(frame.columns):
         results["raw_native"] = metrics(y, test[["lower", "upper"]].to_numpy(), scale)
@@ -161,6 +183,7 @@ def evaluate(frame):
         slice_reports[route] = slices
     return {"scale": scale, "scale_policy": "proper-train IQR; if <1e-12 std; if <1e-12 one", "results": results,
             "diagnostic_operating_grid": grid, "slices": slice_reports,
+            "matched_coverage_width_diagnostic": {k: matched_width(v) for k,v in grid.items()},
             "gate_status": "not evaluated; requires dataset/regime aggregation and independent-unit support"}
 
 
