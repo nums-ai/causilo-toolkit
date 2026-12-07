@@ -27,7 +27,7 @@ class ImputationTests(unittest.TestCase):
 
     def test_observed_preservation_and_train_only_context(self):
         original = self.train.copy(deep=True)
-        imputer = MissingValueImputer(self.factory, n_iter=2).fit(self.train)
+        imputer = MissingValueImputer(self.factory, n_iter=2, cache_predictors=True).fit(self.train)
         query = pd.DataFrame({'x': [999., np.nan, 5.],
                               'kind': pd.Categorical([None, 'b', 'a'], categories=['a', 'b'])},
                              index=[9, 9, 1])
@@ -78,6 +78,23 @@ class ImputationTests(unittest.TestCase):
                 return lambda query: pd.Series(np.nan, index=query.index)
         with self.assertRaisesRegex(ValueError, 'returned missing'):
             MissingValueImputer(lambda task: Predictor(backend=Bad())).fit(self.train)
+
+    def test_bounded_reconstruction_uses_identical_training_context(self):
+        imputer = MissingValueImputer(self.factory, n_iter=2).fit(self.train)
+        original_calls = list(self.calls)
+        self.assertTrue(all(stage[2] is None for stage in imputer._state[4]))
+        query = self.train.copy().set_axis([8, 8, 9, 9])
+        output = imputer.transform(query)
+        replay_calls = self.calls[len(original_calls):]
+        self.assertEqual(len(original_calls), len(replay_calls))
+        for (expected_x, expected_y), (actual_x, actual_y) in zip(original_calls, replay_calls):
+            pd.testing.assert_frame_equal(expected_x, actual_x)
+            pd.testing.assert_series_equal(expected_y, actual_y)
+        self.assertFalse(output.isna().any().any())
+        with self.assertRaises(ValueError):
+            imputer.fit(pd.DataFrame({'empty': [np.nan]}))
+        with self.assertRaisesRegex(ValueError, 'before transform'):
+            imputer.transform(query)
 
 
 class MetricTests(unittest.TestCase):

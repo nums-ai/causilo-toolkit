@@ -46,11 +46,16 @@ Training median/mode initializes missing predictors. In fixed input column order
 for each iteration, fit a fresh predictor on that column's originally observed
 training labels, excluding the target column from features. Update only originally
 missing training cells. Transform initializes with the same training defaults and
-replays frozen stages in the same order, updating only originally missing query
+replays frozen training state in the same order, updating only originally missing query
 cells. Query rows never enter context. Constant columns and single-column tables
 use the training constant/median/mode without fitting a model. There is no silent
-fallback on model failure. Fit stores all stages (memory grows with columns and
-iterations); calling transform never refits them.
+fallback on model failure. Fit stores the original training table, per-stage training updates, and a
+completed training table. By default, transform reconstructs one predictor at a
+time from exactly the frozen training context for that stage, then releases it.
+Query rows never enter fitting. Set `cache_predictors=True` to retain all stage
+models and avoid reconstruction only when they fit in memory. `fit_transform`
+returns the training completion computed during fit without repeating inference.
+All adaptation and reconstruction time is included in benchmark latency.
 
 ## Sources & license
 
@@ -82,7 +87,7 @@ synthetic smoke predictions contain no user data.
 ## Evaluation
 
 [Contract tests](../../../../../tests/test_missing_value_imputation.py):
-`python -m unittest discover -s tests` (20 offline tests passed, including optional adapter contracts).
+`python -m unittest discover -s tests` (21 offline tests passed, including optional adapter and bounded-residency contracts).
 [Smoke benchmark](benchmark.py):
 
 ```sh
