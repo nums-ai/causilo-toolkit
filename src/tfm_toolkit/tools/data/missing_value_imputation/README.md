@@ -451,8 +451,23 @@ resolver conflict; 4596 completed both comparator routes but Causilo cache disco
 failed with that older huggingface-hub dependency profile. All are terminal failed
 jobs, even where individual saved routes verify. Current numeric CLI supports an
 explicit approved Causilo checkpoint root to avoid remote cache discovery. Job
-4598 retries all three on one allocation, with 20 warm sweeps for the pilot pair.
+4598 ran all three on one allocation with 20 warm sweeps for the pilot pair.
 Use `evaluate_saved_numeric` on retained inputs/predictions to independently
 reproduce NRMSE, matrix identity, observed preservation and completion. The helper
 is limited to one pair and caps CPU time and address space; full reevaluation
 belongs in an isolated scheduled CPU allocation.
+
+The matched job 4598 pilot at `e38fa87` has 21 independently CPU-verified saved
+batches for each numeric method, identical matrix hashes, physical GPU UUID and
+sequence. Causilo / original TabImpute / MatrixFormer+ NRMSE:
+0.962414 / 0.966200 / 0.978810. Warm p95:
+0.556902 / 0.358962 / 0.029520 seconds. Causilo's diagnostic NRMSE change versus
+the strongest fixed comparator is -0.3919%; MatrixFormer+ is also within that
+comparator's 2% quality bar and is fastest. Causilo is 18.865 times slower on this
+pair, missing the requested 30%-lower-latency target. Full numeric gates remain
+unverified at 1/462 coverage. Slurm reports the overall batch FAILED, exit 1,
+despite every retained numeric route and CPU recheck succeeding; this end-state
+discrepancy is unresolved and must not be presented as a clean job success.
+No job from this chat remains outstanding at this checkpoint. Complete evaluation
+and an efficiency improvement remain required. The verified checkpoint is saved
+in the Notion source item; the implementation remains a draft and the Goal active.
