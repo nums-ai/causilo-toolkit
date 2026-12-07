@@ -93,10 +93,6 @@ def _entry(entry, horizon):
     return Window(str(entry["item_id"]), pd.Series(target, index=index), horizon, frequency)
 
 
-def _key(window):
-    return window.series_id, window.history.index[-1].isoformat()
-
-
 def _signature(dataset, configuration, batch_size, *, include_groups=False):
     split = hashlib.sha256(configuration.encode())
     window_count = 0
@@ -140,7 +136,7 @@ def group_loader(repository, data_root):
     return load
 
 
-def score_saved(dataset, *paths):
+def score_saved(dataset, *paths, include_forecast_digest=False):
     """Score saved predictions against official labels, using strict key matching."""
     from gluonts.ev.metrics import MASE, MeanWeightedSumQuantileLoss
     from gluonts.model.evaluation import evaluate_forecasts
@@ -149,6 +145,8 @@ def score_saved(dataset, *paths):
 
     if not paths:
         raise ValueError("Supply one or more saved forecast files")
+    digest = hashlib.sha256()
+    horizon = dataset.prediction_length
     with ExitStack() as stack:
         offsets = {}
         for path in paths:
@@ -166,20 +164,25 @@ def score_saved(dataset, *paths):
 
         def ordered():
             for entry in dataset.test_data.input:
-                window = _entry(entry, dataset.prediction_length)
-                key = _key(window)
+                history_length = len(entry["target"])
+                if history_length < 1:
+                    raise ValueError("An official window has no observed history")
+                start = entry["start"] + history_length
+                key = str(entry["item_id"]), (start - 1).start_time.isoformat()
                 if key not in offsets:
                     raise ValueError(f"Missing official window forecast {key}")
                 stream, offset = offsets.pop(key)
                 stream.seek(offset)
                 row = json.loads(stream.readline())
-                start = entry["start"] + len(entry["target"])
-                times = pd.period_range(start, periods=window.horizon).to_timestamp()
+                times = pd.period_range(start, periods=horizon).to_timestamp()
                 if row["timestamps"] != [value.isoformat() for value in times]:
                     raise ValueError(f"Forecast timestamps differ from the official horizon for {key}")
                 values = np.asarray(row["quantiles"], dtype=float)
-                if values.shape != (len(QUANTILES), window.horizon) or not np.isfinite(values).all():
+                if values.shape != (len(QUANTILES), horizon) or not np.isfinite(values).all():
                     raise ValueError(f"Invalid quantiles for {key}")
+                if include_forecast_digest:
+                    digest.update(json.dumps(key, separators=(",", ":")).encode())
+                    digest.update(values.astype("<f8", copy=False).tobytes())
                 yield QuantileForecast(values, start, [str(q) for q in QUANTILES], item_id=key[0])
 
         scores = evaluate_forecasts(
@@ -189,7 +192,10 @@ def score_saved(dataset, *paths):
         )
         if offsets:
             raise ValueError(f"Unexpected saved forecasts for {len(offsets)} windows")
-    return {metric: float(scores[column].iloc[0]) for metric, column in METRICS.items()}
+    result = {metric: float(scores[column].iloc[0]) for metric, column in METRICS.items()}
+    if include_forecast_digest:
+        result["forecast_sha256"] = digest.hexdigest()
+    return result
 
 
 def official_aggregate(repository, results):
@@ -273,7 +279,10 @@ def main():
         )
         rows[name] = {
             **timing, "split_sha256": split, "batch_plan_sha256": plan,
-            **score_saved(data, *(location / "forecasts.jsonl" for location in locations)),
+            **score_saved(
+                data, *(location / "forecasts.jsonl" for location in locations),
+                include_forecast_digest=True,
+            ),
         }
     if count > 1:
         metadata["job_id"] = [meta["job_id"] for _, meta in runs]

@@ -116,6 +116,7 @@ def qualify(candidate, specialist, control, configurations, *, expected_configur
         if set(arm) != official:
             raise ValueError(f"Incomplete arm coverage: {len(arm)}/{len(official)} configurations")
     configuration_timings = {}
+    forecast_parity = {}
     specialist_blocks = []
     for name in configurations:
         rows = [arm[name] for arm in (candidate, control, specialist)]
@@ -135,6 +136,8 @@ def qualify(candidate, specialist, control, configurations, *, expected_configur
             "warm_samples_per_arm": sum(shapes[0]),
         }
         specialist_blocks.extend(blocks[2])
+        reuse_digest, control_digest = [row.get("forecast_sha256") for row in rows[:2]]
+        forecast_parity[name] = None if not (reuse_digest and control_digest) else reuse_digest == control_digest
 
     quality = paired_quality(candidate, specialist, configurations, seed=seed)
     reuse_blocks = [block for name in configurations for block in candidate[name]["warm_blocks_seconds"]]
@@ -146,7 +149,7 @@ def qualify(candidate, specialist, control, configurations, *, expected_configur
     speedup = latency["reduction"]
     return {
         "configurations": len(configurations),
-        "quality": quality, "latency": latency,
+        "quality": quality, "latency": latency, "exact_reuse_forecast_parity": forecast_parity,
         "recommend": all(delta <= .02 or isclose(delta, .02, abs_tol=1e-15) for delta in deltas)
         and (speedup >= .30 or isclose(speedup, .30, abs_tol=1e-15)),
     }

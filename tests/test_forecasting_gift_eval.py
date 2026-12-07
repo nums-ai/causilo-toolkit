@@ -78,15 +78,23 @@ class OfficialWindowTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             file = Path(directory) / "forecasts.jsonl"
             file.write_text("\n".join(json.dumps(record) for record in reversed(records)) + "\n")
-            self.assertEqual(score_saved(dataset, file), {"mase": 0.0, "crps": 0.0})
+            reference = score_saved(dataset, file, include_forecast_digest=True)
+            self.assertEqual(reference["mase"], 0.0)
+            self.assertEqual(reference["crps"], 0.0)
             other = Path(directory) / "other.jsonl"
             file.write_text("\n".join(json.dumps(record) for record in records[::2]) + "\n")
             other.write_text("\n".join(json.dumps(record) for record in records[1::2]) + "\n")
-            self.assertEqual(score_saved(dataset, other, file), {"mase": 0.0, "crps": 0.0})
+            self.assertEqual(score_saved(dataset, other, file, include_forecast_digest=True), reference)
             with self.assertRaisesRegex(ValueError, "Duplicate forecast key"):
                 score_saved(dataset, file, file)
             with self.assertRaisesRegex(ValueError, "Missing official window forecast"):
                 score_saved(dataset, file)
+            records[0]["quantiles"][0][0] -= 1
+            file.write_text("\n".join(json.dumps(record) for record in records) + "\n")
+            self.assertNotEqual(
+                score_saved(dataset, file, include_forecast_digest=True)["forecast_sha256"],
+                reference["forecast_sha256"],
+            )
             records[0]["timestamps"].reverse()
             file.write_text("\n".join(json.dumps(record) for record in records) + "\n")
             with self.assertRaisesRegex(ValueError, "timestamps differ"):
