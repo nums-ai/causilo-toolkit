@@ -44,13 +44,19 @@ class NumericComparatorContracts(unittest.TestCase):
         import subprocess
         import tempfile
         from tfm_toolkit.tools.data.missing_value_imputation.studio_bundle import main
-        for backend in ('causilo', 'kumo'):
-            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as temp:
+        for backend,track in [('causilo','smoke'),('kumo','smoke'),('causilo','mixed-data')]:
+            with self.subTest(backend=backend,track=track), tempfile.TemporaryDirectory() as temp:
                 output = Path(temp) / 'job.sh'
-                with patch.object(sys, 'argv', ['studio_bundle', '--backend', backend, '--output', str(output)]), patch('subprocess.check_output', side_effect=['', 'a'*40]), contextlib.redirect_stdout(io.StringIO()):
+                with patch.object(sys, 'argv', ['studio_bundle', '--backend', backend, '--track', track, '--output', str(output)]), patch('subprocess.check_output', side_effect=['', 'a'*40]), contextlib.redirect_stdout(io.StringIO()):
                     main()
                 checked = subprocess.run(['bash', '-n', str(output)], capture_output=True, text=True)
                 self.assertEqual(checked.returncode, 0, checked.stderr)
+                if track=='mixed-data':
+                    script=output.read_text()
+                    self.assertIn('#SBATCH --cpus-per-task=4',script)
+                    self.assertNotIn('#SBATCH --gpus=',script)
+                    self.assertNotIn('torch==',script)
+                    self.assertIn('verify_mixed_inputs',script)
 
     def test_partial_numeric_report_cannot_pass_even_with_favorable_deltas(self):
         from tfm_toolkit.tools.data.missing_value_imputation.numeric_report import compare

@@ -9,7 +9,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, default=Path('.'))
     parser.add_argument('--output', type=Path, default=Path('imputation.sbatch'))
-    parser.add_argument('--track', choices=['smoke', 'mixed-pilot'], default='smoke')
+    parser.add_argument('--track', choices=['smoke', 'mixed-pilot', 'mixed-data'], default='smoke')
     parser.add_argument('--backend', choices=['causilo', 'kumo'], default='causilo')
     parser.add_argument('--source-url', default='https://github.com/nums-ai/tfm-toolkit.git')
     parser.add_argument('--task-id', type=int, default=363612)
@@ -69,9 +69,12 @@ WORKLOAD
 '''
     if args.track == 'smoke':
         workload = '''"$PY" -m tfm_toolkit.tools.data.missing_value_imputation.benchmark --backend BACKEND --device cuda CHECKPOINT_ARG --repeats 3 --output "$NUMS_RESULT_DIR/BACKEND-smoke.json"'''
-    else:
+    elif args.track == 'mixed-pilot':
         workload = f'''"$PY" -m tfm_toolkit.tools.data.missing_value_imputation.mixed_data --task-id {args.task_id} --cache "$TMPDIR/openml" --output "$NUMS_RESULT_DIR/tabarena-inputs"
 "$PY" -m tfm_toolkit.tools.data.missing_value_imputation.mixed_benchmark --data-root "$NUMS_RESULT_DIR/tabarena-inputs" --output "$NUMS_RESULT_DIR/mixed-pilot" --backend BACKEND --device cuda --task-id {args.task_id} --pattern {args.pattern} --methods toolkit median_mode native --repeats 1'''
+    else:
+        workload = '''"$PY" -m tfm_toolkit.tools.data.missing_value_imputation.mixed_data --cache "$TMPDIR/openml" --output "$NUMS_RESULT_DIR/tabarena-inputs"
+"$PY" -m tfm_toolkit.tools.data.missing_value_imputation.verify_mixed_inputs --data-root "$NUMS_RESULT_DIR/tabarena-inputs" --output "$NUMS_RESULT_DIR/verified-inputs.json"'''
     if args.backend == 'causilo':
         cache = 'export HF_HUB_CACHE=/inputs/checkpoints/data/hub\nexport HF_HUB_OFFLINE=1'
         checkpoint = """WEIGHTS=$(find /inputs/checkpoints/data -type f -path '*/regressor/model.safetensors' -print -quit)
@@ -84,6 +87,15 @@ find "$CHECKPOINT_ROOT" -type f -name '*.safetensors' -exec sha256sum {} + > "$N
         checkpoint = ''
     script = script.replace('BACKEND_PACKAGE', shlex.quote(
         'causilo==1.5.1' if args.backend == 'causilo' else 'structured-data-models==0.3.0'))
+    if args.track == 'mixed-data':
+        script = script.replace('#SBATCH --gpus=1', '#SBATCH --cpus-per-task=4')
+        script = script.replace('00:15:00','00:45:00')
+        script = script.replace("'torch==2.15.0'",'')
+        script = script.replace(shlex.quote('causilo==1.5.1' if args.backend == 'causilo' else 'structured-data-models==0.3.0'),'')
+        for package in ('autogluon.core','autogluon.common','autogluon.features'):
+            script = script.replace("'"+package+"==1.6.4b20261109'",'')
+        script = script.replace("\"$PY\" -c 'import torch; print(torch.__version__,torch.version.cuda,torch.cuda.get_device_name(0))'",'')
+        cache, checkpoint = '', ''
     script = script.replace('BACKEND_CACHE', cache).replace('BACKEND_CHECKPOINT', checkpoint)
     workload = workload.replace('BACKEND', args.backend).replace('CHECKPOINT_ARG',
         '--checkpoint-root "$CHECKPOINT_ROOT"' if args.backend == 'causilo' else '')
