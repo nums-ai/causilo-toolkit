@@ -15,6 +15,10 @@ SOURCE_REVISIONS = {
     'tabimpute': 'd5039363df436b947ba8e4631bbd0488bb0d71d3',
     'matrixformer_plus': '2cf54ac47dbcc1154b35e875b527ed0c42a9f416',
 }
+CONFIGS = {
+    'impute': '6981d286ef02b2c9261a8433ffb46a48a7fc68c65838e16895c6ad5888e7b07b',
+    'recsys': 'b9201e53abbb6f6c7cc1e1699d4fe8fead48208f28a979c32e46f40431a9f6be',
+}
 CHECKPOINTS = {
     'tabimpute': 'b8bacc5f1b8274d2b5f98ef1e2e2ee6771a018dbb72849d9b3a4abaa807a9bb1',
     'impute': 'c0ddf75274c8ff92ca5fd22c1263369ffa7e55eb7cb85fe80961b0afa101f7a9',
@@ -77,6 +81,8 @@ class NumericComparator:
         for name in ('impute', 'recsys'):
             folder = self.checkpoint / 'matrixformer' / name
             config_path = folder / 'config.json'
+            if digest(config_path) != CONFIGS[name]:
+                raise ValueError(f'Pinned comparator config digest differs: {name}')
             config = json.loads(config_path.read_text())['model']
             self.provenance_[0].setdefault('config_files', []).append(
                 dict(name=name, sha256=digest(config_path), model=config))
