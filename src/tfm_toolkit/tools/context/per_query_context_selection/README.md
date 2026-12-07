@@ -831,8 +831,8 @@ its default subsampling mode is not used. The provider fits the full source
 pool and accepts K at prediction, with training-only categorical encoding and
 native scaling/PCA/large-class behavior. Native source-ID ties, class coverage
 reservation and dynamic eligibility masks are unsupported and disclosed. This
-path has CPU contracts only; dependency bootstrap and a real allocated GPU smoke
-remain required before claiming an external reference result.
+path has CPU contracts and a generated GPU smoke (job4647, detailed below).
+Official external-reference comparisons remain unmeasured.
 
 
 `nums-tabdpt.yaml` / `portable_tabdpt.py` provide a 900-second, one-GPU Studio
@@ -846,3 +846,25 @@ CPU score/p95 replay are saved per case. Actual1000 amortization is disabled
 for this diagnostic. Pass the exact frozen commit with `--code-revision` when
 launching the portable controller; archived sources have no `.git` directory.
 Weights are checksum-verified and retained only in allocated scratch.
+
+
+Studio job **4647**, request `201622674f0740f3abcb9f6edfa625da`, completed
+with exit code `0:0` in 201 seconds on an H100 80GB using source
+`f30c34734152f1a23444839990289621be54e9ef`. All five generated TabDPT cases
+passed artifact hashes, independent CPU error/p95 replay, and query peer/order
+checks. Each used 2,048 training rows and 32 held-out generated queries.
+
+| Task | K | Official metric | Error | End-to-end p95 (ms) |
+| --- | ---: | --- | ---: | ---: |
+| Regression | 256 | RMSE | 0.0512794 | 206.827 |
+| Regression | 512 | RMSE | 0.0507498 | 206.314 |
+| Regression | 1,024 | RMSE | 0.0514729 | 207.191 |
+| Binary | 1,024 | 1-AUROC | 0 | 192.709 |
+| Multiclass | 1,024 | Log loss | 0.0106459 | 197.078 |
+
+Native compilation was disabled and flash attention enabled, with eight
+ensembles and seed 42. The immutable base supplied Torch 2.15.0 and NumPy 2.5.5;
+private dependencies included TabDPT 1.3.2, FAISS CPU 1.12.0, OmegaConf 2.3.0,
+ANTLR 4.9.3 and Hugging Face Hub 1.33.0. These are external-model operability
+measurements. They do not compare against cached-global Causilo or evaluate an
+official split. No weights or prediction artifacts are published in Git.
