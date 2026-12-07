@@ -344,3 +344,11 @@ no useful cross-dataset uncertainty. Full criterion status remains unverified.
 The result is not used to retune the frozen candidate or choose dataset-specific
 test comparators. Detailed configs, scores, reliability, plots, receipts and
 raw predictions remain in the private Studio result tree.
+
+The next Causilo request `7f66763596164bb38d07d75d4a2a1e73` at source `d17caa0`
+again remained STAGING with no native job. Operations confirmed no controller
+intake/claim/batch, asset lease, NFS staged source or Slurm job, and no supported
+self-service same-ID recovery/cancel. It is preserved without a duplicate.
+Both registered caches were ready; cache count is not a proven cause. The
+separate one-cache TabPFN official pilot is now prepared with four passing tiny
+contracts; actual model execution remains pending.

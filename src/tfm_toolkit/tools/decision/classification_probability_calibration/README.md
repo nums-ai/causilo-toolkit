@@ -265,6 +265,13 @@ capture retains that source hash and replay verifies the official source plan.
 This prepared workflow has CPU contracts; its calibration model execution is
 unverified while native Studio admission is blocked.
 
+The [TabPFN pilot](tabpfn_studio_smoke.yaml) uses the same one-GPU command pattern
+with `tabpfn_studio_smoke.sh`. It installs only the pinned SDK 10.3.0 and external
+hash-locked dependencies in private scratch, verifies the original v3.5
+checkpoint/provider, and requires all 21 method/budget score rows plus source
+proof. Its 885-second timeout and 15-second kill allowance bound the full pilot.
+The approved noncommercial research mode and private-output restrictions apply.
+
 [partition.py](partition.py) freezes train-only reservation and nested budgets:
 
 - IID reserves `ceil(0.25 * official_train_rows)`, capped to leave at least one
