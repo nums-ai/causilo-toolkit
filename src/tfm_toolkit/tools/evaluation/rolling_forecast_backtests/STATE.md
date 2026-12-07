@@ -271,3 +271,25 @@ from this chat is outstanding. Do not edit their checkout or discard partial cac
   but actual submissions were rejected before creating a job: `No worker with a
   verified Studio resource profile is available.` No request/job ID exists for
   those attempts. Retain this access issue separately from completed4600/4613.
+
+### Complete official workload census, not forecast qualification
+
+- Source526a9b305fb1ba1a25d99c96669a8085b000b2d2, immutable remote
+  census-526a9b3. Eight tiny census contracts passed remotely before execution.
+- Unit tfm-rolling-gift97-census-526a9b3, invocation
+  d93961d7636b4bd7895a79e326bf9846 completed0 in52.52s (wrapper52.92s),
+  CPUQuota100%,MemoryMax2GiB,Tasks128,deadline1800s. cgrouppeak206,696,448bytes.
+- All97 configurations:371,330 official windows,1,113,990 original3-profile
+  combinations,6,507,952,801 history observations/pass,40,670,379 label positions,
+  maxhistory140,208,maxhorizon900. Source/data/CSV identities agree throughout.
+  No Observation histories constructed; no forecasts generated. Missing-value scans
+  were disabled and their counts are explicitlynull. This does not advance the
+  fixture correctness coverage or native model-backed coverage.
+- Smallest integration case us_births/M/short:2windows,H12,totalhistory444.
+  Prefer this for the first real model worker test; still keep all97 finalscope.
+- GlobalWorkloadPlan c8fde4b has5 boundedremote passing tests including every
+  possible prefix on a mixed-size fixture, exactintegerrounding atlargecounts,
+  order/shard invariance and required-manifest completeness. Full97 global40%
+  prefix is445,596 combinations. Plan metadata is not execution evidence.
+- Saved census/resource reports: logs/gift97-census-526a9b3.json and
+  logs/gift97-census-526a9b3-resource.json; copies retained in chat outputs.

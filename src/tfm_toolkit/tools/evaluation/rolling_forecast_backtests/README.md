@@ -285,3 +285,33 @@ latency was1.07% faster for Causilo and0.07% slower for Kumo. Each uses only fiv
 synthetic windows; no model-backed GIFT coverage or full adoption pass is claimed.
 Fresh CPU processes verified saved outputs with zero inference calls and exact
 official metrics. See STATE.md for sources, measurements and remaining gaps.
+
+## Size and global interruption planning
+
+Before a sweep, run the metadata-only census on the approved remote CPU worker:
+
+```sh
+python -m tfm_toolkit.tools.evaluation.rolling_forecast_backtests.gift_census \
+  --gift-checkout GIFT_CHECKOUT --data-root VERIFIED_ARROW_ROOT \
+  --data-revision 30841734ac5cfddbd0c3bad6d09d2b6b32becbb0 \
+  --data-manifest VERIFIED_STAGE_JSON --output census.json
+```
+
+This counts the actual official processed series and upstream test pairs without
+constructing Observation histories or making predictions. It preserves partial
+reports on failure. Canonical offsets become available after the requested
+selection completes; subset reports explicitly remain subsets. Optional
+`--scan-missing` scans source targets and labels, without rescanning every history.
+
+The verified all97 census at526a9b3 counted371,330 windows,1,113,990 three-profile
+combinations and6,507,952,801 history observations per complete pass. The largest
+horizon is900 and maximum history length140,208. Runtime52.52s on one bounded
+remote CPU; cgroup peak206,696,448bytes. These are sizing measurements, not forecast
+correctness or latency qualification.
+
+`GlobalWorkloadPlan.build(counts, original_three_specs,
+required_configurations=official_manifest)` fixes one global spec/window order.
+Its `local_selection_end(configuration)` maps the single floor40% global prefix
+to a per-configuration streaming prefix without changing membership when execution
+is sharded. For this census, the global prefix contains445,596 combinations.
+Do not apply an independent40% cutoff to each dataset in a full workload.
