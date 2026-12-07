@@ -23,10 +23,14 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     from causilo import CausiloClassifier
+    from causilo.model_selection import MODEL_SOURCES
     import torch
     if not os.environ.get("SLURM_JOB_ID") or not torch.cuda.is_available():
         raise RuntimeError("Run this GPU smoke inside a Studio allocation with CUDA.")
     torch.set_num_threads(int(os.environ.get("SLURM_CPUS_PER_TASK", "4")))
+    checkpoint = MODEL_SOURCES["1.5", "classification"]
+    if checkpoint.revision != "4ca2275bae85014a19422e8c18fcf8f24c5c14e1":
+        raise RuntimeError("Unexpected Causilo checkpoint revision.")
     seed = 42
     rng = np.random.default_rng(seed)
     X = pd.DataFrame(rng.normal(size=(120, 4)), columns=list("abcd"))
@@ -50,7 +54,9 @@ def main():
                            "scope": "GPU contract smoke, not adoption benchmark",
                            "feature_sha256": hashlib.sha256(X.to_csv(index=False).encode()).hexdigest(),
                            "fold_sha256": hashlib.sha256(folds.tobytes()).hexdigest(),
-                           "git_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                           "git_commit": os.environ.get("TFM_SOURCE_COMMIT") or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                           "checkpoint_repository": checkpoint.repository,
+                           "checkpoint_revision": checkpoint.revision,
                            "job_id": os.environ["SLURM_JOB_ID"], "backend": "causilo",
                            "model_options": options, "device": torch.cuda.get_device_name(),
                            "oof_seconds": duration,
