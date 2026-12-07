@@ -1,0 +1,185 @@
+"""Finite context/cache contracts with tiny data and fake providers."""
+
+import unittest
+from unittest.mock import patch
+
+import pandas as pd
+
+from tfm_toolkit import Predictor
+from tfm_toolkit.tools.context.per_query_context_selection.bank import ContextBank, PreparedBackendCache
+from tfm_toolkit.tools.context.per_query_context_selection.selectors import FixedContext, HybridContext, MixedFeatureContext
+
+
+class BankTests(unittest.TestCase):
+    def setUp(self):
+        self.X = pd.DataFrame({'x': [0., 1., 2., 3., 4., 5.], 'c': ['a', 'a', 'b', 'b', 'a', 'b']}, index=[4, 4, 8, 8, 9, 9])
+        self.y = pd.Series([0, 0, 0, 1, 1, 1], index=self.X.index)
+        self.Q = self.X.iloc[[0, 4, 2]].copy()
+
+    def test_seeded_stratified_anchors_and_context_coverage(self):
+        base = MixedFeatureContext(2, classification=True)
+        bank = ContextBank(base, bank_size=3, seed=11)
+        select = bank.prepare(self.X, self.y)
+        expected = next(FixedContext(3, classification=True, seed=11).prepare(self.X, self.y)(self.X[:1]))
+        self.assertEqual(bank.anchor_positions_, expected)
+        self.assertEqual(len(bank.anchor_positions_), 3)
+        self.assertLessEqual(len(bank.prepared_contexts_), 3)
+        for rows in list(select(self.Q)) + list(bank.prepared_contexts_):
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(set(self.y.iloc[list(rows)]), {0, 1})
+        second = ContextBank(MixedFeatureContext(2, classification=True), bank_size=3, seed=11)
+        self.assertEqual(list(select(self.Q)), list(second.prepare(self.X, self.y)(self.Q)))
+
+    def test_peer_order_independence_snapshot_and_routing_tie(self):
+        bank = ContextBank(MixedFeatureContext(2), bank_size=2, seed=2,
+                           routing_options={'categorical_weight': 0})
+        original_ranker = MixedFeatureContext.prepare_ranker
+        routed_labels = []
+        def spy_ranker(policy, X, y):
+            routed_labels.append(y.copy())
+            return original_ranker(policy, X, y)
+        with patch.object(MixedFeatureContext, 'prepare_ranker', new=spy_ranker):
+            select = bank.prepare(self.X, self.y)
+        self.assertEqual(routed_labels[-1].tolist(), [0, 0])
+        expected = list(select(self.Q))
+        self.assertEqual(list(select(self.Q.iloc[::-1])), expected[::-1])
+        self.assertEqual([next(select(self.Q.iloc[[i]])) for i in range(3)], expected)
+        a, b = bank.anchor_positions_
+        midpoint = pd.DataFrame({'x': [(self.X.x.iloc[a] + self.X.x.iloc[b]) / 2], 'c': ['unused']})
+        base_select = bank.base_policy.prepare(self.X, self.y)
+        self.assertEqual(next(select(midpoint)), next(base_select(self.X.iloc[[a]])))
+        self.X.iloc[:, 0] = 999.
+        self.assertEqual(list(select(self.Q)), expected)
+
+    def test_prepare_once_and_deduplicate(self):
+        base = MixedFeatureContext(2)
+        with patch.object(base, 'prepare', return_value=lambda q: ((0, 1) for _ in range(len(q)))) as prepared:
+            bank = ContextBank(base, bank_size=4)
+            select = bank.prepare(self.X, self.y)
+            list(select(self.Q))
+            list(select(self.Q))
+            prepared.assert_called_once()
+            self.assertEqual(bank.prepared_contexts_, ((0, 1),))
+
+    def test_full_pool_shortcut_has_no_tree_or_geometry_fit(self):
+        base = HybridContext(6, classification=True)
+        with patch.object(base, 'prepare', side_effect=AssertionError('base fit')), patch.object(MixedFeatureContext, 'prepare_ranker', side_effect=AssertionError('geometry')):
+            bank = ContextBank(base, bank_size=1)
+            self.assertEqual(list(bank.prepare(self.X, self.y)(self.Q)), [tuple(range(6))] * 3)
+            self.assertEqual(bank.prepared_contexts_, (tuple(range(6)),))
+
+    def test_invalid_budgets_eligibility_and_anchor_coverage(self):
+        for size in [0, -1, True, 1.5]:
+            with self.assertRaises(ValueError):
+                ContextBank(MixedFeatureContext(2), bank_size=size)
+        with self.assertRaisesRegex(ValueError, 'dynamic eligibility'):
+            ContextBank(MixedFeatureContext(2, eligibility=lambda q: [True] * 6))
+        with self.assertRaisesRegex(ValueError, 'Class count'):
+            ContextBank(MixedFeatureContext(2, classification=True), bank_size=1).prepare(self.X, self.y)
+        bank = ContextBank(MixedFeatureContext(2))
+        bank.base_policy.eligibility = lambda q: [True] * 6
+        with self.assertRaisesRegex(ValueError, 'dynamic eligibility'):
+            bank.prepare(self.X, self.y)
+
+
+class CacheTests(unittest.TestCase):
+    def setUp(self):
+        self.X = pd.DataFrame({'x': [0., 1., 2.], 'c': ['a', 'b', 'a']}, index=[7, 7, 9])
+        self.y = pd.Series([0, 1, 0], index=self.X.index)
+        self.providers = []
+        self.preparations = []
+
+    def factory(self):
+        owner = self
+        class Backend:
+            def prepare(self, X, y):
+                owner.preparations.append(('predict', X.copy(), y.copy()))
+                value = float(y.mean())
+                return lambda q: pd.Series(value, index=q.index)
+            def prepare_proba(self, X, y):
+                owner.preparations.append(('predict_proba', X.copy(), y.copy()))
+                return lambda q: pd.DataFrame({0: .6, 1: .4}, index=q.index)
+        backend = Backend()
+        self.providers.append(backend)
+        return backend
+
+    def test_full_fingerprint_duplicate_ids_and_mode_independence(self):
+        cache = PreparedBackendCache(self.factory, max_contexts=8)
+        callback = cache.prepare(self.X, self.y)
+        self.assertIs(callback, cache.prepare(self.X.copy(), self.y.copy()))
+        proba = cache.prepare_proba(self.X, self.y)
+        self.assertIs(proba, cache.prepare_proba(self.X.copy(), self.y.copy()))
+        self.assertEqual(cache.cache_count, 1)
+        self.assertEqual(len(self.providers), 2)
+        # Identical duplicate index identity does not conflate different rows.
+        cache.prepare(self.X.iloc[[0]], self.y.iloc[[0]])
+        cache.prepare(self.X.iloc[[1]], self.y.iloc[[1]])
+        changed = self.X.copy()
+        changed.iloc[0, 0] = 55
+        cache.prepare(changed, self.y)
+        labels = self.y.copy()
+        labels.iloc[0] = 1
+        cache.prepare(self.X, labels)
+        cache.prepare(self.X.iloc[::-1], self.y.iloc[::-1])
+        self.assertEqual(cache.cache_count, 6)
+        self.assertEqual(list(callback(self.X)), [1 / 3] * 3)
+        self.assertTrue(proba(self.X).index.equals(self.X.index))
+
+    def test_schema_feature_order_index_and_label_name_in_fingerprint(self):
+        cache = PreparedBackendCache(self.factory, max_contexts=8)
+        cache.prepare(self.X, self.y)
+        cache.prepare(self.X[['c', 'x']], self.y)
+        cache.prepare(self.X.astype({'x': 'int64'}), self.y)
+        renamed = self.X.rename_axis('source')
+        cache.prepare(renamed, self.y.rename_axis('source'))
+        cache.prepare(self.X, self.y.rename('target'))
+        cache.prepare(self.X.set_axis([8, 8, 9]), self.y.set_axis([8, 8, 9]))
+        self.assertEqual(cache.cache_count, 6)
+
+    def test_prefill_deduplicates_and_prediction_reuses_resident_callbacks(self):
+        bank = ContextBank(MixedFeatureContext(2), bank_size=3)
+        select = bank.prepare(self.X, self.y)
+        cache = PreparedBackendCache(self.factory, max_contexts=3)
+        self.assertIs(cache.prefill(self.X, self.y, bank.prepared_contexts_), cache)
+        setup_count = len(self.preparations)
+        model = Predictor(backend=cache, context_policy=bank).fit(self.X, self.y)
+        first = model.predict(self.X)
+        second = model.predict(self.X.iloc[::-1])
+        self.assertEqual(len(self.preparations), setup_count)
+        self.assertEqual(list(second), list(first.iloc[::-1]))
+        cache.prefill(self.X, self.y, bank.prepared_contexts_, prediction_method='predict_proba')
+        self.assertEqual(cache.cache_count, len(bank.prepared_contexts_))
+        self.assertEqual(len(self.preparations), 2 * setup_count)
+
+    def test_bound_fails_without_eviction_and_fresh_fit_cache(self):
+        cache = PreparedBackendCache(self.factory, max_contexts=1)
+        old = cache.prepare(self.X, self.y)
+        with self.assertRaisesRegex(ValueError, 'max_contexts'):
+            cache.prepare(self.X.iloc[:1], self.y.iloc[:1])
+        self.assertIs(cache.prepare(self.X, self.y), old)
+        self.assertEqual(len(self.providers), 1)
+        fresh = PreparedBackendCache(self.factory, max_contexts=1)
+        self.assertIsNot(fresh.prepare(self.X, self.y), old)
+        self.assertEqual(len(self.providers), 2)
+
+    def test_invalid_factory_failure_alignment_and_method(self):
+        same = self.factory()
+        cache = PreparedBackendCache(lambda: same, max_contexts=2)
+        cache.prepare(self.X, self.y)
+        with self.assertRaisesRegex(ValueError, 'fresh independent'):
+            cache.prepare_proba(self.X, self.y)
+        with self.assertRaisesRegex(ValueError, 'aligned row identities'):
+            cache.prepare(self.X, self.y.reset_index(drop=True))
+        with self.assertRaisesRegex(ValueError, 'predict_proba'):
+            cache.prefill(self.X, self.y, [], prediction_method='invalid')
+        for value in [0, True, 1.2]:
+            with self.assertRaises(ValueError):
+                PreparedBackendCache(self.factory, max_contexts=value)
+        broken = PreparedBackendCache(lambda: type('Bad', (), {'prepare': lambda self, X, y: None})())
+        with self.assertRaisesRegex(ValueError, 'callback'):
+            broken.prepare(self.X, self.y)
+        self.assertEqual(broken.cache_count, 0)
+
+
+if __name__ == '__main__':
+    unittest.main()
