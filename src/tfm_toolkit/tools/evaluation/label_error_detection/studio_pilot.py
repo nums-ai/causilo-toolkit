@@ -29,7 +29,7 @@ def main():
     parser.add_argument('--request-id', required=True, help='NUMS project request ID, or a distinct execution trace ID for a raw Slurm batch.')
     parser.add_argument('--allocated-cpus', type=int, required=True)
     parser.add_argument('--allocated-memory-mib', type=int, required=True)
-    parser.add_argument('--operation', choices=['car-cell', 'car-reference'], default='car-cell')
+    parser.add_argument('--operation', choices=['car-cell', 'car-kumo', 'car-reference'], default='car-cell')
     args = parser.parse_args()
     if not re.fullmatch('[0-9a-f]{40}', args.source_commit):
         parser.error('Use the full source commit SHA from the plan.')
@@ -86,8 +86,9 @@ def main():
         return str(python)
 
     model_python = None
-    if args.operation == 'car-cell':
-        model_python = venv('models', ['causilo==1.5.1', 'torch==2.15.0', 'numpy==2.5.5', 'pandas==3.1.2',
+    if args.operation != 'car-reference':
+        provider = 'structured-data-models==0.3.0' if args.operation == 'car-kumo' else 'causilo==1.5.1'
+        model_python = venv('models', [provider, 'torch==2.15.0', 'numpy==2.5.5', 'pandas==3.1.2',
                                    'scipy==1.18.1', 'scikit-learn==1.7.2', 'cleanlab==2.9.0',
                                    'catboost==1.2.8', 'openpyxl==3.1.5', 'safetensors==0.8.0',
                                    'huggingface_hub==2.6.0', 'psutil==7.2.2'])
@@ -117,9 +118,15 @@ def main():
              '--cpus', str(cpus), '--time-limit-seconds', '700',
              '--output', str(result / 'car-simifeat.json')], check=True, cwd=repo, env=env)
     else:
+        if args.operation == 'car-kumo':
+            run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.prepare_kumo',
+                 '--cpus', str(cpus), '--output', str(result / 'kumo-checkpoint-receipt.json')],
+                check=True, cwd=repo, env=env)
+            env['HF_HUB_OFFLINE'] = '1'
         run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.run_cell',
                     '--dataset', 'car_evaluation', '--data-directory', str(source_root / 'car_evaluation'),
-                    '--noise-artifact', str(noise_artifact), '--backend', 'causilo', '--device', 'cuda:0',
+                    '--noise-artifact', str(noise_artifact), '--backend',
+                    'kumo' if args.operation == 'car-kumo' else 'causilo', '--device', 'cuda:0',
                     '--cpus', str(cpus), '--source-receipt', str(source_root / 'car_evaluation/receipt.json'),
                     '--output-directory', str(result / 'car-cell')], check=True, cwd=repo, env=env)
     for name, python in (('models', model_python), ('noise', noise_python)):

@@ -1,7 +1,8 @@
 # Pinned local probability estimators
 
-Status: implemented with mocked contracts. Real-provider GPU execution and
-six-dataset adoption results are **unverified** for these adapters. These are
+Status: implemented with mocked contracts. Causilo completed a GPU fixture
+and one negative original-source Car pilot (see the tool README). Kumo and
+TabPFN model execution and all six-dataset adoption results remain unverified. These are
 optional provider wrappers for the OOF detector, not substitutes for the shared
 label-returning `Predictor` API. No existing adapter or configuration is changed.
 
@@ -61,7 +62,12 @@ uses HF tag `v1.0.1`; this adapter requires it to resolve to immutable revision
 Model code is Apache-2.0 and weights are
 [OpenMDW-1.1](https://huggingface.co/nvidia/Kumo-Tabular/blob/3c3e10bbdb590ace29e7026847f92db3c603096d/LICENSE).
 
-An authorized operator must prepare the Hugging Face cache **before execution**.
+Prepare the Hugging Face cache **before execution**. The bounded
+`studio_pilot --operation car-kumo` recipe invokes `prepare_kumo` inside the
+allocation: it anonymously retrieves only pinned config/small-classifier files,
+checks both hashes, and binds the SDM release tag to that immutable revision.
+No terms are accepted or credentials accessed. It then starts a fresh model
+process in offline mode.
 Set `HF_HUB_OFFLINE=1` in the submitting environment **before importing**
 Hugging Face or SDM. The adapter never changes global environment settings. Its
 fit checks active hub offline mode and the actual `HF_HUB_CACHE` root:
