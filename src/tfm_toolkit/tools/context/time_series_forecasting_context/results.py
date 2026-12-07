@@ -214,7 +214,7 @@ def main():
         raise ValueError("Supply the reuse arm, its no-reuse control, and the specialist")
     shared = (
         "commit", "seed", "data_revision", "device", "device_type", "batch_size",
-        "threads", "quantiles", "repeats", "warmup",
+        "threads", "cpu_model", "quantiles", "repeats", "warmup",
     )
     for field in shared:
         if not reused[field] == direct[field] == reference[field]:

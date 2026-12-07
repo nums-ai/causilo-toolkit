@@ -137,7 +137,10 @@ python -m "$module.results" --gift-repo "$GIFT_REPO" \
 For Causilo, install the pinned source:
 `python -m pip install git+https://github.com/nums-ai/causilo.git@9507adc1a700b8f39a80355f7e18be3eb232b85c`.
 When reproducing an earlier run from editable source, pass its commit with
-`--causilo-code-revision`.
+`--causilo-code-revision`. If installing the NumPy 1.26 scorer into an existing
+Causilo runtime, install a compatible SciPy in the same environment
+(`scipy==1.15.3` verified). Combining the scorer overlay with SciPy 1.18
+fails before inference because that SciPy requires NumPy 2.
 
 Use `--no-reuse` for each backend's control. For `--arm tabpfn` and
 `--arm tabpfn-ts`, install TabPFN 9.2.0 and pass the authorized local v3.5

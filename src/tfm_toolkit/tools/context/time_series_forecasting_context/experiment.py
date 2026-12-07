@@ -62,6 +62,7 @@ def arm_factory(args):
         identity = {
             "package_version": CAUSILO_VERSION, "code_revision": code_revision,
             "revision": CAUSILO_REVISION, "sha256": CAUSILO_SHA256,
+            "scipy": version("scipy"), "scikit_learn": version("scikit-learn"),
         }
     elif args.arm == "kumo":
         provider_arms.kumo_checkpoint()
@@ -101,6 +102,16 @@ def run_group(route, batches, *, repeats, sync):
     return timings, predictions
 
 
+def _cpu_model():
+    info = Path("/proc/cpuinfo")
+    if info.is_file():
+        for line in info.read_text().splitlines():
+            key, _, value = line.partition(":")
+            if key.strip() == "model name":
+                return value.strip()
+    return platform.processor() or platform.machine()
+
+
 def runtime_metadata(args, identity):
     import torch
 
@@ -114,7 +125,7 @@ def runtime_metadata(args, identity):
             "toolkit_lag_and_calendar" if args.reuse else "none"
         ),
         "device": torch.cuda.get_device_name() if args.device == "cuda" else platform.processor(),
-        "device_type": args.device, "python": platform.python_version(),
+        "device_type": args.device, "cpu_model": _cpu_model(), "python": platform.python_version(),
         "pandas": version("pandas"), "numpy": version("numpy"), "torch": torch.__version__,
         "cuda": torch.version.cuda, "threads": torch.get_num_threads(),
         "seed": args.seed, "commit": revision, "job_id": os.getenv("SLURM_JOB_ID"),
