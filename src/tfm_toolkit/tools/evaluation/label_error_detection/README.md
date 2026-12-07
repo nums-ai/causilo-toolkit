@@ -234,7 +234,7 @@ must be isolated from the required 2.9.0 comparison environment.
 
 Draft implementation: [PR #8](https://github.com/nums-ai/tfm-toolkit/pull/8),
 branch `codex/label-error-detection-tool`, starting at backbone commit
-`7298e17a1b3a0b32458431c3c008e7572b51177f`. Sixty small tests pass,
+`7298e17a1b3a0b32458431c3c008e7572b51177f`. Sixty-nine small tests pass,
 covering row/class alignment, corruption recipes, cache identity, comparator
 contracts, correction budgets and aggregate rejection. They do not establish
 model quality.
@@ -363,3 +363,27 @@ Cleanlab (candidate 6.03% worse). No pooled comparator is selected from this
 single cell. SimiFeat downstream is missing and full coverage remains pending.
 Job 4583 was cancelled during setup after catching a launcher backend-name typo;
 4586 is the corrected successful execution.
+
+### Separate experimental channel method
+
+`experimental_channel.rank_experimental_channel` is an optional, separately
+versioned experiment; the default detector and v0 pilot results are unchanged.
+It estimates an identity-shrunk directional noise channel from high-margin
+anchors in a different calibration fold, solves for a latent posterior on the
+simplex, and multiplies posterior error by bounded raw disagreement. Numerical
+or channel-support failures explicitly use raw disagreement and record why.
+Settings were frozen before generated development fixtures.
+
+Generated directional fixtures show possible headroom; separated cases saturate
+all methods. Systematic rare-class suppression and model-supported planted
+errors remain explicit failures. These fixtures cannot establish identifiability,
+benchmark gain or real-error precision. Previously inspected Car pilots are
+development evidence for any later v1 evaluation. Keep independent complete
+confirmation separate, and report raw disagreement as a mechanism control.
+
+The bounded pilot accepts `--dataset mushrooms|adult|dry_bean|car_evaluation`,
+`--nominal-rate .05|.15` and the three frozen seeds. The existing operation
+names beginning with `car-` remain for compatibility; dataset identity is
+always recorded in the artifact. `--with-reference` runs exact SimiFeat in the
+isolated reference runtime before a Causilo/Kumo cell, including its correction
+arm. This does not authorize unresolved Credit Fraud/COMPAS source use.

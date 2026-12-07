@@ -32,9 +32,16 @@ def main():
     parser.add_argument('--allocated-memory-mib', type=int, required=True)
     parser.add_argument('--operation', choices=['car-cell', 'car-kumo', 'car-reference', 'car-noise-contracts', 'car-replay'], default='car-cell')
     parser.add_argument('--replay-directory', type=Path)
+    parser.add_argument('--dataset', choices=['car_evaluation', 'mushrooms', 'adult', 'dry_bean'], default='car_evaluation')
+    parser.add_argument('--nominal-rate', type=float, choices=[.05, .15], default=.15)
+    parser.add_argument('--seed', type=int, choices=[42, 43, 44], default=42)
+    parser.add_argument('--with-reference', action='store_true', help='Measure exact SimiFeat before a model cell.')
     args = parser.parse_args()
     if args.operation == 'car-replay' and (args.replay_directory is None or not args.replay_directory.is_dir()):
         parser.error('Car replay needs private retained input copies in --replay-directory.')
+    if args.operation == 'car-replay' and args.dataset != 'car_evaluation':
+        parser.error('The retained replay fixture is Car only.')
+    prefix = 'car' if args.dataset == 'car_evaluation' else args.dataset
     reference_mode = args.operation in ('car-reference', 'car-noise-contracts')
     if not re.fullmatch('[0-9a-f]{40}', args.source_commit):
         parser.error('Use the full source commit SHA from the plan.')
@@ -96,46 +103,75 @@ def main():
         model_python = venv('models', [provider, 'torch==2.15.0', 'numpy==2.5.5', 'pandas==3.1.2',
                                    'scipy==1.18.1', 'scikit-learn==1.7.2', 'cleanlab==2.9.0',
                                    'catboost==1.2.8', 'openpyxl==3.1.5', 'safetensors==0.8.0',
-                                   'huggingface_hub==2.6.0', 'psutil==7.2.2'])
-    noise_requirements = ['numpy==1.26.4', 'pandas==2.2.3', 'scipy==1.11.4', 'scikit-learn==1.3.2']
-    if reference_mode:
+                                   'huggingface_hub==2.6.0', 'psutil==7.2.2',
+                                   'build==1.6.1', 'wheel==0.48.0', 'setuptools==84.2.1'])
+    noise_requirements = ['numpy==1.26.4', 'pandas==2.2.3', 'scipy==1.11.4', 'scikit-learn==1.3.2', 'openpyxl==3.1.5']
+    if reference_mode or args.with_reference:
         noise_requirements += ['torch==2.14.1', 'torchvision==0.29.2', 'pydicom==3.0.2',
                                'Pillow==13.0.0', 'PyYAML==6.0.4', 'tqdm==4.67.1']
     noise_python = venv('noise', noise_requirements)
     env['PYTHONPATH'] = str(repo / 'src')
+    if model_python is not None:
+        run([model_python, '-m', 'build', '--wheel', '--no-isolation', '--outdir', str(result / 'wheel')],
+            check=True, cwd=repo, env=env)
+        wheel_artifacts = list((result / 'wheel').glob('*.whl'))
+        if len(wheel_artifacts) != 1:
+            raise RuntimeError('Expected one built toolkit wheel.')
+        verification = ('import json,tfm_toolkit; from importlib.resources import files; '
+                        'from tfm_toolkit.tools.evaluation.label_error_detection import collect_oof,rank_label_errors; '
+                        'from tfm_toolkit.tools.evaluation.label_error_detection.experimental_channel import rank_experimental_channel; '
+                        'p=files("tfm_toolkit.tools.evaluation.label_error_detection"); '
+                        'assert len(json.loads(p.joinpath("protocol.json").read_text())["datasets"])==6; '
+                        'assert p.joinpath("README.md").is_file(); '
+                        'assert ".whl/" in tfm_toolkit.__file__; print("wheel imports and packaged protocol verified")')
+        run([model_python, '-c', verification], check=True, cwd=scratch,
+            env=dict(env, PYTHONPATH=str(wheel_artifacts[0])))
     source_root = result / 'sources'
+    data_directory = source_root / args.dataset
+    cell_directory = result / (prefix + '-cell')
     run([model_python or noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.fetch_sources',
-                    '--dataset', 'car_evaluation', '--cpus', str(cpus), '--output-root', str(source_root)],
+                    '--dataset', args.dataset, '--cpus', str(cpus), '--output-root', str(source_root)],
                    check=True, cwd=repo, env=env)
     aqua = scratch / 'aqua'
     run(['git', 'clone', '--filter=blob:none', '--no-checkout', 'https://github.com/autonlab/aqua.git', str(aqua)], check=True, env=env)
     run(['git', '-C', str(aqua), 'checkout', '--detach', '84d3abd1c6e64b09057de854c4f908e733598457'], check=True, env=env)
-    noise_artifact = result / 'car-uniform-15-seed42.json'
+    noise_artifact = result / f'{prefix}-uniform-{args.nominal_rate}-seed{args.seed}.json'
     run([noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.prepare_noise',
-                    '--dataset', 'car_evaluation', '--data-directory', str(source_root / 'car_evaluation'),
-                    '--aqua-checkout', str(aqua), '--mechanism', 'uniform', '--nominal-rate', '.15',
-                    '--seed', '42', '--cpus', str(cpus), '--output', str(noise_artifact)], check=True, cwd=repo, env=env)
+                    '--dataset', args.dataset, '--data-directory', str(data_directory),
+                    '--aqua-checkout', str(aqua), '--mechanism', 'uniform', '--nominal-rate', str(args.nominal_rate),
+                    '--seed', str(args.seed), '--cpus', str(cpus), '--output', str(noise_artifact)], check=True, cwd=repo, env=env)
+
+    def reference():
+        output = result / (prefix + '-simifeat.json')
+        run([noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.aqua_reference',
+             '--operation', 'simifeat', '--dataset', args.dataset,
+             '--data-directory', str(data_directory), '--aqua-checkout', str(aqua),
+             '--noise-artifact', str(noise_artifact), '--seed', str(args.seed), '--device', 'cuda:0',
+             '--cpus', str(cpus), '--time-limit-seconds', '700', '--output', str(output)],
+            check=True, cwd=repo, env=env)
+        return output
+
     if args.operation == 'car-replay':
         for name in ('backend-oof.json', 'catboost-oof.json', 'result.json'):
-            destination = result / 'car-cell' / name
+            destination = cell_directory / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(args.replay_directory / name, destination)
         run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.replay_cell',
-             '--data-directory', str(source_root / 'car_evaluation'),
+             '--data-directory', str(data_directory),
              '--noise-artifact', str(args.replay_directory / 'noise.json'),
              '--simifeat-artifact', str(args.replay_directory / 'simifeat.json'),
-             '--source-receipt', str(source_root / 'car_evaluation/receipt.json'),
-             '--cell-directory', str(result / 'car-cell'), '--cpus', str(cpus)],
+             '--source-receipt', str(data_directory / 'receipt.json'),
+             '--cell-directory', str(cell_directory), '--cpus', str(cpus)],
             check=True, cwd=repo, env=env)
     elif args.operation == 'car-noise-contracts':
         records = []
         for mechanism in ('class_dependent', 'instance_dependent'):
             for rate in (.05, .15):
                 for seed in (42, 43, 44):
-                    output = result / f'car-{mechanism}-{rate}-{seed}.json'
+                    output = result / f'{prefix}-{mechanism}-{rate}-{seed}.json'
                     command = [noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.' +
                                ('aqua_reference' if mechanism == 'instance_dependent' else 'prepare_noise'),
-                               '--dataset', 'car_evaluation', '--data-directory', str(source_root / 'car_evaluation'),
+                               '--dataset', args.dataset, '--data-directory', str(data_directory),
                                '--aqua-checkout', str(aqua), '--seed', str(seed), '--cpus', str(cpus),
                                '--nominal-rate', str(rate), '--output', str(output)]
                     command += (['--operation', 'instance_noise', '--device', 'cuda:0', '--time-limit-seconds', '180']
@@ -148,35 +184,34 @@ def main():
                                     'planted_count': artifact['noise_manifest']['planted_count'],
                                     'integrity': artifact['integrity']})
         (result / 'noise-preparation-summary.json').write_text(json.dumps(
-            {'scope': 'single-table upstream execution contracts only', 'records': records,
+            {'scope': 'single-table upstream execution contracts only', 'records': records, 'dataset': args.dataset,
              'job_id': context['job_id'], 'git_commit': args.source_commit, 'goal_complete': False}, indent=2) + '\n')
     elif args.operation == 'car-reference':
-        run([noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.aqua_reference',
-             '--operation', 'simifeat', '--dataset', 'car_evaluation',
-             '--data-directory', str(source_root / 'car_evaluation'), '--aqua-checkout', str(aqua),
-             '--noise-artifact', str(noise_artifact), '--seed', '42', '--device', 'cuda:0',
-             '--cpus', str(cpus), '--time-limit-seconds', '700',
-             '--output', str(result / 'car-simifeat.json')], check=True, cwd=repo, env=env)
+        reference()
     else:
+        sf_path = reference() if args.with_reference else None
         if args.operation == 'car-kumo':
             run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.prepare_kumo',
                  '--cpus', str(cpus), '--output', str(result / 'kumo-checkpoint-receipt.json')],
                 check=True, cwd=repo, env=env)
             env['HF_HUB_OFFLINE'] = '1'
-        run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.run_cell',
-                    '--dataset', 'car_evaluation', '--data-directory', str(source_root / 'car_evaluation'),
+        command = [model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.run_cell',
+                    '--dataset', args.dataset, '--data-directory', str(data_directory),
                     '--noise-artifact', str(noise_artifact), '--backend',
                     'kumo_tabular' if args.operation == 'car-kumo' else 'causilo', '--device', 'cuda:0',
-                    '--cpus', str(cpus), '--source-receipt', str(source_root / 'car_evaluation/receipt.json'),
-                    '--output-directory', str(result / 'car-cell')], check=True, cwd=repo, env=env)
+                    '--cpus', str(cpus), '--source-receipt', str(data_directory / 'receipt.json'),
+                    '--output-directory', str(cell_directory)]
+        if sf_path is not None:
+            command += ['--simifeat-artifact', str(sf_path)]
+        run(command, check=True, cwd=repo, env=env)
     for name, python in (('models', model_python), ('noise', noise_python)):
         if python is None:
             continue
         freeze_env = dict(env, PYTHONPATH=str(wheel))
         with (result / (name + '-freeze.txt')).open('w') as output:
             run([python, '-m', 'pip', 'freeze'], stdout=output, check=True, env=freeze_env)
-    artifact_name = {'car-reference': 'car-simifeat.json',
-                     'car-noise-contracts': 'noise-preparation-summary.json'}.get(args.operation, 'car-cell/result.json')
+    artifact_name = {'car-reference': prefix + '-simifeat.json',
+                     'car-noise-contracts': 'noise-preparation-summary.json'}.get(args.operation, prefix + '-cell/result.json')
     print(json.dumps({'job_id': context['job_id'], 'request_id': context.get('request_id'), 'execution_trace_id': args.request_id, 'status': 'pilot_complete_not_adoption',
                       'result': str(result / artifact_name)}), flush=True)
 
