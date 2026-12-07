@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Eight allocated NUMS Pool GPUs; no submission or image mutation occurs here.
+# Eight allocated NUMS Pool GPUs; final two hours are reserved for CPU replay.
+# No submission or image mutation occurs here; the same allocation retains data.
 set -euo pipefail
 runtime=/opt/tabular-eval/runtime
 if [[ "${TFM_CALIBRATION_POOL_BOUNDED:-0}" != 1 ]]; then

@@ -11,8 +11,10 @@ at the same in-container location. Keep the submitted source revision, model
 pins, registered runtime, hardware profile and config fixed across continuations.
 Retain prior receipts and use --parent-request-id/--input-tree-sha256 to bind a
 copied continuation tree. Each request repeats fresh official churn/r0f0 pilots
-for all backends before dispatching the 294-task metadata-only full plan. Model
-capture is the eight-GPU stage; full calibration replay is a later CPU stage.
+for all backends before dispatching the 294-task metadata-only full plan. Reserve
+the final two hours of the original eight-hour allocation for three CPU-only
+saved-probability replays after GPU children finish. This same-request sequence
+keeps private retained data usable without publishing or remounting an asset.
 
 All artifacts are private research outputs. TabPFN's approved original v3.5
 weights have separate noncommercial-research terms; Kumo weights use OpenMDW-1.1.
@@ -51,6 +53,7 @@ BACKENDS = ("causilo", "kumo", "tabpfn")
 IMAGE = "tabular-eval-runtime:v1"
 WORKERS, CPUS = 8, 4
 ENVELOPE_SECONDS, DRAIN_SECONDS, FINALIZE_SECONDS = 8 * 3600, 900, 60
+CPU_REPLAY_RESERVE_SECONDS = 2 * 3600
 TERMINATION_GRACE_SECONDS, KILL_WAIT_SECONDS, OUTPUT_DRAIN_SECONDS = 20, 2, 3
 CLEANUP_RESERVE_SECONDS = TERMINATION_GRACE_SECONDS + 2*KILL_WAIT_SECONDS + OUTPUT_DRAIN_SECONDS
 CAUSILO_SDK_URL = "https://files.pythonhosted.org/packages/88/a1/c9c9ff9f90b7f49ee63529572054eef6ef7d5d76b757eb181ebb628d1d70/causilo-1.5.1-py3-none-any.whl"
@@ -79,17 +82,20 @@ def progress(event, **fields):
 
 
 def run_logged(command, log_path, *, cwd, env, timeout, output=None,
-               term_grace=TERMINATION_GRACE_SECONDS):
+               term_grace=TERMINATION_GRACE_SECONDS, stop_event=None):
     """Live tee an owned process while the parent independently enforces time.
 
     The reader cannot extend the work deadline by waiting for a quiet pipe.
     A new session isolates termination from other jobs. On interruption give the
     dispatcher 20 seconds by default to terminate its own worker groups/lease;
     only this process's group receives TERM/KILL. Short grace values are useful
-    solely for tiny correctness fixtures.
+    for bounded CPU replay workers or tiny correctness fixtures. An optional
+    stop_event requests the same owned-group cleanup, even for a quiet child.
     """
     if timeout <= 0 or term_grace < 0:
         raise ValueError("Owned process needs a positive work timeout and nonnegative grace.")
+    if stop_event is not None and stop_event.is_set():
+        raise RuntimeError("Owned process stop requested before launch.")
     output = sys.stdout if output is None else output
     log = Path(log_path).open("xb")
     process, reader = None, None
@@ -151,6 +157,8 @@ def run_logged(command, log_path, *, cwd, env, timeout, output=None,
         reader = threading.Thread(target=tee, name="calibration-owned-output", daemon=True)
         reader.start()
         while True:
+            if stop_event is not None and stop_event.is_set():
+                raise RuntimeError("Owned process stop requested.")
             if errors:
                 raise RuntimeError(f"Owned process output tee failed: {errors[0]}") from errors[0]
             left = deadline - time.monotonic()
@@ -306,11 +314,46 @@ def smoke_commands(config, backend, root):
 
 
 def dispatch_command(python, output, deadline, *, now=None):
-    seconds = math.floor(deadline - (time.monotonic() if now is None else now) - FINALIZE_SECONDS)
+    capture_deadline = deadline - CPU_REPLAY_RESERVE_SECONDS
+    seconds = math.floor(capture_deadline - (time.monotonic() if now is None else now) - FINALIZE_SECONDS)
     if seconds <= DRAIN_SECONDS:
         return None
     return [python, "-u", "-m", BASE+"pool", "run", "--config", str(output/"pool-config.json"),
             "--plan", str(output/"task-plan.json"), "--output", str(output/"sweep"), "--seconds", str(seconds)]
+
+
+def cpu_replay_command(python, output, commit, request_id, deadline, *, now=None):
+    seconds = math.floor(deadline - (time.monotonic() if now is None else now) - FINALIZE_SECONDS)
+    if seconds <= 0:
+        return None
+    return [python, "-u", "-m", BASE+"pool_cpu_replay", "--config", str(output/"pool-config.json"),
+            "--sweep-root", str(output/"sweep"), "--output", str(output/"evaluation/requests"/request_id),
+            "--source-commit", commit, "--request-id", request_id, "--seconds", str(seconds)]
+
+
+def record_cpu_summary(receipt, path):
+    """Bind actual CPU evidence to this request; capture alone proves no target."""
+    path = Path(path)
+    summary = json.loads(path.read_text())
+    if (summary.get("schema_version") != 1 or summary.get("request_id") != receipt["request_id"]
+            or summary.get("source_commit") != receipt["source_commit"]):
+        raise ValueError("CPU combined summary does not bind to this source commit and request.")
+    criterion = summary.get("criterion_status")
+    replay_complete = summary.get("replay_complete")
+    continuation = summary.get("continuation_required")
+    if (criterion not in ("met", "not_met", "unverified")
+            or type(replay_complete) is not bool or type(continuation) is not bool
+            or set(summary.get("backends", {})) != set(BACKENDS)
+            or (criterion in ("met", "not_met") and (not replay_complete or continuation))):
+        raise ValueError("CPU combined summary has inconsistent criterion/completion evidence.")
+    receipt.update(criterion_status=criterion, quality_status=criterion,
+        cpu_replay={"combined_summary": str(path), "combined_summary_sha256": file_hash(path),
+                    "criterion_status": criterion, "replay_complete": replay_complete,
+                    "continuation_required": continuation})
+    incomplete = not receipt.get("capture_complete", False) or not replay_complete or continuation
+    receipt["continuation_required"] = incomplete
+    receipt["status"] = "needs_continuation" if incomplete else "benchmark_unverified" if criterion == "unverified" else "benchmark_complete"
+    return summary
 
 
 def verify_smoke(root, backend, factory_hash):
@@ -406,8 +449,8 @@ def main():
     parser.add_argument("--parent-request-id")
     parser.add_argument("--input-tree-sha256")
     args = parser.parse_args()
-    if not 0 < args.seconds <= ENVELOPE_SECONDS:
-        parser.error("--seconds must be positive and no more than 28800, including bootstrap.")
+    if not CPU_REPLAY_RESERVE_SECONDS < args.seconds <= ENVELOPE_SECONDS:
+        parser.error("--seconds must exceed the reserved 7200 CPU seconds and be no more than 28800 total.")
     if bool(args.parent_request_id) != bool(args.input_tree_sha256):
         parser.error("A continuation binding needs both parent Request ID and input-tree SHA256.")
     if args.parent_request_id and (not re.fullmatch(r"[0-9a-f]{32}", args.parent_request_id)
@@ -418,6 +461,7 @@ def main():
     if not math.isfinite(started) or started > now:
         parser.error("Invalid original Pool app start time.")
     deadline = started + args.seconds
+    capture_deadline = deadline - CPU_REPLAY_RESERVE_SECONDS
     commit = resolve_source_commit(args.source_commit)
     identity = job_identity(args.request_id)
     output = args.output.resolve()
@@ -428,11 +472,14 @@ def main():
     environment = runtime_environment(workspace, output, args.request_id)
     receipt_path = request/"runtime-receipt.json"
     receipt = {"source_commit": commit, **identity, "execution_system": "NUMS Pool", "runtime": IMAGE,
-               "scope": "train-only official classification capture; complete quality coverage unverified until separate CPU replay",
+               "scope": "train-only official GPU capture plus same-request CPU calibration replay; criterion requires checked CPU evidence",
                "original_seconds": args.seconds, "started_monotonic": started,
+               "cpu_replay_reserved_seconds": CPU_REPLAY_RESERVE_SECONDS,
+               "capture_deadline_seconds_from_start": args.seconds-CPU_REPLAY_RESERVE_SECONDS,
                "parent_request_id": args.parent_request_id, "input_tree_sha256": args.input_tree_sha256,
                "scheduler_mapping": "Retain the external NUMS submission receipt; request markers are not scheduler IDs.",
-               "quality_status": "unverified; full saved-probability CPU replay remains required",
+               "criterion_status": "unverified", "quality_status": "unverified; same-request CPU replay pending",
+               "capture_complete": False,
                "status": "preparing", "downloads": {}, "attempts": [], "smokes": {}}
 
     def save():
@@ -442,7 +489,7 @@ def main():
         attempt = {"name": name, "command": command, "status": "running"}
         receipt["attempts"].append(attempt)
         save()
-        phase_deadline = min(deadline, limit) if limit is not None else deadline
+        phase_deadline = min(deadline, limit) if limit is not None else capture_deadline
         began = time.monotonic()
         progress("phase_start", phase=name)
         try:
@@ -471,7 +518,7 @@ def main():
         for name, spec in specs.items():
             if name.endswith("checkpoint"):
                 continue
-            receipt["downloads"][name] = ensure_download(spec, deadline=deadline, request_id=args.request_id)
+            receipt["downloads"][name] = ensure_download(spec, deadline=capture_deadline, request_id=args.request_id)
             save()
             progress("dependency_verified", dependency=name, sha256=spec[2],
                      bytes=receipt["downloads"][name]["bytes"], reused=receipt["downloads"][name]["reused"])
@@ -489,7 +536,7 @@ def main():
         # before any newly downloaded model weights or official GPU inference.
         invoke("calibration-contracts", [sys.executable, "-m", "unittest", "discover",
                "-s", str(workspace/"tests"), "-p", "*calibration*.py"],
-               limit=min(deadline, time.monotonic()+120))
+               limit=min(capture_deadline, time.monotonic()+120))
         runtime_info = request/"runtime-info.json"
         invoke("imports", [sys.executable, "-c", PROBE, str(runtime_info)])
         measured = json.loads(runtime_info.read_text())
@@ -506,7 +553,7 @@ def main():
         progress("dependency_verified", dependency="causilo_checkpoint", sha256=CAUSILO_CHECKPOINT_SHA256,
                  bytes=causilo_checkpoint.stat().st_size)
         for name in ("kumo_checkpoint", "tabpfn_checkpoint"):
-            receipt["downloads"][name] = ensure_download(specs[name], deadline=deadline, request_id=args.request_id)
+            receipt["downloads"][name] = ensure_download(specs[name], deadline=capture_deadline, request_id=args.request_id)
             save()
             progress("dependency_verified", dependency=name, sha256=specs[name][2],
                      bytes=receipt["downloads"][name]["bytes"], reused=receipt["downloads"][name]["reused"])
@@ -531,7 +578,7 @@ def main():
         pilot_environment = {**environment, "CUDA_VISIBLE_DEVICES": environment.get("CUDA_VISIBLE_DEVICES", "0").split(",")[0]}
         for backend in BACKENDS:
             root = request/"smokes"/backend
-            phase_deadline = min(deadline, time.monotonic()+900)
+            phase_deadline = min(capture_deadline, time.monotonic()+900)
             capture, evaluate = smoke_commands(config, backend, root)
             invoke("smoke-"+backend+"-capture", capture, env=pilot_environment, limit=phase_deadline)
             invoke("smoke-"+backend+"-evaluation", evaluate, env=pilot_environment, limit=phase_deadline)
@@ -543,12 +590,24 @@ def main():
         receipt["plan"] = verify_task_plan(output/"task-plan.json", commit)
         command = dispatch_command(sys.executable, output, deadline)
         if command is None:
-            receipt.update(status="needs_continuation", reason="Less than a 900-second launch window remains after bootstrap and pilots.")
+            receipt.update(status="capture_incomplete", capture_exit_code=None,
+                           reason="Less than a 900-second GPU launch window remains before the reserved CPU stage.")
         else:
-            code = invoke("dispatch", command, allowed=(0, 2))
-            receipt.update(status="capture_attempted" if code == 0 else "needs_continuation",
-                           dispatch_report=str(output/"sweep/dispatch-report.json"),
-                           quality_status="unverified; full saved-probability CPU replay remains required")
+            code = invoke("dispatch", command, allowed=(0, 2), limit=capture_deadline)
+            receipt.update(status="capture_attempted", capture_complete=code == 0, capture_exit_code=code,
+                           dispatch_report=str(output/"sweep/dispatch-report.json"))
+        # Normal exit 0/2 means the dispatcher has finished its GPU children.
+        # Private results stay in this allocation for CPU-only, 3x4-CPU replay.
+        save()
+        replay = cpu_replay_command(sys.executable, output, commit, args.request_id, deadline)
+        if replay is None:
+            receipt.update(status="needs_continuation", continuation_required=True,
+                           reason="Original app deadline leaves no CPU replay/finalization window.")
+        else:
+            replay_code = invoke("cpu-replay", replay, env={**environment, "CUDA_VISIBLE_DEVICES": ""},
+                                 allowed=(0, 2), limit=deadline)
+            record_cpu_summary(receipt, output/"evaluation/requests"/args.request_id/"combined-summary.json")
+            receipt["cpu_replay"]["exit_code"] = replay_code
         receipt["elapsed_seconds"] = time.monotonic()-started
         save()
         print(json.dumps(receipt, indent=2), flush=True)
@@ -556,7 +615,7 @@ def main():
         receipt.update(status="failed", error=f"{type(error).__name__}: {error}", elapsed_seconds=time.monotonic()-started)
         save()
         raise
-    if receipt["status"] == "needs_continuation":
+    if receipt["status"] in ("needs_continuation", "benchmark_unverified"):
         raise SystemExit(2)
 
 

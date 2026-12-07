@@ -71,11 +71,51 @@ class PoolRuntimeContracts(unittest.TestCase):
     def test_dispatch_receives_remaining_original_budget_instead_of_new_eight_hours(self):
         root = Path("/results/calibration-pool")
         command = runtime.dispatch_command("/registered/python", root, 28800, now=1200)
-        self.assertEqual(command[command.index("--seconds")+1], "27540")
+        self.assertEqual(command[command.index("--seconds")+1], "20340")
+        self.assertEqual(1200+int(command[command.index("--seconds")+1])+runtime.FINALIZE_SECONDS,
+                         28800-runtime.CPU_REPLAY_RESERVE_SECONDS)
         self.assertIn("--plan", command)
         self.assertEqual(command[command.index("--output")+1], "/results/calibration-pool/sweep")
         self.assertIsNone(runtime.dispatch_command("/registered/python", root, 28800, now=28000))
-        self.assertIsNone(runtime.dispatch_command("/registered/python", root, 28800, now=27840))
+        self.assertIsNone(runtime.dispatch_command("/registered/python", root, 28800, now=20640))
+
+    def test_cpu_replay_uses_same_request_private_inputs_and_remaining_original_deadline(self):
+        root = Path("/results/calibration-pool")
+        command = runtime.cpu_replay_command("/registered/python", root, "c"*40, "a"*32, 28800, now=21600)
+        self.assertIn(runtime.BASE+"pool_cpu_replay", command)
+        self.assertEqual(command[command.index("--seconds")+1], "7140")
+        self.assertEqual(command[command.index("--sweep-root")+1], "/results/calibration-pool/sweep")
+        self.assertEqual(command[command.index("--output")+1], "/results/calibration-pool/evaluation/requests/"+"a"*32)
+        self.assertEqual(command[command.index("--source-commit")+1], "c"*40)
+        self.assertEqual(command[command.index("--request-id")+1], "a"*32)
+        self.assertIsNone(runtime.cpu_replay_command("/registered/python", root, "c"*40, "a"*32, 28800, now=28740))
+
+    def test_cpu_actual_criterion_is_bound_and_capture_incompleteness_is_preserved(self):
+        base_receipt = {"source_commit": "c"*40, "request_id": "a"*32, "capture_complete": True}
+        summary = {"schema_version": 1, "source_commit": "c"*40, "request_id": "a"*32,
+                   "criterion_status": "not_met", "replay_complete": True, "continuation_required": False,
+                   "backends": {backend: {} for backend in runtime.BACKENDS}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"combined-summary.json"
+            path.write_text(json.dumps(summary))
+            receipt = dict(base_receipt)
+            runtime.record_cpu_summary(receipt, path)
+            self.assertEqual(receipt["criterion_status"], "not_met")
+            self.assertEqual(receipt["status"], "benchmark_complete")
+            self.assertFalse(receipt["continuation_required"])
+            incomplete = {**base_receipt, "capture_complete": False}
+            runtime.record_cpu_summary(incomplete, path)
+            self.assertEqual(incomplete["status"], "needs_continuation")
+            self.assertEqual(incomplete["criterion_status"], "not_met")
+            summary.update(criterion_status="unverified", replay_complete=False, continuation_required=True)
+            path.write_text(json.dumps(summary))
+            runtime.record_cpu_summary(receipt, path)
+            self.assertEqual(receipt["status"], "needs_continuation")
+            self.assertEqual(receipt["criterion_status"], "unverified")
+            summary["request_id"] = "b"*32
+            path.write_text(json.dumps(summary))
+            with self.assertRaisesRegex(ValueError, "bind to this source commit and request"):
+                runtime.record_cpu_summary(receipt, path)
 
     def test_pilot_commands_keep_source_verification_and_canonical_label_budgets(self):
         config = runtime.pool_config(Path("/results/calibration-pool"), "c"*40, "/registered/python")
@@ -229,6 +269,50 @@ time.sleep(60)
                                    cwd=root, env=os.environ.copy(), timeout=.5, output=output, term_grace=.6)
             self.assertEqual(marker.read_text(), "cleaned")
             self.assertIn("cleanup complete", output.getvalue())
+
+    def test_stop_event_cancels_a_quiet_owned_child_without_waiting_for_timeout(self):
+        stop = threading.Event()
+        ready = threading.Event()
+        outcome = {}
+
+        class Observer(io.StringIO):
+            def write(self, value):
+                result = super().write(value)
+                if self.getvalue().strip():
+                    ready.set()
+                return result
+
+        output = Observer()
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory)/"stopped.log"
+
+            def launch():
+                try:
+                    runtime.run_logged([sys.executable, "-c", "import os,time; print(os.getpid(),flush=True); time.sleep(60)"],
+                        log, cwd=directory, env=os.environ.copy(), timeout=10, output=output, term_grace=.1, stop_event=stop)
+                except BaseException as error:
+                    outcome["error"] = error
+
+            caller = threading.Thread(target=launch)
+            caller.start()
+            try:
+                self.assertTrue(ready.wait(timeout=2))
+                began = time.monotonic()
+                stop.set()
+                caller.join(timeout=2)
+                self.assertFalse(caller.is_alive())
+                self.assertLess(time.monotonic()-began, 2)
+                self.assertIsInstance(outcome["error"], RuntimeError)
+                self.assertIn("stop requested", str(outcome["error"]))
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(output.getvalue().strip()), 0)
+                self.assertEqual(log.read_text(), output.getvalue())
+            finally:
+                stop.set()
+                caller.join(timeout=2)
+        with patch(runtime.__name__+".subprocess.Popen", side_effect=AssertionError("must not launch")):
+            with self.assertRaisesRegex(RuntimeError, "stop requested before launch"):
+                runtime.run_logged(["unused"], "unused.log", cwd=".", env={}, timeout=1, stop_event=stop)
 
     def test_live_progress_events_are_compact_flushed_json(self):
         class Observer(io.StringIO):
