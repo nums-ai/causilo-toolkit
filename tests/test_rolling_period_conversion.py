@@ -1,4 +1,5 @@
 """Vectorized ordinal conversion is exactly the original scalar Period mapping."""
+from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.identity import forecast_identity
 from dataclasses import asdict
 from types import SimpleNamespace
 import unittest
@@ -25,7 +26,7 @@ class PeriodConversionTests(unittest.TestCase):
                 self.assertEqual(asdict(actual),asdict(expected))
                 self.assertEqual(np.signbit(actual.inputs.history[0].value),True)
                 spec=ForecastSpec('fixture:period','1','1','{}')
-                self.assertEqual(ArtifactCache.identity(actual.inputs,spec),ArtifactCache.identity(expected.inputs,spec))
+                self.assertEqual(forecast_identity(actual.inputs,spec),forecast_identity(expected.inputs,spec))
     def test_integer_and_float64_source_values_preserve_original_widening(self):
         for dtype in (np.int32,np.float64):
             with self.subTest(dtype=dtype):
