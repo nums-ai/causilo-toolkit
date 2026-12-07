@@ -80,6 +80,22 @@ def child_command(args, row, shard, cache):
     return command
 
 
+# -S suppresses site initialization in this short-lived bootstrap. Only after
+# affinity and signal masks are set does exec start the normal benchmark Python.
+WORKER_BOOTSTRAP = """import json, os, signal, sys
+os.sched_setaffinity(0, json.loads(sys.argv[1]))
+signal.pthread_sigmask(signal.SIG_SETMASK, json.loads(sys.argv[2]))
+os.execvpe(sys.argv[3], sys.argv[3:], os.environ)
+"""
+
+
+def worker_bootstrap(command, affinity, original_mask):
+    """Configure a fresh interpreter, avoiding preexec hooks in a BLAS parent."""
+    return [sys.executable, "-S", "-c", WORKER_BOOTSTRAP,
+            json.dumps(list(affinity)), json.dumps(sorted(int(value) for value in original_mask)),
+            *command]
+
+
 def physical_rss(pid):
     """Sum RSS of this owned child tree; shared pages may be conservatively counted twice."""
     import psutil
@@ -174,12 +190,10 @@ def run(args, rows, gpus, cpus, output, payload):
                 previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
                 try:
                     log = log_path.open("x")
-                    def worker_setup(affinity=set(cpus[slot]), mask=previous_mask):
-                        os.sched_setaffinity(0, affinity)
-                        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
-                    # This parent is single-threaded; no CUDA runtime is inherited.
-                    process = subprocess.Popen(command, env=environment, stdout=log,
-                        stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=worker_setup)
+                    launch_command = worker_bootstrap(command, cpus[slot], previous_mask)
+                    record["launch_command"] = launch_command
+                    process = subprocess.Popen(launch_command, env=environment, stdout=log,
+                        stderr=subprocess.STDOUT, start_new_session=True)
                     running[slot] = Running(process, log, record, monotonic(), True)
                     record.update(status="running", pid=process.pid, owned_session=True)
                 except Exception as error:

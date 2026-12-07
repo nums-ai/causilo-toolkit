@@ -49,6 +49,24 @@ class PoolTests(unittest.TestCase):
                 ("--backend-options", '{"native_batch_rows":256}'), ("--manifest", "pinned.csv")):
             self.assertEqual(command[command.index(flag) + 1], value)
 
+    def test_fresh_bootstrap_sets_affinity_and_restores_mask_before_exec(self):
+        child = [sys.executable, "-m", pool.CHILD_MODULE, "--backend", "causilo"]
+        command = pool.worker_bootstrap(child, [8, 9, 10, 11], {signal.SIGTERM})
+        self.assertEqual(command[:4], [sys.executable, "-S", "-c", pool.WORKER_BOOTSTRAP])
+        self.assertEqual(json.loads(command[4]), [8, 9, 10, 11])
+        self.assertEqual(json.loads(command[5]), [int(signal.SIGTERM)])
+        self.assertEqual(command[6:], child)
+        calls = Mock()
+        with patch.object(pool.os, "sched_setaffinity", calls.affinity, create=True), \
+                patch.object(pool.signal, "pthread_sigmask", calls.mask), \
+                patch.object(pool.os, "execvpe", calls.exec), \
+                patch.object(sys, "argv", ["-c", *command[4:]]):
+            exec(pool.WORKER_BOOTSTRAP, {})
+        self.assertEqual([call[0] for call in calls.mock_calls], ["affinity", "mask", "exec"])
+        calls.affinity.assert_called_once_with(0, [8, 9, 10, 11])
+        calls.mask.assert_called_once_with(signal.SIG_SETMASK, [int(signal.SIGTERM)])
+        calls.exec.assert_called_once_with(child[0], child, pool.os.environ)
+
     def payload(self, output, count=1):
         rows = [{"dataset_name": f"data{i}", "task_id_str": str(i), "num_features": "3"} for i in range(count)]
         records = [{"dataset": row["dataset_name"], "status": "not_run",
@@ -63,6 +81,10 @@ class PoolTests(unittest.TestCase):
             children = []
             def launch(command, **kwargs):
                 self.assertTrue(kwargs["start_new_session"])
+                self.assertNotIn("preexec_fn", kwargs)
+                self.assertEqual(command[:4], [sys.executable, "-S", "-c", pool.WORKER_BOOTSTRAP])
+                self.assertEqual(len(json.loads(command[4])), 4)
+                self.assertIsInstance(json.loads(command[5]), list)
                 self.assertEqual(kwargs["env"]["OMP_NUM_THREADS"], "4")
                 self.assertEqual(kwargs["env"]["OPENBLAS_NUM_THREADS"], "4")
                 self.assertIn(kwargs["env"]["CUDA_VISIBLE_DEVICES"], [f"GPU-{i}" for i in range(8)])
