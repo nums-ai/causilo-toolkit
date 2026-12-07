@@ -1,6 +1,7 @@
 """Shapley attribution under a fixed original-column replacement game."""
 
 from collections.abc import Callable, Iterable
+from copy import deepcopy
 from dataclasses import dataclass
 from math import comb
 
@@ -81,6 +82,14 @@ class ReplacementGame:
         self.query = query.copy(deep=True)
         self.batch_size = batch_size
         self.n_features = len(background.columns)
+        groups, other = {}, []
+        for position, dtype in enumerate(self.background.dtypes):
+            if isinstance(dtype, np.dtype) and dtype.kind in "biufc":
+                groups.setdefault(dtype, []).append(position)
+            else:
+                other.append(position)
+        self._numeric_groups = tuple((tuple(positions), dtype) for dtype, positions in groups.items())
+        self._other_positions = tuple(other)
         self.requests = self.scored_rows = 0
 
     def _score(self, rows: pd.DataFrame) -> np.ndarray:
@@ -120,10 +129,34 @@ class ReplacementGame:
         if not isinstance(mask, (int, np.integer)) or not 0 <= mask < 2**self.n_features:
             raise ValueError("Coalition must be an integer bitmask in feature range.")
         mask = int(mask)
-        block = self.background.copy(deep=True)
-        for j, column in enumerate(block.columns):
-            if mask & (1 << j):
-                block[column] = self.query[column].iloc[np.zeros(len(block), dtype=int)].set_axis(block.index)
+        if not mask or not self._numeric_groups:
+            block = self.background.copy(deep=True)
+            for j, column in enumerate(block.columns):
+                if mask & (1 << j):
+                    block[column] = self.query[column].iloc[np.zeros(len(block), dtype=int)].set_axis(block.index)
+            return block
+        parts = []
+        for positions, dtype in self._numeric_groups:
+            # Select a homogeneous column group BEFORE extracting the query row.
+            # Whole-row promotion would silently round uint64 values above 2**53.
+            columns = list(positions)
+            values = self.background.iloc[:, columns].to_numpy(dtype=dtype, copy=True)
+            selected = [i for i, position in enumerate(positions) if mask & (1 << position)]
+            if selected:
+                query_values = self.query.iloc[:, columns].to_numpy(dtype=dtype, copy=False)[0]
+                values[:, selected] = query_values[selected]
+            parts.append(pd.DataFrame(values, index=self.background.index,
+                                      columns=self.background.columns.take(columns)))
+        if self._other_positions:
+            other = self.background.iloc[:, list(self._other_positions)].copy(deep=True)
+            for position, column in zip(self._other_positions, other.columns):
+                if mask & (1 << position):
+                    other[column] = self.query[column].iloc[np.zeros(len(other), dtype=int)].set_axis(other.index)
+            parts.append(other)
+        block = parts[0] if len(parts) == 1 else pd.concat(parts, axis=1)
+        if not block.columns.equals(self.background.columns):
+            block = block.reindex(columns=self.background.columns)
+        block.attrs = deepcopy(self.background.attrs)
         return block
 
 

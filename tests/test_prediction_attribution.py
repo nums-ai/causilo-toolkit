@@ -148,5 +148,94 @@ class AttributionTest(unittest.TestCase):
             self.assertAlmostEqual(result.residual, 0.)
 
 
+class TypedNumericMaskingTests(unittest.TestCase):
+    @staticmethod
+    def naive(background, query, mask):
+        # Independent cell-wise construction, with no NumPy row conversion.
+        expected = background.copy(deep=True)
+        for column in range(len(background.columns)):
+            if mask & (1 << column):
+                for row in range(len(background)):
+                    expected.iat[row, column] = query.iat[0, column]
+        return expected
+
+    def assert_all_masks(self, background, query):
+        before_background, before_query = background.copy(deep=True), query.copy(deep=True)
+        game = ReplacementGame(lambda frame: self.fail("mask construction must not score"), background, query)
+        for mask in range(2**len(background.columns)):
+            with self.subTest(mask=mask):
+                expected = self.naive(before_background, before_query, mask)
+                actual = game.masked_rows(mask)
+                pd.testing.assert_frame_equal(actual, expected, check_exact=True)
+                for column in actual.columns:
+                    dtype = actual[column].dtype
+                    if isinstance(dtype, np.dtype) and dtype.kind == "f":
+                        # Include signed zeros and NaN bit patterns, not just numeric equality.
+                        np.testing.assert_array_equal(actual[column].to_numpy().view(f"u{dtype.itemsize}"),
+                                                      expected[column].to_numpy().view(f"u{dtype.itemsize}"))
+        pd.testing.assert_frame_equal(background, before_background, check_exact=True)
+        pd.testing.assert_frame_equal(query, before_query, check_exact=True)
+        self.assertEqual((game.requests, game.scored_rows), (0, 0))
+
+    def test_homogeneous_numeric_all_subsets(self):
+        for dtype in ("uint64", "int64", "float32", "float64", "bool"):
+            with self.subTest(dtype=dtype):
+                array = np.array([[0, 1, 2], [2, 3, 4]], dtype=dtype)
+                background = pd.DataFrame(array, columns=pd.Index([3, 1, 2], name="players"),
+                                          index=pd.Index([7, 7], name="donors"))
+                query = pd.DataFrame(np.array([[1, 2, 3]], dtype=dtype), columns=background.columns,
+                                     index=[99])
+                self.assert_all_masks(background, query)
+
+    def test_interleaved_numeric_dtypes_never_promote_large_uint64(self):
+        background = pd.DataFrame({
+            "u0": np.array([2**63 + 1, 2**64 - 1], dtype="uint64"),
+            "float64": np.array([-0., np.nan], dtype="float64"),
+            "u1": np.array([2**53 + 1, 2**53 + 3], dtype="uint64"),
+            "float32": np.array([np.nan, -0.], dtype="float32"),
+            "bool": np.array([True, False]), "signed": np.array([-2**63, 3], dtype="int64")})
+        background.index = pd.Index([8, 8], name="donors")
+        query = pd.DataFrame({"u0": np.array([2**64 - 3], dtype="uint64"),
+            "float64": np.array([-0.], dtype="float64"),
+            "u1": np.array([2**63 + 7], dtype="uint64"),
+            "float32": np.array([np.nan], dtype="float32"),
+            "bool": np.array([False]), "signed": np.array([2**63 - 1], dtype="int64")}, index=[99])
+        self.assert_all_masks(background, query)
+
+    def test_extension_categorical_timezone_missing_and_objects_keep_fallback_semantics(self):
+        background = pd.DataFrame({
+            "float32": np.array([1., np.nan], dtype="float32"),
+            "nullable": pd.array([1, pd.NA], dtype="Int64"),
+            "category": pd.Categorical(["b", None], categories=["b", "a", "unused"], ordered=True),
+            "object": pd.Series([None, "hello"], dtype=object),
+            "timezone": pd.to_datetime(["2025-01-01", None], utc=True).tz_convert("Asia/Seoul"),
+            "string": pd.array(["first", pd.NA], dtype="string"),
+            "bool": np.array([True, False])})
+        background.index = pd.Index([5, 5], name="donors")
+        query = background.iloc[[0]].copy()
+        query["nullable"] = pd.array([pd.NA], dtype="Int64")
+        query["category"] = pd.Categorical(["a"], categories=["b", "a", "unused"], ordered=True)
+        query["timezone"] = pd.to_datetime(["2026-02-03"], utc=True).tz_convert("Asia/Seoul")
+        self.assert_all_masks(background, query)
+
+    def test_game_and_returned_frames_keep_independent_snapshots(self):
+        background = pd.DataFrame({"u": np.array([2**63 + 1, 2**63 + 3], dtype="uint64"),
+                                   "f": np.array([1., 2.], dtype="float32")})
+        background.attrs = {"metadata": {"tags": ["original"]}}
+        query = background.iloc[[1]].copy()
+        frozen_background, frozen_query = background.copy(deep=True), query.copy(deep=True)
+        game = ReplacementGame(lambda frame: frame.f, background, query)
+        background.iat[0, 0] = np.uint64(2**63 + 9)
+        query.iat[0, 1] = np.float32(99.)
+        block = game.masked_rows(1)
+        block.iat[0, 0] = np.uint64(0)
+        block.attrs["metadata"]["tags"].append("mutated result")
+        pd.testing.assert_frame_equal(game.masked_rows(1), self.naive(frozen_background, frozen_query, 1),
+                                      check_exact=True)
+        pd.testing.assert_frame_equal(game.background, frozen_background, check_exact=True)
+        pd.testing.assert_frame_equal(game.query, frozen_query, check_exact=True)
+
+
+
 if __name__ == "__main__":
     unittest.main()
