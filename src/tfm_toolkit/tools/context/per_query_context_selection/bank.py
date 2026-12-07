@@ -157,3 +157,65 @@ class PreparedBackendCache:
             rows = list(context)
             prepare(X_context.iloc[rows], y_context.iloc[rows])
         return self
+
+
+class BankPredictor:
+    """Fit and eagerly prefill a fresh finite bank cache for each source fit.
+
+    With explicit task-declared ``classes``, use ProbabilityPredictor and cached
+    probability providers for both predict and predict_proba. Otherwise use the
+    shared point Predictor; probability output is unavailable. Explicit classes
+    require a classification base policy. All index/model preparation happens
+    inside fit; subsequent requests reuse its resident prepared callbacks.
+    ``backend_factory`` must create independent providers, including across fits.
+    """
+
+    def __init__(self, *, backend_factory, context_policy, classes=None):
+        if not isinstance(context_policy, ContextBank):
+            raise ValueError('BankPredictor requires a ContextBank context_policy.')
+        if classes is not None and not context_policy.base_policy.classification:
+            raise ValueError('Explicit classes require a classification context policy.')
+        self.backend_factory = backend_factory
+        self.context_policy = context_policy
+        self.classes = None if classes is None else pd.Index(classes).copy()
+        self._predictor = None
+        self._cache = None
+
+    @property
+    def cache_count(self):
+        return 0 if self._cache is None else self._cache.cache_count
+
+    def fit(self, X_context, y_context):
+        from ....prediction import Predictor
+        from .probability import ProbabilityPredictor
+
+        # A failed new source fit must not leave the old source model usable.
+        self._predictor = None
+        self._cache = None
+        cache = PreparedBackendCache(self.backend_factory,
+                                     max_contexts=self.context_policy.bank_size)
+        if self.classes is None:
+            predictor = Predictor(backend=cache, context_policy=self.context_policy)
+            method = 'predict'
+        else:
+            predictor = ProbabilityPredictor(backend=cache, classes=self.classes,
+                                             context_policy=self.context_policy)
+            method = 'predict_proba'
+        predictor.fit(X_context, y_context)
+        cache.prefill(X_context, y_context, self.context_policy.prepared_contexts_,
+                      prediction_method=method)
+        self._cache = cache
+        self._predictor = predictor
+        return self
+
+    def predict(self, X_query):
+        if self._predictor is None:
+            raise ValueError('Call fit before predicting with BankPredictor.')
+        return self._predictor.predict(X_query)
+
+    def predict_proba(self, X_query):
+        if self.classes is None:
+            raise ValueError('Probability output requires explicit classification classes.')
+        if self._predictor is None:
+            raise ValueError('Call fit before predicting with BankPredictor.')
+        return self._predictor.predict_proba(X_query)

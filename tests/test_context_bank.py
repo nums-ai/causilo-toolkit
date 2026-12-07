@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from tfm_toolkit import Predictor
-from tfm_toolkit.tools.context.per_query_context_selection.bank import ContextBank, PreparedBackendCache
+from tfm_toolkit.tools.context.per_query_context_selection.bank import BankPredictor, ContextBank, PreparedBackendCache
 from tfm_toolkit.tools.context.per_query_context_selection.selectors import FixedContext, HybridContext, MixedFeatureContext
 
 
@@ -179,6 +179,80 @@ class CacheTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'callback'):
             broken.prepare(self.X, self.y)
         self.assertEqual(broken.cache_count, 0)
+
+
+class BankPredictorTests(unittest.TestCase):
+    setUp = CacheTests.setUp
+    factory = CacheTests.factory
+    def test_point_eager_setup_repeated_requests_and_new_source_fit(self):
+        bank = ContextBank(MixedFeatureContext(2), bank_size=2, seed=11)
+        model = BankPredictor(backend_factory=self.factory, context_policy=bank)
+        self.assertEqual(model.cache_count, 0)
+        with self.assertRaisesRegex(ValueError, 'Call fit'):
+            model.predict(self.X)
+        self.assertIs(model.fit(self.X, self.y), model)
+        count = len(self.preparations)
+        old_cache = model._cache
+        old_providers = list(self.providers)
+        self.assertEqual(count, model.cache_count)
+        result = model.predict(self.X)
+        self.assertTrue(result.index.equals(self.X.index))
+        self.assertEqual(list(model.predict(self.X.iloc[::-1])), list(result.iloc[::-1]))
+        self.assertEqual(len(self.preparations), count)
+        with self.assertRaisesRegex(ValueError, 'explicit classification classes'):
+            model.predict_proba(self.X)
+        changed = self.y.copy()
+        changed.iloc[0] = 1
+        model.fit(self.X, changed)
+        self.assertIsNot(model._cache, old_cache)
+        self.assertTrue(all(new is not old for new in self.providers[count:] for old in old_providers))
+        self.assertGreater(len(self.preparations), count)
+        second_count = len(self.preparations)
+        model.predict(self.X)
+        self.assertEqual(len(self.preparations), second_count)
+
+    def test_probabilities_eager_setup_classes_and_query_identity(self):
+        bank = ContextBank(MixedFeatureContext(2, classification=True), bank_size=2)
+        model = BankPredictor(backend_factory=self.factory, context_policy=bank, classes=[1, 0])
+        with self.assertRaisesRegex(ValueError, 'Call fit'):
+            model.predict_proba(self.X)
+        model.fit(self.X, self.y)
+        count = len(self.preparations)
+        self.assertTrue(all(mode == 'predict_proba' for mode, _, _ in self.preparations))
+        proba = model.predict_proba(self.X)
+        self.assertEqual(proba.columns.tolist(), [1, 0])
+        self.assertTrue(proba.index.equals(self.X.index))
+        pd.testing.assert_frame_equal(model.predict_proba(self.X.iloc[::-1]), proba.iloc[::-1])
+        self.assertEqual(model.predict(self.X).tolist(), [0, 0, 0])
+        self.assertEqual(len(self.preparations), count)
+        self.assertEqual(model.cache_count, len(bank.prepared_contexts_))
+        old_cache = model._cache
+        model.fit(self.X, self.y)
+        self.assertIsNot(model._cache, old_cache)
+        self.assertEqual(len(self.preparations), 2 * count)
+
+    def test_full_pool_and_failed_refit_discards_old_cache(self):
+        model = BankPredictor(backend_factory=self.factory,
+                              context_policy=ContextBank(MixedFeatureContext(3), bank_size=1))
+        model.fit(self.X, self.y)
+        self.assertEqual(model.cache_count, 1)
+        model.predict(self.X)
+        self.assertEqual(len(self.preparations), 1)
+        with self.assertRaises(ValueError):
+            model.fit(self.X, self.y.reset_index(drop=True))
+        self.assertEqual(model.cache_count, 0)
+        with self.assertRaisesRegex(ValueError, 'Call fit'):
+            model.predict(self.X)
+        with self.assertRaisesRegex(ValueError, 'ContextBank'):
+            BankPredictor(backend_factory=self.factory, context_policy=MixedFeatureContext(2))
+        with self.assertRaisesRegex(ValueError, 'classification'):
+            BankPredictor(backend_factory=self.factory,
+                          context_policy=ContextBank(MixedFeatureContext(2)), classes=[0, 1])
+        proba = BankPredictor(backend_factory=self.factory,
+                              context_policy=ContextBank(MixedFeatureContext(3, classification=True), bank_size=1),
+                              classes=[0, 1]).fit(self.X, self.y)
+        self.assertEqual(proba.cache_count, 1)
+        self.assertTrue(proba.predict_proba(self.X).index.equals(self.X.index))
 
 
 if __name__ == '__main__':
