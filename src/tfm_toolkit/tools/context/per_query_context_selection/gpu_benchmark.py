@@ -110,6 +110,8 @@ def run(args, *, backend_override=None):
     policies = {"global": None, "fixed": FixedContext(args.k, seed=args.seed, classification=classification),
                 "numeric": NearestContext(min(args.k, len(train)), classification=classification),
                 "mixed": MixedFeatureContext(args.k, classification=classification)}
+    if getattr(args, "skip_numeric", False):
+        del policies["numeric"]
     if args.include_leaf:
         policies["leaf"] = LeafContext(args.k, seed=args.seed, thread_count=1, classification=classification)
     output = Path(args.output)
@@ -245,6 +247,7 @@ def run(args, *, backend_override=None):
               "device": device, "results": records}
     result["retrieval_checks"] = retrieval_checks
     result["baseline_selection"] = baseline_selection
+    result["excluded_arms"] = {"numeric": "Explicit --skip-numeric; not part of required mixed-feature baseline set"} if getattr(args, "skip_numeric", False) else {}
     result["checkpoint_sha256"] = digest(Path(args.checkpoint)) if args.checkpoint else None
     if args.checkpoint:
         model_config = Path(args.checkpoint).with_name("config.json")
@@ -266,6 +269,7 @@ def main():
     parser.add_argument("--checkpoint", help="Explicit approved task checkpoint file; hash recorded")
     parser.add_argument("--include-leaf", action="store_true", help="Also measure the pinned CatBoost leaf selector")
     parser.add_argument("--select-baseline", action="store_true", help="Fresh-fit fixed/mixed/leaf on source-derived inner validation")
+    parser.add_argument("--skip-numeric", action="store_true", help="Omit the optional numeric-only reference arm")
     parser.add_argument("--model-mode", choices=("light", "default"), default="light")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--k", type=int, default=64)

@@ -79,17 +79,21 @@ Data Foundry is an external benchmark dependency; record its exact installed
 version and the pinned BeyondArena revision with each bundle. Dataset terms
 must be checked per task before use/publication. Keep downloaded datasets,
 weights and per-row real-data predictions out of the repository. The current
-published-in-repo numbers use generated data only. Causilo checkpoint-backed
-aggregate publication and all Kumo/TabPFN execution modes remain subject to
-the maintainer's intended-use terms recorded in the shared registry; this
-branch makes no full-suite publication claim.
+published-in-repo numbers use generated data only. Causilo's
+[pinned model license](https://huggingface.co/nums-ai/causilo-1.5/blob/4ca2275bae85014a19422e8c18fcf8f24c5c14e1/LICENSE)
+permits noncommercial research/benchmarking and scholarly communication of
+compliant research outputs; commercial/production use and hosted model
+services require a separate license. This branch uses local research inference
+and distributes independent tool code and aggregate research measurements,
+without model components. Kumo/TabPFN execution and output terms remain to be
+verified for their actual selected modes; no full-suite publication is claimed.
 
 The selector, synthetic tables, and offline label-mean backend are
 implemented in this repository. The optional local adapter calls the installed
 Causilo package. See `causilo-code` and `causilo-1.5-weights` in the
-[shared registry](../../../../../docs/licensing.md#shared-registry). The recorded results use
-generated data and the offline backend. Checkpoint-backed publication is
-pending review of the intended use by the tool maintainer.
+[shared registry](../../../../../docs/licensing.md#shared-registry). The original
+table below uses generated data and the offline backend. The GPU pilot later
+in this document also uses generated data and the pinned Causilo checkpoint.
 
 ## Evaluation
 
@@ -283,6 +287,37 @@ chat. Request one GPU and a time limit. Studio currently assigns six CPUs on
 node-05. Preserve the job ID and asset lease and inspect `sacct` to completion.
 Long/full sweeps belong on the documented NUMS Pool route.
 
+The portable [NUMS smoke manifest](nums-smoke.yaml) uses the approved
+`tabular-eval-runtime:v1` image and read-only
+`causilo-1-5-checkpoints:v1` input. The measured image's TabArena environment
+has torch 2.15.0/scikit-learn 1.9.1, but no Causilo SDK and Data Foundry 0.0.5.
+[portable_smoke.py](portable_smoke.py) installs hash-verified Causilo 1.5.1 and
+Data Foundry `0.0.6.dev20261130213201` wheels plus psutil 7.2.2 into a private
+job overlay. It never mutates the shared environment. Data Foundry is an
+Apache-2.0 runtime dependency; SDK wheel hashes are recorded in the receipt.
+Only the two reviewed CC BY 4.0 pilot datasets are downloaded through the
+pinned Data Foundry collection; model weights remain on the read-only input.
+The driver attempts matched generated direct/resident runs and official
+Concrete/Blood Transfusion K=256 runs, preserving phase failures and logs.
+These runs still do not cover the complete adoption protocol.
+
+From the isolated committed checkout, preview the exact frozen command, then
+repeat it without `--dry-run`. The outer timeout bounds the job to 900 seconds
+with a 30-second termination grace period. The source commit must match the
+preview's committed source:
+
+```sh
+context_revision=$(git rev-parse HEAD)
+nums submit --target studio --gpus 1 \
+  --manifest src/tfm_toolkit/tools/context/per_query_context_selection/nums-smoke.yaml \
+  --dry-run -- /usr/bin/timeout --kill-after=30 900 \
+  /opt/tabular-eval/runtime/controller/bin/python -I \
+  /workspace/src/tfm_toolkit/tools/context/per_query_context_selection/portable_smoke.py \
+  --code-revision "$context_revision"
+```
+
+Check `squeue --me` before submitting and retain the returned request/job ID.
+
 ### Frozen adoption protocol (Notion #38)
 
 Source: [Per-Query Training Context Selection](https://app.notion.com/p/42f90e8b997381d7a4a0e98413ffcf87),
@@ -389,7 +424,7 @@ or deployment has been performed.
 | 4536 / `e5f980886f204edeba132b309e34cbf2` | Failed 127:0, 15 seconds | Scheduler selected node-03; node-05 host-local checkout/runtime absent there. |
 | `5a559ccbea174a138423b36733524f03` | Rejected, no job | Frozen portable preview changed; a fresh preview was reviewed before the next request. |
 | 4552 / `65fd69aadb864884adcfbdf1c94992c3` | Failed 1:0, 42 seconds | Direct script launch let the tool's `selectors.py` shadow the Python standard-library module. Probe manifest now uses isolated Python mode (`-I`); a launch regression check covers this failure. No model inference attempted. |
-| 4561 / `57f3380afa464c2281ec9fe208d214b6` | Accepted, pending | Fixed portable CPU runtime probe at `1440dab`; sole outstanding job from this chat. |
+| 4561 / `57f3380afa464c2281ec9fe208d214b6` | Completed 0:0, 41 seconds | Fixed portable CPU runtime probe at `1440dab`; measured the interpreter/dependency versions used above. |
 
 The successful smoke used installed Causilo 1.5.1 from source commit
 `5caa7c834fdd9ab3ceaf51d4bdb30d50b1b769f1`, torch 2.14.1 and the offline
