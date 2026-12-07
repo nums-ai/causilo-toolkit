@@ -5,7 +5,7 @@ from row order. The caller owns dataset revision and timestamp normalization.
 No target or unavailable observation is passed to the forecasting callable.
 """
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 import json
 import math
@@ -208,6 +208,7 @@ class ReplayResult:
     cache_hits: int
     forecast_calls: int
     elapsed_seconds: float
+    forecasts: list[Forecast] = field(default_factory=list)
 
 
 def backtest(windows: Sequence[Window], *, spec: ForecastSpec,
@@ -227,7 +228,7 @@ def backtest(windows: Sequence[Window], *, spec: ForecastSpec,
     keys = [w.inputs.key for w in ordered]
     if len(keys) != len(set(keys)):
         raise ValueError("Duplicate window identity.")
-    rows, scores = [], []
+    rows, scores, forecasts = [], [], []
     hits = calls = 0
     for count, window in enumerate(ordered, 1):
         window.__post_init__()
@@ -241,6 +242,7 @@ def backtest(windows: Sequence[Window], *, spec: ForecastSpec,
             calls += 1
         else:
             hits += 1
+        forecasts.append(prediction)
         base = dict(backend=spec.backend, forecast_id=_digest(asdict(spec)), configuration=x.configuration,
                     series_id=x.series_id, target=x.target, origin=x.origin)
         for index, timestamp in enumerate(x.timestamps):
@@ -251,4 +253,4 @@ def backtest(windows: Sequence[Window], *, spec: ForecastSpec,
             scores.append(dict(base, metrics=dict(scorer(window, prediction))))
         if after_window is not None:
             after_window(count)
-    return ReplayResult(rows, scores, hits, calls, perf_counter() - start)
+    return ReplayResult(rows, scores, hits, calls, perf_counter() - start, forecasts)

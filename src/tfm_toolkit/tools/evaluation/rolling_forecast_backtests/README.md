@@ -62,7 +62,8 @@ data reference can bypass this contract: callers must not close over future data
 target, origin, timestamp, quantile (`None` for point), prediction, and actual.
 Rows include a `forecast_id` digest of the full forecast specification so that
 multiple settings under one backend retain distinct output identities.
-The result also carries per-window scorer output, call counts, hits and elapsed
+The result also carries immutable forecast tensors in canonical window order,
+per-window scorer output, call counts, hits and elapsed
 time. Official aggregation and undefined-metric policy belong to the supplied
 evaluator; this engine does not average per-window metrics implicitly.
 
@@ -120,7 +121,7 @@ native-FEV pilot with cold, warm, one-model-change, scorer-only, interrupted,
 resumed and combined restart workloads. Both sources are preloaded; slicing,
 context conversion, prediction, common scoring and cache I/O are measured.
 This is a native FEV iterator/common-scorer harness rather than its evaluation
-summary. The current toolkit emits/rehydrates rows while the control returns
+summary. The current toolkit emits rows while the control returns
 tensors; those provisional timing gates are not adoption evidence. The required
 full benchmark still needs matched complete output boundaries and process-peak
 RAM per backend/scenario.

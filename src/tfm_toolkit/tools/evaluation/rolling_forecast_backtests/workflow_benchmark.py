@@ -5,7 +5,7 @@ deterministic reference is intentionally cheap; failed timing gates are retained
 """
 
 import argparse
-from dataclasses import asdict, replace
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -18,7 +18,7 @@ from time import perf_counter
 from . import ArtifactCache, ForecastSpec, backtest
 from .fev_workflow import WindowCoverage, iter_fev_windows, run_cached_workflow
 from .gift_replay import deterministic
-from .official import predictions_from_rows, windows_from_test_data
+from .official import windows_from_test_data
 
 
 def run_pilot(repetitions=5):
@@ -65,7 +65,7 @@ def run_pilot(repetitions=5):
                         if arm == "toolkit":
                             result = backtest(windows, spec=spec, forecast=deterministic,
                                               cache=ArtifactCache(directory), scorer=score)
-                            predictions = predictions_from_rows(windows, result.rows)
+                            predictions = result.forecasts
                             calls += result.forecast_calls
                             hits += result.cache_hits
                             scores.append([s["metrics"] for s in result.scores])
@@ -157,7 +157,7 @@ def run_pilot(repetitions=5):
         thread_environment={k: os.environ.get(k) for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")},
         fev_version=fev.__version__, repetitions=repetitions, seed=0,
         preparation_boundary="Both dataset sources preloaded; window slicing/conversion, cache I/O, inference and common scorer timed. Cache comparator uses direct official windows.",
-        limitation="FEV native window loop with common scorer, not Task.evaluation_summary; toolkit row emission/rehydration is included, comparator returns tensors. Provisional pilot timings cannot establish adoption gates.",
+        limitation="FEV native window loop with common scorer, not Task.evaluation_summary; toolkit row emission is included, comparator returns tensors. Provisional pilot timings cannot establish adoption gates.",
         measurements=measurements, median_seconds=medians,
         model_change_speedup_vs_fev=speedup, model_change_slowdown_vs_cache=slowdown,
         timing_gates=dict(fev_speedup_at_least_30_percent=speedup >= .30,

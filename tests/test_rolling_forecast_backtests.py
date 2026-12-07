@@ -49,6 +49,7 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(cold.forecast_calls, 6)
         self.assertEqual((warm.forecast_calls, warm.cache_hits), (0, 6))
         self.assertEqual(cold.rows, warm.rows)
+        self.assertEqual(cold.forecasts, warm.forecasts)
         keys = [tuple(row[k] for k in ("configuration", "series_id", "target", "origin",
                                       "timestamp", "quantile")) for row in cold.rows]
         self.assertEqual(len(keys), len(set(keys)))
