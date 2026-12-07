@@ -7,12 +7,43 @@ import argparse
 import hashlib
 from importlib.metadata import version
 import json
+import math
 from pathlib import Path
 
 from ._execution import worker_context
 from .baselines import CatBoostProbabilityEstimator
 from .datasets import load_aqua_dataset
 from .run_cell import execute_cell, _write
+
+
+def restore_verified_cold_timing(result, retained):
+    """Restore checked preparation/OOF components without promoting partial evidence.
+
+    Ranking is measured anew. SimiFeat always keeps its newly validated
+    artifact's own timing and source job, independent of the backend cache.
+    """
+    if retained is None or retained.get('cold_pipeline_timing_verified') is not True:
+        return False
+    updates = {}
+    for name, arm in result['arms'].items():
+        if name == 'aqua_simifeat':
+            continue
+        old = retained.get('arms', {}).get(name, {})
+        values = [old.get('pipeline_seconds'), old.get('ranking_seconds')]
+        if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) for v in values):
+            return False
+        pipeline, ranking = values
+        if not 0 <= ranking <= pipeline:
+            return False
+        updates[name] = pipeline - ranking + arm['ranking_seconds']
+    for name, seconds in updates.items():
+        result['arms'][name]['pipeline_seconds'] = seconds
+        result['arms'][name]['pipeline_timing_source_job'] = (retained['metadata'].get('job_id') or
+            retained['metadata'].get('inference_environment', {}).get('request_id'))
+    if 'aqua_simifeat' in result['arms']:
+        sf = result['arms']['aqua_simifeat']
+        sf['pipeline_timing_source_job'] = sf['provenance'].get('job_id') or sf['provenance'].get('request_id')
+    return True
 
 
 def main():
@@ -40,8 +71,8 @@ def main():
     original = payloads['backend-oof.json']['metadata']['inference_environment']
     retained_path = args.cell_directory / 'result.json'
     retained = json.loads(retained_path.read_text()) if retained_path.exists() else None
-    if retained is None and not args.allow_incomplete_cold_timing:
-        parser.error('Original cold-run result is missing; explicitly allow partial timing recovery or provide it.')
+    if (retained is None or retained.get('cold_pipeline_timing_verified') is not True) and not args.allow_incomplete_cold_timing:
+        parser.error('Explicitly verified cold timing is missing; allow partial recovery or provide reviewed evidence.')
     if retained is not None and retained['cache_sha256'] != hashlib.sha256((args.cell_directory / 'backend-oof.json').read_bytes()).hexdigest():
         parser.error('Retained cold-run result is not bound to this exact OOF cache.')
     metadata = dict(original, device='cpu', cpus=args.cpus, job_id=context['job_id'],
@@ -69,18 +100,20 @@ def main():
                           simifeat_artifact=json.loads(args.simifeat_artifact.read_text()),
                           feature_checkpoint=args.noise_artifact.with_suffix('.model.pt'),
                           simifeat_checkpoint=args.simifeat_artifact.with_suffix('.model.pt'),
-                          source_receipt=json.loads(args.source_receipt.read_text()), persist_result=False)
-    if retained is not None:
-        for name, arm in retained['arms'].items():
-            result['arms'][name]['pipeline_seconds'] = arm['pipeline_seconds']
-            result['arms'][name]['pipeline_timing_source_job'] = retained['metadata']['job_id']
+                          source_receipt=json.loads(args.source_receipt.read_text()), persist_result=False, cache_only=True)
+    if restore_verified_cold_timing(result, retained):
         result['cold_pipeline_timing_verified'] = True
-        result['pipeline_timing_definition'] = ('original retained cold-run pipeline times for backend/CatBoost arms; '
-                                               'SimiFeat retained reference pipeline; downstream corrections measured in replay job')
+        result['missing'] = [m for m in result['missing'] if m != 'original cold source/fold preparation timing']
+        result['cell_status'] = 'partial' if result['missing'] else 'measured'
+        result['pipeline_timing_definition'] = ('verified original preparation/OOF components plus newly measured ranking; '
+                                               'SimiFeat validated artifact pipeline; corrections measured in replay job')
     else:
+        if not args.allow_incomplete_cold_timing:
+            parser.error('Retained cold timing components are invalid.')
         result['cell_status'] = 'partial'
         result['cold_pipeline_timing_verified'] = False
-        result['missing'].append('original cold source/fold preparation timing')
+        if 'original cold source/fold preparation timing' not in result['missing']:
+            result['missing'].append('original cold source/fold preparation timing')
         result['pipeline_timing_definition'] = ('partial reconstruction: original OOF time plus replay fold preparation/ranking; '
                                                'original source preparation time was not retained; not full cold pipeline latency')
     _write(retained_path, result)

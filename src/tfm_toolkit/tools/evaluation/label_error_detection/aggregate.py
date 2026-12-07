@@ -61,7 +61,7 @@ def aggregate(records: list[dict]) -> dict:
                     errors.append({'key': key, 'reason': f'missing provenance {m}'})
             if run.get('noise_recipe_verified') is not True:
                 errors.append({'key': key, 'reason': 'exact noise recipe/replay verification missing'})
-            if run.get('cold_pipeline_timing_verified') is False:
+            if run.get('cold_pipeline_timing_verified') is not True:
                 errors.append({'key': key, 'reason': 'original cold pipeline timing incomplete'})
             if arms.get('aqua_simifeat', {}).get('exact_recipe_verified') is not True:
                 errors.append({'key': key, 'reason': 'exact SimiFeat recipe verification missing'})

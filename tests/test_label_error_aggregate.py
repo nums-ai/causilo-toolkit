@@ -17,19 +17,23 @@ def records(candidate=60, comparator=50):
                         injected_error_ap=.5, review_coverage=.02, downstream_log_loss=1., pipeline_seconds=1., exact_recipe_verified=True)
                 for a in ('candidate', *COMPARATORS)}
         result.append(dict(rows=1000, review_budget=20, metadata=metadata, arms=arms,
-                           test_partition_unchanged=True, corruption_train_only=True, full_dataset_coverage=True, noise_recipe_verified=True))
+                           test_partition_unchanged=True, corruption_train_only=True, full_dataset_coverage=True,
+                           noise_recipe_verified=True, cold_pipeline_timing_verified=True))
     return result
 
 
 class AggregateTests(unittest.TestCase):
     def test_recovered_quality_with_incomplete_cold_timing_cannot_pass(self):
-        runs = records()
-        runs[0]['cold_pipeline_timing_verified'] = False
-        result = aggregate(runs)
-        self.assertEqual(result['synthetic_status'], 'not_passed')
-        self.assertEqual(result['backends']['causilo']['status'], 'incomplete')
-        self.assertTrue(any(e['reason'] == 'original cold pipeline timing incomplete'
-                            for e in result['backends']['causilo']['invalid_measurements']))
+        for missing in (False, True):
+            runs = records()
+            runs[0]['cold_pipeline_timing_verified'] = False
+            if missing:
+                runs[0].pop('cold_pipeline_timing_verified')
+            result = aggregate(runs)
+            self.assertEqual(result['synthetic_status'], 'not_passed')
+            self.assertEqual(result['backends']['causilo']['status'], 'incomplete')
+            self.assertTrue(any(e['reason'] == 'original cold pipeline timing incomplete'
+                                for e in result['backends']['causilo']['invalid_measurements']))
 
     def test_missing_coverage_is_incomplete(self):
         result = aggregate(records()[:-1])

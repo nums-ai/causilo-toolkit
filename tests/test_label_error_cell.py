@@ -56,6 +56,47 @@ class CellContracts(unittest.TestCase):
                              downstream_factory=CountingPrior, model_metadata={}, simifeat_artifact={})
             self.assertEqual(CountingPrior.fits, 0)
 
+    def test_cache_only_never_falls_back_to_inference_and_legacy_timing_stays_partial(self):
+        CountingPrior.fits = 0
+        with tempfile.TemporaryDirectory() as temp:
+            data, artifact = self.fixture(temp)
+            options = dict(output_directory=Path(temp) / 'cell', estimator_factory=CountingPrior,
+                           baseline_factory=CountingPrior, downstream_factory=CountingPrior, model_metadata={})
+            with self.assertRaisesRegex(FileNotFoundError, 'inference is disabled'):
+                execute_cell(data, artifact, cache_only=True, **options)
+            self.assertEqual(CountingPrior.fits, 0)
+            first = execute_cell(data, artifact, **options)
+            again = execute_cell(data, artifact, preparation_seconds=99., cache_only=True, **options)
+            for name in first['arms']:
+                self.assertAlmostEqual(first['arms'][name]['pipeline_seconds'] - first['arms'][name]['ranking_seconds'],
+                                       again['arms'][name]['pipeline_seconds'] - again['arms'][name]['ranking_seconds'])
+            for name in ('backend-oof.json', 'catboost-oof.json'):
+                path = Path(temp) / 'cell' / name
+                payload = json.loads(path.read_text())
+                payload['metadata']['inference_environment'].pop('pipeline_preparation_seconds')
+                path.write_text(json.dumps(payload))
+            partial = execute_cell(data, artifact, cache_only=True, **options)
+            self.assertFalse(partial['cold_pipeline_timing_verified'])
+            self.assertIn('original cold source/fold preparation timing', partial['missing'])
+
+    def test_replay_keeps_partial_timing_and_new_simifeat_provenance(self):
+        import copy
+        from tfm_toolkit.tools.evaluation.label_error_detection.replay_cell import restore_verified_cold_timing
+        fresh = {'arms': {'candidate': {'pipeline_seconds': 4., 'ranking_seconds': 1.},
+                          'aqua_simifeat': {'pipeline_seconds': 77., 'provenance': {'job_id': 'new-sf'}}}}
+        retained = {'cold_pipeline_timing_verified': False, 'metadata': {'job_id': 'old-backend'},
+                    'arms': {'candidate': {'pipeline_seconds': 12., 'ranking_seconds': 2.},
+                             'aqua_simifeat': {'pipeline_seconds': 88.}}}
+        for _ in range(2):
+            self.assertFalse(restore_verified_cold_timing(fresh, retained))
+            self.assertFalse(retained['cold_pipeline_timing_verified'])
+        checked = copy.deepcopy(retained)
+        checked['cold_pipeline_timing_verified'] = True
+        self.assertTrue(restore_verified_cold_timing(fresh, checked))
+        self.assertEqual(fresh['arms']['candidate']['pipeline_seconds'], 11.)
+        self.assertEqual(fresh['arms']['aqua_simifeat']['pipeline_seconds'], 77.)
+        self.assertEqual(fresh['arms']['aqua_simifeat']['pipeline_timing_source_job'], 'new-sf')
+
     def test_cached_inference_reused_but_downstream_refits_and_full_scope_stays_unproven(self):
         CountingPrior.fits = 0
         with tempfile.TemporaryDirectory() as temp:

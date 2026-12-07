@@ -84,7 +84,7 @@ def _validate_simifeat(data, artifact, observed, sf, checkpoint):
     return mask, seconds
 
 
-def _cached_oof(data, observed, folds, factory, identity, path, execution_metadata):
+def _cached_oof(data, observed, folds, factory, identity, path, execution_metadata, *, cache_only=False):
     if path.exists():
         payload = json.loads(path.read_text())
         if payload.get('metadata', {}).get('cache_identity') != identity:
@@ -97,6 +97,8 @@ def _cached_oof(data, observed, folds, factory, identity, path, execution_metada
         if payload["metadata"].get("probabilities_sha256") != _digest(payload["probabilities"]):
             raise ValueError("Existing cached probabilities failed their stored integrity hash.")
         return payload
+    if cache_only:
+        raise FileNotFoundError(f'Required retained cache is missing; inference is disabled: {path}')
     provenance = []
     start = time.perf_counter()
     oof = collect_oof(data.X_train, observed, row_ids=data.train_ids, fold_ids=folds,
@@ -120,7 +122,7 @@ def _cached_oof(data, observed, folds, factory, identity, path, execution_metada
 def execute_cell(data, artifact, *, output_directory, estimator_factory,
                  baseline_factory, downstream_factory, model_metadata,
                  simifeat_artifact=None, source_receipt=None, preparation_seconds=0.,
-                 feature_checkpoint=None, simifeat_checkpoint=None, persist_result=True):
+                 feature_checkpoint=None, simifeat_checkpoint=None, persist_result=True, cache_only=False):
     """Generate/reuse exact same-backend scores, then correct equal-budget queues.
 
     Original labels remain inside this evaluator. User-provided metadata and
@@ -153,10 +155,16 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
     cache_path = directory / 'backend-oof.json'
     cache_reused = cache_path.exists()
     inference_metadata = dict(model_metadata, pipeline_preparation_seconds=preparation_seconds + fold_seconds)
-    payload = _cached_oof(data, observed, folds, estimator_factory, identity, cache_path, inference_metadata)
+    payload = _cached_oof(data, observed, folds, estimator_factory, identity, cache_path, inference_metadata,
+                          cache_only=cache_only)
+    def retained_preparation(cache):
+        seconds = cache['metadata'].get('inference_environment', {}).get('pipeline_preparation_seconds')
+        return seconds if isinstance(seconds, (int, float)) and np.isfinite(seconds) and seconds >= 0 else None
+    original_preparation = retained_preparation(payload)
     result = evaluate_cache(cache_path, include_full_rankings=True)
     for arm in result['arms'].values():
-        arm['pipeline_seconds'] = preparation_seconds + fold_seconds + payload['metadata']['oof_seconds'] + arm['ranking_seconds']
+        arm['pipeline_seconds'] = ((original_preparation if original_preparation is not None else preparation_seconds + fold_seconds)
+                                   + payload['metadata']['oof_seconds'] + arm['ranking_seconds'])
     baseline_identity = dict(identity, model={'backend': 'catboost', 'version': '1.2.8',
                                              'seed': noise['seed'], 'iterations': 300,
                                              'depth': 6, 'learning_rate': .05, 'device': 'cpu'})
@@ -171,10 +179,12 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
     baseline = _cached_oof(data, observed, folds, baseline_factory, baseline_identity, baseline_path,
                            {'backend': 'catboost', 'device': 'cpu', 'cpus': model_metadata.get('cpus'),
                             'job_id': model_metadata.get('job_id'), 'request_id': model_metadata.get('request_id'),
-                            'pipeline_preparation_seconds': preparation_seconds + fold_seconds})
+                            'pipeline_preparation_seconds': preparation_seconds + fold_seconds}, cache_only=cache_only)
+    original_baseline_preparation = retained_preparation(baseline)
     comparison = evaluate_cache(baseline_path, include_full_rankings=True)
     independent = comparison['arms']['cleanlab_confident_learning_self_confidence']
-    independent['pipeline_seconds'] = preparation_seconds + fold_seconds + baseline['metadata']['oof_seconds'] + independent['ranking_seconds']
+    independent['pipeline_seconds'] = ((original_baseline_preparation if original_baseline_preparation is not None else preparation_seconds + fold_seconds)
+                                       + baseline['metadata']['oof_seconds'] + independent['ranking_seconds'])
     result['arms']['catboost_cleanlab'] = independent
     missing = ['AQuA SimiFeat']
     if simifeat_artifact is not None:
@@ -206,6 +216,9 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
             bool(source_receipt.get('provenance_urls')) and bool(source_receipt.get('terms_evidence')))
     if not full:
         missing.append('full-source revision/permission verification')
+    timing_verified = original_preparation is not None and original_baseline_preparation is not None
+    if not timing_verified:
+        missing.append('original cold source/fold preparation timing')
     result.update(scope='one_aqua_cell', adoption_gate='requires_complete_aggregate_and_audit',
                   cell_status='measured' if not missing else 'partial', missing=missing,
                   full_dataset_coverage=bool(full), noise_recipe_verified=True, corruption_train_only=True, test_partition_unchanged=True,
@@ -218,6 +231,7 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
                                 git_commit=source_commit(), evaluation_source_sha256=source_file_sha256(__file__),
                                 inference_provenance=payload['metadata'], oof_cache_reused=cache_reused),
                   fold_preparation_seconds=fold_seconds,
+                  cold_pipeline_timing_verified=timing_verified,
                   pipeline_timing_definition='source preparation + fold preparation + original OOF generation + ranking; environment setup, serialization and evaluator AP excluded',
                   complete_cell_wall_seconds=time.perf_counter() - start)
     original_environment = payload['metadata'].get('inference_environment', {})
