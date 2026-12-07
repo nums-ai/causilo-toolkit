@@ -235,7 +235,7 @@ The wrapper bounds its process group to four CPU affinities, a sampled 24 GiB
 RSS budget, and 840 seconds, with a private resource audit. Managed Studio's
 actual scheduler profile is recorded separately; these are application guards,
 not invented scheduler resource reservations. The prepared runtime remains read
-only; benchmark packages install into private result storage. The Linux worker
+only; benchmark packages install into private scratch outside retained outputs. The Linux worker
 requires `/proc` for resource monitoring. Results retain raw predictions privately
 and produce a strict dataset-equal evaluation; publish only approved aggregate
 metrics and provenance. This is a development capture, not full-goal completion.

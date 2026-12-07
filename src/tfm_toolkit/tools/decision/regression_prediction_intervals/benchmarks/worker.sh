@@ -3,12 +3,13 @@ set -euo pipefail
 tool=src/tfm_toolkit/tools/decision/regression_prediction_intervals
 output=${TFM_CAPTURE_OUTPUT:?}
 python=${TFM_RUNTIME_PYTHON:?}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/tfm-interval.${TFM_REQUEST_ID}.XXXXXX")
 # Bootstrap pip in our own directory, leaving the prepared runtime read-only.
-"$python" -m venv "$output/bootstrap"
-"$output/bootstrap/bin/python" -m pip install --disable-pip-version-check \
-  --target "$output/deps" MAPIE==1.6.0 numpy==2.5.5 pandas==2.3.3 \
+"$python" -m venv "$scratch/bootstrap"
+"$scratch/bootstrap/bin/python" -m pip install --disable-pip-version-check \
+  --target "$scratch/deps" MAPIE==1.6.0 numpy==2.5.5 pandas==2.3.3 \
   scikit-learn==1.9.1 scipy==1.18.1
-export PYTHONPATH="$output/deps:$PWD/src"
+export PYTHONPATH="$scratch/deps:$PWD/src"
 export HF_HUB_OFFLINE=1
 "$python" -m unittest discover -s tests
 "$python" -m tfm_toolkit.tools.decision.regression_prediction_intervals.capture \
