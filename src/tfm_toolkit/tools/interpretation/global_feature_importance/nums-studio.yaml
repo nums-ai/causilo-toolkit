@@ -1,0 +1,8 @@
+version: 2
+workspace: /workspace
+results: /results
+environment: tabular-eval-runtime:v1
+caches:
+  - id: causilo-1-5-checkpoints:v1
+    target: /inputs/causilo
+command: [timeout, 25m, bash, src/tfm_toolkit/tools/interpretation/global_feature_importance/studio-pilot.sh]

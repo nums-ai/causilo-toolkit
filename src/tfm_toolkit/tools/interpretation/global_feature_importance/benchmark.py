@@ -124,7 +124,7 @@ def main() -> None:
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
     ).stdout.strip()
     print(json.dumps({
-        "revision": revision or None, "device": "cpu", "platform": platform.platform(),
+        "revision": revision or os.environ.get("GFI_GIT_COMMIT"), "device": "cpu", "platform": platform.platform(),
         "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
         "versions": {name: version(name) for name in packages},
         "fixture_config": {"donors": 8, "ranking_rows": 40, "coalitions": 256, "loss": "mse"},

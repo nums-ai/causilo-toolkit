@@ -275,7 +275,8 @@ def _system_details():
             return None
 
     return {
-        "git_commit": command("git", "-C", str(Path(__file__).parent), "rev-parse", "HEAD"),
+        "git_commit": command("git", "-C", str(Path(__file__).parent), "rev-parse", "HEAD")
+        or os.environ.get("GFI_GIT_COMMIT"),
         "git_dirty": command(
             "git", "-C", str(Path(__file__).parent), "status", "--porcelain",
             "--untracked-files=normal",

@@ -67,14 +67,20 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     package = {"causilo": "causilo", "kumo": "structured-data-models", "tabpfn": "tabpfn"}
+    revision = subprocess.run(
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+    ).stdout.strip()
+    gpu = None
+    if args.device.startswith("cuda"):
+        import torch
+
+        gpu = torch.cuda.get_device_name(args.device)
     print(json.dumps({
-        "git_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "git_revision": revision or os.environ.get("GFI_GIT_COMMIT"),
         "backend": args.backend, "mode": "local", "device": args.device, "seed": args.seed,
         "backend_version": version(package[args.backend]), "system": platform.platform(),
         "model_configuration": model_configuration(args.backend, args.device),
-        "gpu": subprocess.check_output(
-            ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"], text=True
-        ).strip().splitlines()[0] if args.device.startswith("cuda") else None,
+        "gpu": gpu,
         "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
         "fixture_config": {"train_rows": 96, "ranking_rows": 32, "donor_rows": 4},
         "results": [
