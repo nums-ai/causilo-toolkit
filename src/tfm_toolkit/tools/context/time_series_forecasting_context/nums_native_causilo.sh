@@ -29,6 +29,16 @@ case "$mode" in
 esac
 mkdir -p "$output"
 exec >"$output/$arm-$mode.log" 2>&1
+if [[ "$mode" == pool ]]; then
+    if [[ -z "${TFM_COMMIT:-}" ]]; then
+        TFM_COMMIT=$(git rev-parse HEAD 2>/dev/null || true)
+    fi
+    if [[ ! "$TFM_COMMIT" =~ ^[a-f0-9]{40}$ ]]; then
+        echo 'Pass the full submitted toolkit commit as TFM_COMMIT before starting the Pool run.' >&2
+        exit 2
+    fi
+    export TFM_COMMIT
+fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/tfm-forecast.XXXXXXXX")
 base=${TFM_PILOT_PYTHON:-/opt/ts-eval/runtime/venv/bin/python}
 uv_bin=${TFM_PILOT_UV:-uv}

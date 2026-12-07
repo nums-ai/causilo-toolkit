@@ -243,7 +243,8 @@ nums submit --target pool --gpus 8 --site vessl \
 
 The preview should show the same commit in the source snapshot and the
 command. The explicit variable lets the forecast workers record that
-revision without depending on Git metadata in the staged checkout.
+revision without depending on Git metadata in the staged checkout. Use
+this command override when submitting with the manifest.
 
 Without the configuration arguments, the manifest requests all 97.
 Long runs can use disjoint configuration tranches to keep time bounds
