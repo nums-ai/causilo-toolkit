@@ -16,7 +16,7 @@ import tempfile
 from time import perf_counter
 
 from .fev_workflow import PerWindowCache
-from .model_workload import forecast_id
+from .model_workload import forecast_id, _safe
 from .replay import ArtifactCache, ForecastSpec, Window
 from .streaming_sink import StreamingOutputSink
 from .window_manifest import SQLiteWindowManifest
@@ -35,7 +35,7 @@ def _int64(value):
 
 def run_stream_arm(window_factory, manifest_path, forecasts, *, arm, cache_root,
                    output_dir, scorer, selection_end=None, sync=lambda: None,
-                   after_window=None):
+                   after_window=None, output_scorer=None):
     """Execute one arm/scenario, retaining at most one caller Window/Forecast.
 
     Each selected specification opens a fresh iterable from window_factory().
@@ -52,10 +52,15 @@ def run_stream_arm(window_factory, manifest_path, forecasts, *, arm, cache_root,
     sink.append (the whole sink remains uncommitted until finish). A callback
     exception or process termination preserves cache files and leaves no output
     COMMITTED marker. Resume into a NEW output directory with the same cache.
+    Optional output_scorer(destination, output_manifest, specifications) runs
+    after durable output completion inside timing; it can compute official
+    global metrics from read-only frozen tensors in upstream source order.
     Cache and output directories must be disjoint. No provider is imported.
     """
     if arm not in _ARMS or not callable(window_factory) or not callable(scorer) or not callable(sync):
         raise ValueError("Supply a supported arm and callable source, scorer and synchronization hook.")
+    if output_scorer is not None and not callable(output_scorer):
+        raise ValueError("output_scorer must be a callable aggregate evaluator.")
     if after_window is not None and not callable(after_window):
         raise ValueError("after_window must be a checkpoint callback.")
     prepared = []
@@ -181,6 +186,9 @@ def run_stream_arm(window_factory, manifest_path, forecasts, *, arm, cache_root,
                         if counts["completed"] != end:
                             raise AssertionError("Completed combination count differs from the persisted selection.")
                         logical_output = sink.finish()
+                        output_scores = (_safe(output_scorer(output, logical_output,
+                            [spec for _, spec, _ in prepared])) if output_scorer is not None else None)
+                        _json(output_scores)
                 finally:
                     seen.close()
         finally:
@@ -193,7 +201,7 @@ def run_stream_arm(window_factory, manifest_path, forecasts, *, arm, cache_root,
             forecasts=[asdict(spec) for _, spec, _ in prepared],
             elapsed_seconds=elapsed, checkpoint_seconds=checkpoint_seconds,
             output_dir=str(output), cache_root=str(cache_path) if arm != "stock_fev" else None,
-            output_manifest=logical_output,
+            output_manifest=logical_output, output_scores=output_scores,
             process_peak_rss=dict(raw=usage, unit="bytes" if platform.system() == "Darwin" else "KiB",
                 scope="whole process high-water mark, includes initialization and earlier work"),
-            boundaries="generation, manifest hashing/validation, prediction, common scoring, cache I/O, seen-index I/O, complete common Parquet flush/fsync and GPU synchronization; manifest open/fingerprint and callback checkpoints excluded")
+            boundaries="generation, manifest hashing/validation, prediction, common scoring, cache I/O, seen-index I/O, complete common Parquet flush/fsync, optional aggregate output scoring and GPU synchronization; manifest open/fingerprint and callback checkpoints excluded")

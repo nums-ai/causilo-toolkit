@@ -12,7 +12,7 @@ from tfm_toolkit.tools.evaluation.rolling_forecast_backtests import Forecast, Fo
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.model_workload import forecast_id
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.streaming_execution import run_stream_arm
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.streaming_sink import (
-    COMMIT_MARKER, iter_committed_rows,
+    COMMIT_MARKER, CommittedForecastReader, iter_committed_rows,
 )
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.window_manifest import SQLiteWindowManifest
 
@@ -168,6 +168,30 @@ class StreamingExecutionTests(unittest.TestCase):
         self.assertEqual(partial["counts"]["source_generated"],5)
         gc.collect()
         self.assertTrue(all(ref() is None for ref in references))
+
+    def test_aggregate_scoring_reads_committed_tensors_inside_timing_and_reuses_forecasts(self):
+        clock=[0.]
+        def aggregate(destination,manifest,specifications):
+            self.assertTrue((destination/COMMIT_MARKER).exists())
+            total=0.
+            with CommittedForecastReader(destination,verify_files=False) as reader:
+                for spec in specifications:
+                    for item in windows():
+                        total+=sum(reader.get(spec,item.inputs.key,2).point)
+            clock[0]+=2.5
+            return {"sum_points":total}
+        with patch("tfm_toolkit.tools.evaluation.rolling_forecast_backtests.streaming_execution.perf_counter",
+                   side_effect=lambda:clock[0]):
+            cold=self.run_arm("toolkit","aggregate-cold",output_scorer=aggregate)
+        self.assertEqual(cold["elapsed_seconds"],2.5)
+        self.assertEqual(cold["output_scores"],{"sum_points":180.})
+        def forbidden(inputs):
+            self.fail("Aggregate scorer revision must not trigger inference")
+        warm=self.run_arm("toolkit","aggregate-warm",[(spec,forbidden) for spec,_ in specs()],
+            output_scorer=lambda *args: {"revised_sum_points":aggregate(*args)["sum_points"]*2})
+        self.assertEqual((warm["counts"]["cache_hits"],warm["counts"]["forecast_calls"]),(15,0))
+        self.assertEqual(warm["output_scores"],{"revised_sum_points":360.})
+        self.assertEqual(cold["output_manifest"]["logical_digests"],warm["output_manifest"]["logical_digests"])
 
     def test_checkpoint_callback_time_is_explicitly_excluded(self):
         clock=[0.]
