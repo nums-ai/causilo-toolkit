@@ -34,28 +34,46 @@ def cover_classes(ranking, labels, size, classification):
     return tuple(sorted(chosen))
 
 
+def eligible_ranking(ranking, query, eligibility, n_rows):
+    if eligibility is None:
+        return ranking
+    mask = np.asarray(eligibility(query.copy()))
+    if mask.shape != (n_rows,) or mask.dtype != np.dtype(bool):
+        raise ValueError("Eligibility must return one boolean per training row.")
+    ranking = ranking[mask[ranking]]
+    if not len(ranking):
+        raise ValueError("No eligible training context rows for this query.")
+    return ranking
+
+
 class FixedContext:
     """Seeded fixed sample with the same class-coverage rule as retrieval.
 
     Classification uses proportional stratification with one slot per class.
     """
 
-    def __init__(self, n_neighbors, *, classification=False, seed=42):
+    def __init__(self, n_neighbors, *, classification=False, seed=42, eligibility=None):
         self.n_neighbors = _budget(n_neighbors)
         self.classification = classification
         self.seed = seed
+        self.eligibility = eligibility
 
     def prepare(self, X_context, y_context):
-        size = min(self.n_neighbors, len(X_context))
+        n_rows = len(X_context)
         rng = np.random.default_rng(self.seed)
-        ranking = rng.permutation(len(X_context))
-        if self.classification:
-            classes = pd.unique(y_context)
+        ranking = rng.permutation(n_rows)
+        labels = y_context.reset_index(drop=True).copy()
+
+        def sample(eligible):
+            size = min(self.n_neighbors, len(eligible))
+            if not self.classification:
+                return tuple(sorted(eligible[:size].tolist()))
+            classes = pd.unique(labels.iloc[eligible])
             if len(classes) > size:
                 raise ValueError("Class count exceeds requested context cap.")
             # Allocate the remaining slots proportionally, with deterministic
             # largest-remainder rounding and no duplicate or exhausted classes.
-            counts = np.array([(y_context == c).sum() for c in classes])
+            counts = np.array([(labels.iloc[eligible] == c).sum() for c in classes])
             allocation = np.ones(len(classes), dtype=int)
             remaining = size - len(classes)
             capacities = counts - 1
@@ -66,14 +84,15 @@ class FixedContext:
                     allocation[j] += 1
             selected = []
             for c, count in zip(classes, allocation):
-                selected.extend([r for r in ranking if y_context.iloc[r] == c][:count])
-            rows = tuple(sorted(selected))
-        else:
-            rows = tuple(sorted(ranking[:size].tolist()))
+                selected.extend([r for r in eligible if labels.iloc[r] == c][:count])
+            return tuple(sorted(selected))
+
+        rows = sample(ranking) if self.eligibility is None else None
 
         def select(queries):
-            for _ in range(len(queries)):
-                yield rows
+            for _, query in queries.iterrows():
+                yield rows if rows is not None else sample(
+                    eligible_ranking(ranking, query, self.eligibility, n_rows))
 
         return select
 
@@ -87,19 +106,31 @@ class MixedFeatureContext:
     """
 
     def __init__(self, n_neighbors, *, classification=False,
-                 numeric_weight=1.0, categorical_weight=1.0):
+                 numeric_weight=1.0, categorical_weight=1.0,
+                 text_weight=1.0, embedding_columns=(), eligibility=None):
         self.n_neighbors = _budget(n_neighbors)
-        weights = np.array([numeric_weight, categorical_weight], dtype=float)
+        weights = np.array([numeric_weight, categorical_weight, text_weight], dtype=float)
         if not np.isfinite(weights).all() or (weights < 0).any() or weights.sum() == 0:
             raise ValueError("Weights must be finite, nonnegative, and not all zero.")
-        self.numeric_weight, self.categorical_weight = weights
+        self.numeric_weight, self.categorical_weight, self.text_weight = weights
         self.classification = classification
+        self.embedding_columns = tuple(embedding_columns)
+        self.eligibility = eligibility
 
     def prepare(self, X_context, y_context):
-        numeric = list(X_context.select_dtypes(include="number", exclude="complex").columns)
-        categorical = [c for c in X_context if c not in numeric]
-        if not ((numeric and self.numeric_weight) or (categorical and self.categorical_weight)):
+        n_rows = len(X_context)
+        embeddings = list(self.embedding_columns)
+        if len(set(embeddings)) != len(embeddings) or not set(embeddings).issubset(X_context):
+            raise ValueError("Embedding columns must be unique context column names.")
+        numeric = [c for c in X_context.select_dtypes(include="number", exclude="complex").columns if c not in embeddings]
+        categorical = [c for c in X_context if c not in numeric and c not in embeddings]
+        if not ((numeric and self.numeric_weight) or (categorical and self.categorical_weight)
+                or (embeddings and self.text_weight)):
             raise ValueError("At least one present modality must have positive weight.")
+        vectors = X_context[embeddings].to_numpy(dtype=float, na_value=np.nan)
+        if not np.isfinite(vectors).all():
+            raise ValueError("Provided text embeddings must be finite.")
+        vector_norms = np.linalg.norm(vectors, axis=1)
         values = X_context[numeric].to_numpy(dtype=float, na_value=np.nan)
         if np.isinf(values).any():
             raise ValueError("Infinite numeric values are unsupported.")
@@ -117,7 +148,7 @@ class MixedFeatureContext:
 
         def select(queries):
             for _, query in queries.iterrows():
-                distances = np.zeros(len(X_context))
+                distances = np.zeros(n_rows)
                 if numeric and self.numeric_weight:
                     q = query[numeric].to_numpy(dtype=float, na_value=np.nan)
                     if np.isinf(q).any():
@@ -128,7 +159,18 @@ class MixedFeatureContext:
                     q = query[categorical].astype(object)
                     q = q.where(q.notna(), missing).to_numpy()
                     distances += self.categorical_weight * np.mean(categories != q, axis=1)
+                if embeddings and self.text_weight:
+                    q = query[embeddings].to_numpy(dtype=float, na_value=np.nan)
+                    if not np.isfinite(q).all():
+                        raise ValueError("Provided text embeddings must be finite.")
+                    norm = np.linalg.norm(q)
+                    denominator = vector_norms * norm
+                    cosine = np.divide(vectors @ q, denominator, out=np.zeros(len(vectors)), where=denominator != 0)
+                    text_distance = 1 - np.clip(cosine, -1, 1)
+                    text_distance[(vector_norms == 0) & (norm == 0)] = 0
+                    distances += self.text_weight * text_distance
                 ranking = np.argsort(distances, kind="stable")
+                ranking = eligible_ranking(ranking, query, self.eligibility, n_rows)
                 yield cover_classes(ranking, labels, self.n_neighbors, self.classification)
 
         return select
@@ -142,9 +184,10 @@ class LeafContext:
     """
 
     def __init__(self, n_neighbors, *, classification=False, seed=42,
-                 iterations=64, depth=6, thread_count=1):
+                 iterations=64, depth=6, thread_count=1, eligibility=None):
         self.n_neighbors = _budget(n_neighbors)
         self.classification = classification
+        self.eligibility = eligibility
         self.options = dict(iterations=iterations, depth=depth, random_seed=seed,
                             thread_count=thread_count, verbose=False,
                             allow_writing_files=False, task_type="CPU")
@@ -177,9 +220,10 @@ class LeafContext:
         labels = y_context.reset_index(drop=True).copy()
 
         def select(queries):
-            for leaf in model.calc_leaf_indexes(encode(queries)):
+            for (_, query), leaf in zip(queries.iterrows(), model.calc_leaf_indexes(encode(queries))):
                 matches = np.sum(leaves == leaf, axis=1)
                 ranking = np.argsort(-matches, kind="stable")
+                ranking = eligible_ranking(ranking, query, self.eligibility, len(leaves))
                 yield cover_classes(ranking, labels, self.n_neighbors, self.classification)
 
         return select

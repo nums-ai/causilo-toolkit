@@ -21,7 +21,7 @@ import pandas as pd
 
 from tfm_toolkit import Predictor
 from tfm_toolkit.backends import Causilo
-from . import FixedContext, MixedFeatureContext, NearestContext
+from . import FixedContext, LeafContext, MixedFeatureContext, NearestContext
 from .example import ContextMean
 
 
@@ -72,9 +72,12 @@ def run(args):
                        reuse_model=args.reuse_model))
     policies = {"global": None, "fixed": FixedContext(args.k, seed=args.seed),
                 "numeric": NearestContext(args.k), "mixed": MixedFeatureContext(args.k)}
+    if args.include_leaf:
+        policies["leaf"] = LeafContext(args.k, seed=args.seed, thread_count=1)
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
     records, predictions = {}, []
+    retrieval_checks = {}
     for name, policy in policies.items():
         synchronize(args.device)
         start = perf_counter()
@@ -85,6 +88,15 @@ def run(args):
             predictor = Predictor(backend=backend, context_policy=policy).fit(train, y_train)
         synchronize(args.device)
         setup_ms = (perf_counter() - start) * 1000
+        if policy is not None:
+            select = policy.prepare(train, y_train)
+            selected = list(select(test))
+            independent = [next(select(test.iloc[i:i + 1])) for i in range(len(test))]
+            invariant = selected == independent and selected[::-1] == list(select(test.iloc[::-1]))
+            if not invariant:
+                raise ValueError(f"{name} retrieval changed with query peers or order.")
+            retrieval_checks[name] = {"peer_and_order_independent": True,
+                "selected_positions_sha256": hashlib.sha256(json.dumps(selected).encode()).hexdigest()}
         predictor.predict(test.iloc[:1])
         synchronize(args.device)
         latencies, values = [], []
@@ -132,6 +144,9 @@ def run(args):
               "git_dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=repository, text=True).strip()),
               "job_id": os.environ.get("SLURM_JOB_ID"), "hostname": platform.node(), "versions": versions,
               "device": device, "results": records}
+    result["retrieval_checks"] = retrieval_checks
+    result["git_status"] = subprocess.check_output(["git", "status", "--porcelain"], cwd=repository, text=True).splitlines()
+    result["tracked_diff_sha256"] = hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD"], cwd=repository)).hexdigest()
     result["checkpoint_sha256"] = digest(Path(args.checkpoint)) if args.checkpoint else None
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
@@ -146,6 +161,7 @@ def main():
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--reuse-model", action="store_true", help="Reuse resident Causilo weights across context refits")
     parser.add_argument("--checkpoint", help="Explicit approved regression checkpoint file; hash recorded")
+    parser.add_argument("--include-leaf", action="store_true", help="Also measure the pinned CatBoost leaf selector")
     parser.add_argument("--model-mode", choices=("light", "default"), default="light")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--k", type=int, default=64)

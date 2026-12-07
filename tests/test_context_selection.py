@@ -51,6 +51,18 @@ class ContextSelectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MixedFeatureContext(2, numeric_weight=-1)
 
+    def test_embedding_cosine_and_query_eligibility(self):
+        X = pd.DataFrame({"e0": [1., 0., -1.], "e1": [0., 1., 0.]})
+        y = pd.Series([0, 1, 2])
+        select = MixedFeatureContext(1, embedding_columns=("e0", "e1")).prepare(X, y)
+        self.assertEqual(list(select(X)), [(0,), (1,), (2,)])
+        select = MixedFeatureContext(2, embedding_columns=("e0", "e1"),
+            eligibility=lambda query: np.array([False, True, False])).prepare(X, y)
+        self.assertEqual(next(select(X.iloc[:1])), (1,))
+        invalid = MixedFeatureContext(1, eligibility=lambda query: [0, 1, 2]).prepare(X, y)
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            next(invalid(X.iloc[:1]))
+
 
 if __name__ == "__main__":
     unittest.main()
