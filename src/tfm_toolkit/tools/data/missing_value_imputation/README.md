@@ -368,3 +368,17 @@ resolved dependency versions. On workers without uv, it verifies the official
 uv 0.12.23 Linux release archive before extracting its binary into scratch.
 [uv release](https://github.com/astral-sh/uv/releases/tag/0.12.23) (MIT/Apache-2.0)
 is an external bootstrap dependency, not incorporated source.
+
+For entirely unobserved training columns, the public imputer still fails by default.
+Callers may explicitly provide `empty_column_values={column: prior}`; no synthetic
+labels or supervised fit are created for that column, and its use is recorded.
+The numeric MissBench operating point declares zero as the empty-column prior
+because that track uses complete-matrix upstream standardization; this also
+matches the conventional reference's zero-column initialization. It uses only
+the masked matrix to detect the empty column. Mixed auditing declares no such
+prior and retains explicit unsupported-column failures.
+
+The extended real CPU scorer/dataflow preflight at `533e621` also passed OpenML
+0.15.1 scratch-cache initialization and the same official loss controls (1.29 s,
+205 MiB peak RSS). The loader's root-cache API is now exercised against the real
+pinned package before retrying an allocated model job.

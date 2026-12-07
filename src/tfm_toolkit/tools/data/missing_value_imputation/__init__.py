@@ -1,5 +1,5 @@
 """Train-fitted supervised imputation through the shared Predictor API."""
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from numbers import Integral
 import json
 
@@ -21,15 +21,20 @@ class MissingValueImputer:
     By default, predictors are reconstructed one stage at a time from frozen
     training cells and saved updates, bounding model residency. Enable
     cache_predictors only when all stage models fit in memory.
-    Entirely unobserved training columns are unsupported and fail explicitly.
+    Entirely unobserved training columns fail unless the caller declares an
+    explicit prior in empty_column_values; such columns receive no fabricated
+    training labels or supervised fit.
     """
 
     def __init__(self, predictor_factory: Callable[[str], Predictor], *, n_iter: int = 1,
-                 cache_predictors: bool = False):
+                 cache_predictors: bool = False, empty_column_values: Mapping | None = None):
         if isinstance(n_iter, bool) or not isinstance(n_iter, Integral) or n_iter < 1:
             raise ValueError("n_iter must be a positive integer.")
         if not isinstance(cache_predictors, bool):
             raise ValueError('cache_predictors must be boolean.')
+        if empty_column_values is not None and not isinstance(empty_column_values, Mapping):
+            raise ValueError('empty_column_values must map column names to explicit prior values.')
+        self.empty_column_values = dict(empty_column_values or {})
         self.cache_predictors = cache_predictors
         self.predictor_factory = predictor_factory
         self.n_iter = int(n_iter)
@@ -44,15 +49,34 @@ class MissingValueImputer:
         """Prepare reusable stages without accessing held-out rows or targets."""
         self._state = None
         self.provenance_ = []
+        self.fallback_columns_ = []
         self._validate(X_train)
         if len(X_train) == 0:
             raise ValueError("Training rows are required.")
+        if set(self.empty_column_values) - set(X_train.columns):
+            raise ValueError('Empty-column priors contain an unknown feature name.')
         numeric, defaults, domains = {}, {}, {}
         for col in X_train:
             observed = X_train[col].dropna()
+            numeric[col] = is_numeric_dtype(X_train[col].dtype) and not is_bool_dtype(X_train[col].dtype)
             if observed.empty:
-                raise ValueError(f"Column {col!r} has no observed training values.")
-            numeric[col] = is_numeric_dtype(observed.dtype) and not is_bool_dtype(observed.dtype)
+                if col not in self.empty_column_values:
+                    raise ValueError(f"Column {col!r} has no observed training values.")
+                prior = self.empty_column_values[col]
+                if np.ndim(prior) != 0 or pd.isna(prior):
+                    raise ValueError('Empty-column priors must be nonmissing scalar values.')
+                if numeric[col]:
+                    if np.iscomplexobj(prior) or not np.isfinite(float(prior)):
+                        raise ValueError('Numeric empty-column priors must be finite real values.')
+                    defaults[col] = float(prior)
+                else:
+                    hash(prior)
+                    dtype = X_train[col].dtype
+                    if isinstance(dtype, pd.CategoricalDtype) and prior not in dtype.categories:
+                        raise ValueError('Empty-column categorical prior must belong to the declared domain.')
+                    defaults[col], domains[col] = prior, (prior,)
+                self.fallback_columns_.append(col)
+                continue
             if numeric[col]:
                 if np.iscomplexobj(observed.to_numpy()) or not np.isfinite(observed.to_numpy(dtype=float)).all():
                     raise ValueError("Numeric training values must be finite real numbers.")

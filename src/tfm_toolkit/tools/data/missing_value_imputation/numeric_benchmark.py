@@ -46,7 +46,7 @@ def main():
     revision = os.getenv('TFM_TOOLKIT_COMMIT') or subprocess.check_output(
         ['git', 'rev-parse', 'HEAD'], text=True).strip()
     run = dict(backend=args.backend, device=args.device, git_commit=revision,
-               job_id=os.getenv('SLURM_JOB_ID'), seed=42, iterations=1,
+               job_id=os.getenv('SLURM_JOB_ID'), seed=42, iterations=1, numeric_empty_column_prior=0.0,
                model_options=operating_point(args.backend, reuse_weights=not args.no_weight_reuse),
                manifest_sha256=file_sha256(manifest_path), repeats=args.repeats,
                expected_pairs=462, requested_pairs=len(pairs), pilot=args.pilot_pairs is not None,
@@ -82,7 +82,7 @@ def main():
                         import torch
                         torch.cuda.reset_peak_memory_stats()
                     start = time.perf_counter()
-                    imputer = MissingValueImputer(factory)
+                    imputer = MissingValueImputer(factory, empty_column_values={i:0.0 for i in range(missing.shape[1])})
                     result = imputer.fit_transform(pd.DataFrame(missing))
                     synchronize()
                     elapsed = time.perf_counter() - start
@@ -94,7 +94,8 @@ def main():
                     if not preserved or not filled:
                         raise ValueError('Observed preservation or finite-cell completion failed')
                     metric = columnwise_nrmse(truth, values, mask)
-                    record.update(status='ok', seconds=elapsed, backend_provenance=imputer.provenance_, observed_preserved=preserved,
+                    record.update(status='ok', seconds=elapsed, backend_provenance=imputer.provenance_,
+                                  empty_prior_columns=imputer.fallback_columns_, observed_preserved=preserved,
                                   all_supported_filled=filled, **metric)
                     target = args.output / dataset['name'] / pattern['code']
                     target.mkdir(parents=True, exist_ok=True)

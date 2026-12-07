@@ -96,6 +96,20 @@ class ImputationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'before transform'):
             imputer.transform(query)
 
+    def test_explicit_empty_column_prior_never_fabricates_labels(self):
+        frame = pd.DataFrame({'empty': [np.nan] * 3, 'x': [1., 2., 3.]})
+        imputer = MissingValueImputer(self.factory, empty_column_values={'empty': 0.})
+        output = imputer.fit_transform(frame)
+        self.assertEqual(output['empty'].tolist(), [0.] * 3)
+        self.assertEqual(imputer.fallback_columns_, ['empty'])
+        self.assertEqual(len(self.calls), 0)
+        query = pd.DataFrame({'empty': [9., np.nan], 'x': [4., 5.]})
+        self.assertEqual(imputer.transform(query)['empty'].tolist(), [9., 0.])
+        with self.assertRaisesRegex(ValueError, 'nonmissing scalar'):
+            MissingValueImputer(self.factory, empty_column_values={'empty': np.nan}).fit(frame)
+        with self.assertRaisesRegex(ValueError, 'unknown feature'):
+            MissingValueImputer(self.factory, empty_column_values={'typo': 0.}).fit(frame)
+
 
 class MetricTests(unittest.TestCase):
     def test_masked_column_normalization_and_degenerate_columns(self):
