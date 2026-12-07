@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from . import ExactShapley, PermutationShapley, ReplacementGame, _check_received_prediction
+from .execution import execution_identity, verify_source
 
 SEED = 42
 FLOOR = 1e-8
@@ -106,12 +107,32 @@ def main():
     parser.add_argument("--queries", type=int, default=32)
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=1024)
+    parser.add_argument("--commit")
+    parser.add_argument("--source-sha256")
+    parser.add_argument("--execution-target", choices=("studio", "pool"))
+    parser.add_argument("--execution-id")
     args = parser.parse_args()
     if not 1 <= args.queries <= 32 or args.repeats < 1:
         parser.error("queries must be 1..32 and repeats must be positive")
+    if not args.commit and (args.source_sha256 or args.execution_target or args.execution_id):
+        parser.error("Managed source/execution options require --commit")
+    # Validate all metadata before fixture/oracle/timed work. Managed NUMS
+    # bundles may omit .git; verify their source bytes and execution receipt.
+    if args.commit:
+        source = verify_source(args.commit, args.source_sha256)
+        execution = execution_identity(args.execution_target or "studio", args.execution_id)
+        identity = {"git_commit": source["commit"],
+                    "git_dirty": False if source["source_verification"] == "clean_git_checkout_and_python_fingerprint" else None,
+                    "source": source, **execution}
+    else:
+        identity = {"git_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                    "git_dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], text=True)),
+                    "job_id": os.environ.get("SLURM_JOB_ID")}
+    versions = {p: version(p) for p in ("numpy", "pandas", "shap", "shapiq", "tfm-toolkit")}
     for package, required in (("shap", "0.54.1"), ("shapiq", "1.9.0")):
-        if version(package) != required:
+        if versions[package] != required:
             raise RuntimeError(f"Expected {package}=={required}")
+    runtime = {"python": platform.python_version(), "platform": platform.platform()}
     background, queries, predictors = fixtures()
     records = []
     for fixture, predict in predictors.items():
@@ -136,11 +157,8 @@ def main():
                                     **metrics(values, oracle.values, oracle.prediction, baseline)})
     output = {"scope": "synthetic development audit only", "seed": SEED,
               "floor": FLOOR, "budgets": BUDGETS, "config": vars(args),
-              "git_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-              "git_dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], text=True)),
-              "python": platform.python_version(), "platform": platform.platform(),
-              "job_id": os.environ.get("SLURM_JOB_ID"),
-              "versions": {p: version(p) for p in ("numpy", "pandas", "shap", "shapiq", "tfm-toolkit")},
+              **identity, **runtime,
+              "versions": versions,
               "records": records}
     with open(args.output, "w") as handle:
         json.dump(output, handle, indent=2, allow_nan=False)
