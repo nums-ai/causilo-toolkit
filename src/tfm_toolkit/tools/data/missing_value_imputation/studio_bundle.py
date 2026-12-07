@@ -10,6 +10,7 @@ def main():
     parser.add_argument('--repo', type=Path, default=Path('.'))
     parser.add_argument('--output', type=Path, default=Path('imputation.sbatch'))
     parser.add_argument('--track', choices=['smoke', 'mixed-pilot'], default='smoke')
+    parser.add_argument('--backend', choices=['causilo', 'kumo'], default='causilo')
     parser.add_argument('--source-url', default='https://github.com/nums-ai/tfm-toolkit.git')
     parser.add_argument('--task-id', type=int, default=363612)
     parser.add_argument('--pattern', choices=['mcar10', 'mcar30', 'mar30'], default='mcar10')
@@ -54,32 +55,43 @@ fi
 "$UV" venv --python python3 "$TMPDIR/audit-venv"
 PY="$TMPDIR/audit-venv/bin/python"
 "$UV" pip install --python "$PY" --index-url https://pypi.org/simple \\
-  'torch==2.15.0' 'causilo==1.5.1' 'numpy==2.5.5' 'pandas==2.3.3' \\
+  'torch==2.15.0' BACKEND_PACKAGE 'numpy==2.5.5' 'pandas==2.3.3' \\
   'scipy==1.18.1' 'scikit-learn==1.9.1' 'pyarrow==24.0.0' 'openml==0.15.1' \\
   'autogluon.core==1.6.4b20261109' 'autogluon.common==1.6.4b20261109' \\
   'autogluon.features==1.6.4b20261109'
 "$UV" pip freeze --python "$PY" > "$NUMS_RESULT_DIR/dependencies.txt"
 export HF_HOME="$TMPDIR/hf-home"
-export HF_HUB_CACHE=/inputs/checkpoints/data/hub
-export HF_HUB_OFFLINE=1
+BACKEND_CACHE
 "$PY" -c 'import torch; print(torch.__version__,torch.version.cuda,torch.cuda.get_device_name(0))'
 "$PY" -m unittest discover -s tests
-WEIGHTS=$(find /inputs/checkpoints/data -type f -path '*/regressor/model.safetensors' -print -quit)
-test -n "$WEIGHTS"
-CHECKPOINT_ROOT=$(dirname "$(dirname "$WEIGHTS")")
-find "$CHECKPOINT_ROOT" -type f -name '*.safetensors' -exec sha256sum {} + > "$NUMS_RESULT_DIR/checkpoint-sha256.txt"
+BACKEND_CHECKPOINT
 WORKLOAD
 '''
     if args.track == 'smoke':
-        workload = '''"$PY" -m tfm_toolkit.tools.data.missing_value_imputation.benchmark --backend causilo --device cuda --checkpoint-root "$CHECKPOINT_ROOT" --repeats 3 --output "$NUMS_RESULT_DIR/causilo-smoke.json"'''
+        workload = '''"$PY" -m tfm_toolkit.tools.data.missing_value_imputation.benchmark --backend BACKEND --device cuda CHECKPOINT_ARG --repeats 3 --output "$NUMS_RESULT_DIR/BACKEND-smoke.json"'''
     else:
         workload = f'''"$PY" -m tfm_toolkit.tools.data.missing_value_imputation.mixed_data --task-id {args.task_id} --cache "$TMPDIR/openml" --output "$NUMS_RESULT_DIR/tabarena-inputs"
-"$PY" -m tfm_toolkit.tools.data.missing_value_imputation.mixed_benchmark --data-root "$NUMS_RESULT_DIR/tabarena-inputs" --output "$NUMS_RESULT_DIR/mixed-pilot" --backend causilo --device cuda --task-id {args.task_id} --pattern {args.pattern} --methods toolkit median_mode native --repeats 1'''
+"$PY" -m tfm_toolkit.tools.data.missing_value_imputation.mixed_benchmark --data-root "$NUMS_RESULT_DIR/tabarena-inputs" --output "$NUMS_RESULT_DIR/mixed-pilot" --backend BACKEND --device cuda --task-id {args.task_id} --pattern {args.pattern} --methods toolkit median_mode native --repeats 1'''
+    if args.backend == 'causilo':
+        cache = 'export HF_HUB_CACHE=/inputs/checkpoints/data/hub\nexport HF_HUB_OFFLINE=1'
+        checkpoint = """WEIGHTS=$(find /inputs/checkpoints/data -type f -path '*/regressor/model.safetensors' -print -quit)
+test -n "$WEIGHTS"
+CHECKPOINT_ROOT=$(dirname "$(dirname "$WEIGHTS")")
+find "$CHECKPOINT_ROOT" -type f -name '*.safetensors' -exec sha256sum {} + > "$NUMS_RESULT_DIR/checkpoint-sha256.txt"""
+    else:
+        cache = 'export HF_HUB_CACHE="$HF_HOME/hub"'
+        checkpoint = ''
+    script = script.replace('BACKEND_PACKAGE', shlex.quote(
+        'causilo==1.5.1' if args.backend == 'causilo' else 'structured-data-models==0.3.0'))
+    script = script.replace('BACKEND_CACHE', cache).replace('BACKEND_CHECKPOINT', checkpoint)
+    workload = workload.replace('BACKEND', args.backend).replace('CHECKPOINT_ARG',
+        '--checkpoint-root "$CHECKPOINT_ROOT"' if args.backend == 'causilo' else '')
+    script = script.replace('WORKLOAD', workload)
     script = script.replace('TRACK', args.track).replace('SOURCE_URL', shlex.quote(args.source_url))
     script = script.replace('=COMMIT', '=' + commit).replace('checkout --quiet COMMIT', 'checkout --quiet ' + commit)
     script = script.replace('WORKLOAD', workload)
     args.output.write_text(script)
-    print(dict(commit=commit, source_url=args.source_url, track=args.track, script_bytes=len(script.encode())))
+    print(dict(commit=commit, source_url=args.source_url, track=args.track, backend=args.backend, script_bytes=len(script.encode())))
 
 
 if __name__ == '__main__':

@@ -36,7 +36,7 @@ Add `--backend causilo --device cuda` for the optional local adapter.
 Factory receives `classification` for categorical/boolean columns and `regression`
 for numeric columns. It must return a fresh shared `Predictor`. Causilo 1.5.1, Kumo Tabular (structured-data-models 0.3.0), and TabPFN 3.5
 (tabpfn 10.3.0) local adapters are wired. Offline adapter contracts pass;
-model-backed coverage for all three remains pending. Kumo/TabPFN extras require
+Causilo model-backed pilot coverage is recorded below; Kumo/TabPFN remain pending. Kumo/TabPFN extras require
 a Python version supported by those packages (use Python 3.12).
 No shared Predictor or adapter contract changes are required by this tool.
 
@@ -87,7 +87,7 @@ synthetic smoke predictions contain no user data.
 ## Evaluation
 
 [Contract tests](../../../../../tests/test_missing_value_imputation.py):
-`python -m unittest discover -s tests` (21 offline tests passed, including optional adapter and bounded-residency contracts).
+`python -m unittest discover -s tests` (36 offline tests passed, including optional adapter and bounded-residency contracts).
 [Smoke benchmark](benchmark.py):
 
 ```sh
@@ -235,26 +235,24 @@ the adapter does not bypass that gate. No provider source was copied into toolki
 
 ### Current evidence checkpoint
 
-CPU suite: 21 tests pass. This covers observed-value preservation, training-only
-labels and predictor features, deterministic masks, train-fitted categorical MAR,
-categorical round trips, cached and bounded-residency replay, NRMSE degeneracy,
-explicit failures, and offline Kumo/TabPFN adaptation. Wheel import and packaged
-manifests have been checked. A synthetic one-pair numeric runner exercise passes;
-it is not an OpenML measurement and is excluded from benchmark coverage.
+CPU suite: 36 tests pass, including preservation, training-only context, masks,
+categorical round trips, model sessions, official scoring and data/split integrity.
+A synthetic runner fixture and installed-wheel imports/manifests were also checked.
 
-Actual benchmark coverage remains **0/462 MissBench pairs and 0/102 mixed masks
-per backend**. No comparative NRMSE, macro-F1, downstream-loss, or latency delta
-has been measured. Mixed downstream runner, pinned comparator execution,
-checkpoint/config hashing, paired uncertainty and model-limit checks remain open.
+Numeric coverage is **0/462 per backend**. Causilo has **1/102 mixed masks**
+(task 363612, MCAR10); Kumo and TabPFN have zero. Studio job 4575 completed at
+`c0c4c21`. CPU reevaluation of saved predictions independently reproduced
+categorical macro-F1 0.824444 versus median/mode 0.018182 and official downstream
+RMSE 2.444367 versus native-missing 2.378362. Observed values are preserved and
+supported masked cells are filled. The 2.78% relative downstream loss increase
+exceeds the 1% guard on this pilot. Strongest pinned mixed comparators have not
+run. No full quality or comparative latency gate has been verified.
 
-Latest Studio handle: job **4549**, lease
-`3beb0deb15a74ba7bf14bbe13414a551`, source commit `76e621e`, one GPU, 10 managed
-CPUs, 24 GiB, 15-minute cap. Submission returned "needs reconciliation at bind".
-Slurm confirms PENDING/JobHeldUser; no model execution or output directory yet.
-Do not release a managed hold manually or submit another job from this chat while
-this handle is outstanding. Recheck this exact job through completion; reconcile
-through the normal Studio service if it remains held. Source has advanced since
-this smoke bundle; its results, if any, must be attributed to the recorded commit.
+Jobs 4549 and 4575 completed; failed setup attempts 4560 and 4563 are terminal.
+None of those jobs remains outstanding. Kumo and TabPFN real-model preflight,
+full comparator execution, matched-device latency and paired uncertainty remain
+open. TabPFN requires accepted model terms and authentication; no TabPFN runtime
+credential was registered in NUMS at the current preflight.
 
 ## Mixed-type runnable audit
 
