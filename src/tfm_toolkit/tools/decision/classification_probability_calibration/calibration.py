@@ -214,6 +214,8 @@ class ProbabilityCalibrator:
                     fallback = "cross_validation_favors_raw"
             mappings = [_fit_mapping(m, p, y) for m in candidates]
             def mapping(q):
+                if weights[0] == 1:
+                    return q.copy()
                 return safe(sum(w * m(q) for w, m in zip(weights, mappings)))
             details = {"candidates": candidates, "oof_log_loss": scores.tolist(),
                        "weights": weights.tolist(), "folds": len(folds),

@@ -93,6 +93,21 @@ class CalibrationContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unique"):
             self.fit(p=p, y=self.y.set_axis(p.index))
 
+    def test_boundary_probabilities_do_not_break_binary_beta(self):
+        p = self.p.copy()
+        p.iloc[0] = [1., 0.]
+        p.iloc[1] = [0., 1.]
+        out = self.fit("beta", p, self.y).transform(p)
+        self.assertTrue(np.isfinite(out).all().all())
+        np.testing.assert_allclose(out.sum(axis=1), 1)
+
+    def test_failed_refit_preserves_verified_old_state(self):
+        fitted = self.fit()
+        before = fitted.transform(self.p)
+        with self.assertRaisesRegex(ValueError, "disjoint"):
+            fitted.fit(self.p, self.y, model_fit_ids=self.p.index)
+        pd.testing.assert_frame_equal(before, fitted.transform(self.p))
+
 
 if __name__ == "__main__":
     unittest.main()
