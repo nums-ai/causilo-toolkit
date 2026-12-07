@@ -105,6 +105,21 @@ class NumericComparatorContracts(unittest.TestCase):
             np.save(predictions/'prediction-0.npy',bad)
             with self.assertRaisesRegex(ValueError,'observed preservation'):
                 evaluate(root/'data',run,'EgyptianSkulls/MCAR')
+            # One masked value has zero truth variance and a nonzero error:
+            # the pinned scorer skips it and returns its empty-mean zero.
+            missing=truth.copy(); missing[0,1]=np.nan
+            np.save(data/'missing.npy',missing)
+            fallback=truth.copy(); fallback[0,1]+=1
+            row.update(input_sha256={n:benchmark.file_sha256(data/n) for n in ['true.npy','missing.npy']},
+                       **columnwise_nrmse(truth,fallback,np.isnan(missing)))
+            self.assertFalse(row['scorable'])
+            (run/'records.jsonl').write_text(json.dumps(row)+'\n')
+            np.save(predictions/'prediction-0.npy',fallback)
+            self.assertEqual(evaluate(root/'data',run,'EgyptianSkulls/MCAR')['verified_prediction_batches'],1)
+            row['scorable']=True
+            (run/'records.jsonl').write_text(json.dumps(row)+'\n')
+            with self.assertRaisesRegex(ValueError,'does not reproduce'):
+                evaluate(root/'data',run,'EgyptianSkulls/MCAR')
 
     def test_disjoint_shards_match_physical_devices_per_pair(self):
         import json

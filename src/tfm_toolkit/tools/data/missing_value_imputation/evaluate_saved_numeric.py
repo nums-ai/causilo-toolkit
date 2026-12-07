@@ -45,7 +45,8 @@ def evaluate(data_root, run_root, pair):
                 or not np.array_equal(prediction[~mask],missing[~mask])):
             raise ValueError('Prediction shape, finite fill or observed preservation failed')
         score = columnwise_nrmse(truth,prediction,mask)
-        if not score['scorable'] or not np.isclose(score['nrmse'],row['nrmse'],rtol=0,atol=1e-12):
+        if (score['scorable'] != row['scorable']
+                or not np.isclose(score['nrmse'],row['nrmse'],rtol=0,atol=1e-12)):
             raise ValueError('Saved NRMSE does not reproduce')
         verified.append(dict(repeat=row['repeat'],**score))
     return dict(track='saved_numeric_pilot_reevaluation',backend=run['backend'],pair=pair,
