@@ -205,6 +205,19 @@ class MixedAuditTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'different frozen'):
                     load_prepared_task(root, entry, 'wrong')
 
+    def test_resolved_file_identity_changes_when_artifact_changes(self):
+        from tfm_toolkit.backends.provenance import file_identity, capture
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / 'weights.bin'
+            path.write_bytes(b'first weights')
+            first = file_identity(path)
+            self.assertEqual(first['sha256'], hashlib.sha256(b'first weights').hexdigest())
+            path.write_bytes(b'second different weights')
+            self.assertNotEqual(first['sha256'], file_identity(path)['sha256'])
+            with patch('importlib.metadata.version', return_value='wrong'):
+                with self.assertRaisesRegex(ValueError, 'Benchmark pin'):
+                    capture('model', 'model', 'expected', [path], {})
+
 
 if __name__ == '__main__':
     unittest.main()

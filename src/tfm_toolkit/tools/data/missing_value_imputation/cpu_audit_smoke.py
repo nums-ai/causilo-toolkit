@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 import resource
 
-resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
-resource.setrlimit(resource.RLIMIT_AS, (8 * 1024**3, 8 * 1024**3))
+if __name__ == '__main__':
+    resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
+    resource.setrlimit(resource.RLIMIT_AS, (8 * 1024**3, 8 * 1024**3))
 
 import numpy as np
 import pandas as pd

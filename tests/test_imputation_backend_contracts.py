@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from tfm_toolkit import Predictor
-from tfm_toolkit.backends import KumoTabular, TabPFN
+from tfm_toolkit.backends import Causilo, KumoTabular, TabPFN
 
 
 class Tensor:
@@ -109,6 +109,25 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(probabilities.columns.tolist(), ['second', 'first'])
         np.testing.assert_allclose(probabilities.to_numpy(), [[.9, .1], [.2, .8]])
         self.assertTrue(probabilities.index.equals(X.index))
+
+    def test_fractional_numeric_categories_are_encoded_and_mapped_back(self):
+        class Classifier:
+            classes_ = np.array([0, 1])
+            def __init__(self, **kwargs):
+                pass
+            def fit(self, X, y):
+                np.testing.assert_array_equal(y, [0, 1, 0])
+            def predict(self, X):
+                return np.ones(len(X), dtype=int)
+            def predict_proba(self, X):
+                return np.tile([.2, .8], (len(X), 1))
+        module = types.SimpleNamespace(CausiloClassifier=Classifier, CausiloRegressor=None)
+        X = pd.DataFrame({'x': [1., 2., 3.]})
+        y = pd.Series(pd.Categorical([.5, 1.5, .5]))
+        with patch.dict(sys.modules, {'causilo': module}):
+            prepared = Causilo('classification').prepare(X, y)
+            self.assertEqual(prepared(X).tolist(), [1.5] * 3)
+            self.assertEqual(prepared.predict_proba(X).columns.tolist(), [.5, 1.5])
 
 
 if __name__ == '__main__':

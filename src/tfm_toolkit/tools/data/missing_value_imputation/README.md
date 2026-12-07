@@ -330,3 +330,11 @@ saved predictions gives masked RMSE 0.589377 versus 1.557434 for train median/mo
 on identical data/masks (62.16% lower). Cold call 14.073 s; warm p95 5.973 s over
 three calls. This is a synthetic milestone, not a MissBench/TabArena result or a
 matched-device comparative latency claim. Full adoption coverage remains zero.
+
+The real official-scorer CPU preflight at `ace6aca` passed using AutoGluon
+core/common/features 1.6.4b20261109 and pandas 2.3.3: 1-AUC=0, multiclass log
+loss=0.22839300363692283, and RMSE=1 on explicit synthetic controls. The real
+Parquet mixed runner completed toolkit/median/native control routes and correctly
+excluded HyperImpute. CPU-only check used one thread, a 30-CPU-second/8-GiB virtual
+memory cap, 1.42 seconds wall time and 193 MiB peak RSS. This is scorer and dataflow
+verification, not an actual TabArena task result.
