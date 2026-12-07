@@ -193,3 +193,22 @@ estimator. Older point-only-center captures use the frozen point estimator for
 that unused center and disclose this in the result; native median capture is
 required for a full documented prefit-quantile contract. It does not affect the
 interval bounds used in the reported pilot parity check.
+
+### Strict provenance replay
+
+Set ledger `provenance_policy` to `strict`, `inventory` to the generated pinned
+manifest path, and `backends` to the complete declared backend list. Strict
+replay checks the canonical inventory hash and reports missing backend/split
+pairs. Saved CSVs must include globally unique `row_position` and
+`train_ordinal` (the row's ordinal in original official train). Reconstructing
+that original order must reproduce the pinned official train hash; test row
+order must reproduce the pinned test hash. Metadata row hashes and required
+model/Git/config/seed/device/job provenance are checked as well.
+
+Grouped or temporal CSVs must also carry aligned `calibration_group` and/or
+`calibration_time` values for train rows. Replay recomputes the prespecified
+partition from those values and seed 42. Dataset source receipts still need
+independent validation in the capture job; row identity verification does not
+prove the saved labels match a source file. Legacy captures without these
+proof fields remain explicitly `descriptive` and cannot establish full
+benchmark provenance.

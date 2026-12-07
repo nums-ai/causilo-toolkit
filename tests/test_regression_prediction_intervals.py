@@ -1,6 +1,7 @@
 import unittest
 import json
 import tempfile
+import hashlib
 from pathlib import Path
 from unittest.mock import patch
 import numpy as np
@@ -9,7 +10,7 @@ import pandas as pd
 from tfm_toolkit import Predictor
 from tfm_toolkit.tools.context.per_query_context_selection.example import ContextMean
 from tfm_toolkit.tools.decision.regression_prediction_intervals import RegressionIntervals, conformal_radius
-from tfm_toolkit.tools.decision.regression_prediction_intervals.protocol import calibration_partition
+from tfm_toolkit.tools.decision.regression_prediction_intervals.protocol import calibration_partition, verify_partition_provenance
 
 
 class IntervalTests(unittest.TestCase):
@@ -174,6 +175,27 @@ class IntervalTests(unittest.TestCase):
             result = evaluate(frame)["results"]["cqr"]
             self.assertEqual("rejected" in result["tool"],symmetric_rejected)
             self.assertEqual("rejected" in result["mapie_default_asymmetric"],asymmetric_rejected)
+
+    def test_strict_provenance_reconstructs_official_order_and_calibration(self):
+        official = np.random.default_rng(7).permutation(250)
+        proper, cal = calibration_partition(250)
+        test = np.arange(250,300)
+        parts=[]
+        for name,indices in (("proper_train",proper),("calibration",cal)):
+            parts.append(pd.DataFrame({"partition":name,"row_position":official[indices],"train_ordinal":indices}))
+        parts.append(pd.DataFrame({"partition":"test","row_position":test,"train_ordinal":-1}))
+        frame=pd.concat(parts,ignore_index=True)
+        digest=lambda rows:hashlib.sha256(np.asarray(rows,dtype='<i8').tobytes()).hexdigest()
+        expected=dict(dataset="fixture",split_id="r0f0",regime="iid",train_rows=250,test_rows=50,official_train_sha256=digest(official),official_test_sha256=digest(test))
+        metadata=dict(dataset="fixture",official_split="r0f0",seed=42,git_commit="fixture",config={"mode":"fixture"},versions={"fixture":"1"},checkpoint_revision="fixture",device="cpu",job_id="fixture",capture_sha256="fixture",row_hashes={name:digest(frame.loc[frame.partition==name,'row_position']) for name in ("proper_train","calibration","test")})
+        self.assertEqual(verify_partition_provenance(frame,metadata,expected)["row_identity_and_policy"],"verified")
+        bad=frame.copy();bad.loc[0,"train_ordinal"],bad.loc[1,"train_ordinal"]=bad.loc[1,"train_ordinal"],bad.loc[0,"train_ordinal"]
+        with self.assertRaisesRegex(ValueError,"pinned split"):
+            verify_partition_provenance(bad,metadata,expected)
+        bad=frame.copy();bad.loc[0,"partition"]="calibration"
+        metadata["row_hashes"]={name:digest(bad.loc[bad.partition==name,'row_position']) for name in ("proper_train","calibration","test")}
+        with self.assertRaisesRegex(ValueError,"prespecified policy"):
+            verify_partition_provenance(bad,metadata,expected)
 
 
 if __name__ == "__main__":

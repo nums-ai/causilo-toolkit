@@ -1,0 +1,44 @@
+# Regression intervals implementation state
+
+This is development work for Notion #12. The complete target in README.md is
+unchanged and unverified. Do not mark the tool recommended or the task complete
+from fixture parity or the Concrete pilot.
+
+- Branch: `codex/regression-prediction-intervals-tool`, starting from backbone
+  `7298e17a1b3a0b32458431c3c008e7572b51177f`.
+- Draft review: https://github.com/nums-ai/tfm-toolkit/pull/6, targeting the
+  backbone branch. Do not merge it or PR #3 as part of this work.
+- Implemented: point conformal, native CQR, frozen scale and one-inference
+  native-width CQR; exact finite rank; input/error contracts; calibration
+  partition policies; pinned inventory; MAPIE parity; independently validated
+  asymmetric arms; fixed curves/matched-width diagnostics; train-defined
+  slices; dataset-equal descriptive cohort aggregation; strict row provenance.
+- Validation: 22 offline tests pass with MAPIE 1.6.0. Installed wheel/example
+  checked during development. Re-run relevant checks after any source changes.
+- Measured evidence: `results/pilot-4528.json`. Causilo/H100 concrete r0f0 only;
+  point coverage93.90%, CQR92.15%; exact MAPIE parity and **0% improvement**.
+  Unscaled point p95 overhead2.34%. No scaled-route serving claim.
+- Subsequent Studio attempts:4537 failed because isolated asset workers do not
+  share submission-host `/home`; retained logs identify that exact error.
+  Retry4548 is the sole outstanding Studio job from this chat, last observed
+  PENDING/JobHeldUser. Query that same handle before any further submission;
+  do not restart or duplicate it merely because observation took a long time.
+- The 18-split Concrete cohort is development only. Legacy capture has no native
+  median column/train ordinals, so does not meet strict full-capture provenance.
+- Inventory:44 datasets/554 splits.98 IID splits fail the fixed20%/50-row rule;
+  retain all as explicit exclusions.39 splits have group-time constraints.
+- Full assets are versioned and ready, but use committed source at `/workspace`
+  and immutable inputs at `/inputs`; do not assume submission-host home paths.
+- Kumo and TabPFN capture/setup is prepared outside the package; no actual model
+  result is claimed for either until a completed job and replay are checked.
+  User confirmed TabPFN professional, permitted noncommercial research use.
+- Dataset terms audit:31 primary permission records;13 unresolved terms/scope
+  cases, plus separate5G gated-access provenance. Do not call all44 approved.
+
+Remaining: completed cohort/model smoke, approved full-data capture, all available
+backend/route arms, source-receipt and row audits, proper independent-unit slice
+support, dataset-level paired uncertainty with within-dataset groups/blocks,
+strongest qualifying matched-coverage comparator selection, memory/calibration
+and end-to-end p95 measurements, and checked>=5% score AND width improvements.
+Preserve failures, exclusions and inconclusive results. A passing pilot is not
+completion.
