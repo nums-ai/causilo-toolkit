@@ -246,6 +246,8 @@ def main():
     parser.add_argument("--data-root", required=True, type=Path)
     parser.add_argument("--run", required=True, type=Path, action="append",
                         help="Repeat to score every group shard of the same arm together")
+    parser.add_argument("--pool-receipt", nargs=2, metavar=("JOB_ID", "REQUEST_ID"),
+                        help="Record the NUMS Pool receipt used to fetch these saved forecasts")
     args = parser.parse_args()
     repository = args.gift_repo.resolve()
     names = manifest(repository)
@@ -288,6 +290,9 @@ def main():
         metadata["job_id"] = [meta["job_id"] for _, meta in runs]
         metadata["initialization_seconds"] = [meta["initialization_seconds"] for _, meta in runs]
         metadata.pop("group_shard_index", None)
+    if args.pool_receipt:
+        job_id, request_id = args.pool_receipt
+        metadata["pool_receipt"] = {"job_id": job_id, "request_id": request_id}
     outcome = {"run": metadata, "coverage": len(rows), "configurations": rows}
     if len(rows) == len(names):
         outcome["official_aggregate"] = official_aggregate(repository, rows)

@@ -163,7 +163,7 @@ def merge_reports(repository, reports):
     if not reports:
         raise ValueError("Supply at least one scored shard")
     first = reports[0]["run"]
-    ignored = {"job_id", "initialization_seconds", "group_shard_index", "group_shard_count"}
+    ignored = {"job_id", "initialization_seconds", "group_shard_index", "group_shard_count", "pool_receipt"}
     settings = {k: v for k, v in first.items() if k not in ignored}
     rows, execution = {}, []
     for report in reports:
@@ -174,10 +174,13 @@ def merge_reports(repository, reports):
         if set(rows).intersection(configurations):
             raise ValueError("Configuration appears in multiple shards")
         rows.update(configurations)
-        execution.append({
+        record = {
             "job_id": metadata["job_id"], "initialization_seconds": metadata["initialization_seconds"],
             "configurations": list(configurations),
-        })
+        }
+        if "pool_receipt" in metadata:
+            record["pool_receipt"] = metadata["pool_receipt"]
+        execution.append(record)
     expected = set(manifest(repository))
     if not set(rows).issubset(expected):
         raise ValueError("A shard contains a configuration outside the official manifest")

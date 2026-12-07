@@ -248,9 +248,12 @@ for mode in reuse no-reuse; do
     shards+=(--run "$directory")
   done
   python -m "$module.gift_eval" --gift-repo "$RUN_DIR/official" \
+    --pool-receipt "$POOL_JOB_ID" "$POOL_REQUEST_ID" \
     --data-root "$GIFT_DATA" "${shards[@]}" > "$RUN_DIR/$mode.json"
 done
 ```
 
-Keep the Pool job identity alongside each result. Merge completed scored
-tranches into one report per arm before applying the full gate.
+Get the job and request IDs from `nums status` for the fetched run. The
+scorer records the receipt alongside the worker metadata and forecast
+metrics. Merge completed scored tranches into one report per arm before
+applying the full gate.
