@@ -8,13 +8,13 @@ measured. Contract tests and the queued pilot are intermediate milestones.
 - Draft: https://github.com/nums-ai/tfm-toolkit/pull/7
 - Branch: `codex/classification-probability-calibration-tool`
 - Backbone: `7298e17a1b3a0b32458431c3c008e7572b51177f`
-- Source-verification implementation: `8ddf8fd`; prepared-callback compatibility is included in the current PR head.
+- Source-verification implementation: `8ddf8fd`; prepared callbacks, streamed record replay and FP32 canonicalization are included in the current PR head.
 - Shared Predictor and backend adapters were not changed. No merge performed.
 - Source specification: https://app.notion.com/p/42f90e8b99738147872ac66a19c1ab05
 
 ## Checked evidence
 
-`python -m unittest discover -s tests`: **67 passed**.
+`python -m unittest discover -s tests`: **84 passed**.
 These are small offline correctness fixtures, not model benchmarks. Coverage
 includes class ordering, leakage rejection, absent-class fallback, group/time
 folds and budgets, numeric time preservation, official row hash drift, source
@@ -33,11 +33,14 @@ claim.
 
 ## Studio jobs
 
-| Job | Lease | Observed result |
+| Job | Request / lease | Observed result |
 | --- | --- | --- |
 | 4535 | `9b76a84d7a2045ad8dace4bc817e87df` | Failed `1:0` after 16 seconds, before model evidence; host-local checkout assumption. |
 | 4541 | `72f4e3d5b71345f1957ee0308d206d78` | Failed `1:0` after 16 seconds; retained log proves shared UID path is inaccessible in managed common-batch VM. |
-| 4551 | `47e3453879584667b78f97566fc45464` | **Pending / JobHeldUser**, latest observed state. One outstanding job from this chat. |
+| 4551 | `47e3453879584667b78f97566fc45464` | Failed after 49 seconds: bare worker Python has no pip; H100 detected but no model inference. |
+| 4558 | `9e2062a4125146b4950e53dba8571abc` | Failed after 82 seconds: registered runtime has no installed Causilo distribution metadata. |
+| 4564 | `745768a12d4248699ee4567fc9688cb5` | Failed during SDK setup: registered inference Python also has no pip. |
+| pending assignment | `b873bb196e43459e942580a324f082b4` | Unconfirmed / UNKNOWN, no scheduler job ID after repeated status reads and one same-ID retry. Operator diagnosis requested; do not create a new request. |
 
 Direct `sbatch` is rejected by current Studio policy. The actual supported path
 is `source /opt/gpu-studio/use.sh` followed by `studio submit`. Before each
@@ -54,11 +57,11 @@ Retained results on node-05 are under
 `/data/research/studio/runs/1003/<lease>/results/output/`.
 These are private runtime artifacts, not distributed benchmark data.
 
-Job 4551 is self-contained and uses the approved read-only
+Job 4551 was self-contained and used the approved read-only
 `beyondarena-inputs:v1` input at `/inputs/beyondarena`. Dry-run verified asset
 manifest SHA256
 `0567d163fdc27061924126ab94e3ca2ae6c90abe2cca78bdf01ae1278db47a91`.
-It requests one GPU, three CPU threads and a 15-minute runtime limit; managed
+It requested one GPU, three CPU threads and a 15-minute runtime limit; managed
 placement can allocate more CPUs under the account policy. It fetches toolkit
 commit `cff4c5bb289b7575669393ddcf422782e1662b94`, installs Causilo 1.5.1 and
 the pinned calibration dependencies, verifies published source receipts, then
@@ -71,9 +74,9 @@ retained if the job executes successfully.
 
 ## Remaining evidence and next actions
 
-The context-selection owner is implementing additive `Causilo.prepare_proba`, returning a class-aligned DataFrame callback. The calibration wrapper accepts that callback directly; this contract fixture is not yet executed model support.
+The context-selection owner supplies additive Causilo.prepare_proba and has accepted ownership of analogous Kumo/TabPFN providers. The calibration wrapper and capture runner accept their class-aligned DataFrame callback contract directly. These CPU contracts are not executed model support.
 
-1. Monitor job 4551 to a terminal state. Do not submit a second outstanding
+1. Monitor request `b873bb196e43459e942580a324f082b4` to a terminal state. Do not submit a second outstanding
    Studio job from this chat. Recover its retained log and predictions, diagnose
    any failure, and safely retry only after the old job is terminal.
 2. Replay the saved pilot probabilities with the latest implementation; report
@@ -83,12 +86,34 @@ The context-selection owner is implementing additive `Causilo.prepare_proba`, re
 3. Exercise full-source capture against actual published assets and pinned
    metadata. Then use the documented NUMS Pool route for long sweeps with
    explicit CPU/memory bounds, preserving all other workloads.
-4. Resolve shared probability-provider ownership with the source/context chat;
-   implement and execute pinned Kumo Tabular and TabPFN workflows. Source review
+4. Integrate the coordinated probability providers from the context-selection owner;
+   execute pinned Kumo Tabular and TabPFN workflows. Source review
    is not executed backend support. Respect actual model/execution/output terms.
 5. Attempt all 98 datasets / 1,446 splits for each applicable implementation,
    preserve every exclusion/failure, and evaluate 128/512/full regimes on paired
    cohorts. Verify the exact complete Notion criterion before claiming success.
+
+## Current registered-runtime retry
+
+The current request uses source `5febec6de0c25aaa82bc984080cb12ad458e2ff6`.
+Dry-run pins: `tabular-eval-runtime:v1` SHA256
+`e92f10093e8a284b9c86c35479683d7ad2aa9008ab18b5f45bd2b9caa1834841`,
+BeyondArena input SHA256
+`46b8cf78ba56dfd8adb8eca87a3c947783be4c8216b7a56c625868f029787ecf`,
+and checkpoint input SHA256
+`c690225b4d5eaedb301c40642cc2968a8fd9186e17d7e54d50218376487197d8`.
+The preview bounds the node-05 allocation to one GPU, six CPUs, 128 GiB RAM and
+192 GiB scratch. The application command has a 15-minute timeout including
+setup; the native scheduler profile reports an unlimited Slurm time limit, so
+monitor the allocation as well as the command.
+
+The no-pip bootstrap verifies and extracts the public pure-Python Causilo 1.5.1
+wheel in a temporary directory (SHA256
+`9d4c82528162404d77612ea5fde71978417ae708e1c278e2723ae499d7f27e77`).
+It does not alter the registered inference stack. Source archive execution gets
+an explicit matching submitted Git revision. The capture/replay command uses
+canonical source partitions and indexed records, and fails explicitly unless
+model capture and all calibration methods complete.
 
 The persistent Goal remains active. Neither pending scheduling nor this record
 changes the success definition.
