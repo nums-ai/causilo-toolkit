@@ -59,6 +59,8 @@ def aggregate(records: list[dict]) -> dict:
             for m in ('manifest_sha256', 'split_sha256', 'oof_cache_sha256', 'model_version', 'execution_mode', 'git_commit'):
                 if not run.get('metadata', {}).get(m):
                     errors.append({'key': key, 'reason': f'missing provenance {m}'})
+            if run.get('full_dataset_coverage') is not True:
+                errors.append({'key': key, 'reason': 'full-source revision/permission verification missing'})
             if not run.get('test_partition_unchanged') or not run.get('corruption_train_only'):
                 errors.append({'key': key, 'reason': 'missing outer-partition integrity evidence'})
         complete = not any(k[0] == backend for k in missing) and not errors and not repeated

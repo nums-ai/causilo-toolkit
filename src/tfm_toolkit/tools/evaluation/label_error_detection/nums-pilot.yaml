@@ -1,0 +1,7 @@
+version: 2
+workspace: /workspace
+results: /results
+environment: tabular-eval-runtime:v1
+command:
+  - /opt/tabular-eval/runtime/controller/bin/python
+  - src/tfm_toolkit/tools/evaluation/label_error_detection/studio_pilot.py

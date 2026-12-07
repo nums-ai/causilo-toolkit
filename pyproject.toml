@@ -19,4 +19,4 @@ where = ["src"]
 namespaces = false
 
 [tool.setuptools.package-data]
-"tfm_toolkit.tools.evaluation.label_error_detection" = ["*.md", "*.json", "*.sbatch"]
+"tfm_toolkit.tools.evaluation.label_error_detection" = ["*.md", "*.json", "*.sbatch", "*.yaml"]

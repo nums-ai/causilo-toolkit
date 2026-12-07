@@ -57,6 +57,7 @@ def collect_oof(
     fold_ids: Sequence,
     estimator_factory: Callable[[], Any],
     classes: Sequence | None = None,
+    on_fold: Callable[[Any, Any], None] | None = None,
 ) -> OOFProbabilities:
     """Fit a fresh estimator per explicit fold and scatter by row position.
 
@@ -107,6 +108,8 @@ def collect_oof(
                 raise ValueError("Probability DataFrame must match query index and classes_.")
         p = _probabilities(raw, len(valid), len(classes))
         result[valid] = p[:, model_classes.get_indexer(classes)]
+        if on_fold is not None:
+            on_fold(fold, model)
         del model
     result.setflags(write=False)
     return OOFProbabilities(tuple(ids), tuple(classes), result, tuple(folds))

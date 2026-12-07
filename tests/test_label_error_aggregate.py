@@ -17,7 +17,7 @@ def records(candidate=60, comparator=50):
                         injected_error_ap=.5, review_coverage=.02, downstream_log_loss=1., pipeline_seconds=1.)
                 for a in ('candidate', *COMPARATORS)}
         result.append(dict(rows=1000, review_budget=20, metadata=metadata, arms=arms,
-                           test_partition_unchanged=True, corruption_train_only=True))
+                           test_partition_unchanged=True, corruption_train_only=True, full_dataset_coverage=True))
     return result
 
 
