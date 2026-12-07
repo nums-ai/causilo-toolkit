@@ -5,6 +5,15 @@ The complete acceptance criterion remains the one in
 Do not treat a synthetic pilot, manifest inventory, or successful model smoke as
 completion. The persistent Goal remains active.
 
+Draft implementation: [PR #10](https://github.com/nums-ai/tfm-toolkit/pull/10).
+Direct tensor scoring is in commit `7a2fb606e3b149b58c601c16f8e8fc1c2b7460cb`.
+Its ten affected replay contracts pass. Five measured synthetic repetitions at
+that clean commit gave a median model-change rerun 48.5% faster than the native
+FEV/common-scorer harness and 7.9% slower than cache control. The raw JSON is
+attached to Notion #7. This passes only the pilot thresholds, not the full
+same-backend/all-97 gates. The earlier failed cache threshold remains recorded
+below as a diagnosed regression, not the current pilot result.
+
 ## Implemented and checked
 
 - Isolated branch `codex/rolling-forecast-backtests-tool`, based on
