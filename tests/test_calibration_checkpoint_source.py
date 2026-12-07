@@ -13,7 +13,7 @@ class CheckpointSourceTest(unittest.TestCase):
             checkpoint = root/"classifier.safetensors"
             checkpoint.write_bytes(b"approved fixture")
             checksum = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-            self.assertEqual(find_verified_checkpoint(root, checksum), checkpoint)
+            self.assertEqual(find_verified_checkpoint(root, checksum), checkpoint.resolve())
             checkpoint.write_bytes(b"changed fixture")
             with self.assertRaisesRegex(ValueError, "hash was not found"):
                 find_verified_checkpoint(root, checksum)
@@ -25,6 +25,17 @@ class CheckpointSourceTest(unittest.TestCase):
                 (root/(name+".safetensors")).write_bytes(b"fixture")
             with self.assertRaisesRegex(ValueError, "too many"):
                 find_verified_checkpoint(root, "0"*64, max_candidates=1)
+
+    def test_internal_cache_symlink_keeps_checkpoint_filename(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            blob = root/"hash-without-extension"
+            blob.write_bytes(b"approved fixture")
+            checkpoint = root/"classifier.safetensors"
+            checkpoint.symlink_to(blob.name)
+            result = find_verified_checkpoint(root, hashlib.sha256(blob.read_bytes()).hexdigest())
+            self.assertEqual(result, checkpoint)
+            self.assertEqual(result.suffix, ".safetensors")
 
     def test_symlink_cannot_escape_approved_asset(self):
         with tempfile.TemporaryDirectory() as directory:

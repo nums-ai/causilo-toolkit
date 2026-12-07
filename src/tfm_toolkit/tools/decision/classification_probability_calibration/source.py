@@ -29,7 +29,7 @@ def find_verified_checkpoint(root, expected_sha256, *, max_candidates=16):
         if not path.is_relative_to(root) or not path.is_file():
             raise ValueError("Checkpoint candidate escapes the approved asset directory.")
         if file_hash(path) == expected_sha256:
-            matches.append(path)
+            matches.append(candidate)
     if not matches:
         raise ValueError("Approved classifier checkpoint hash was not found in the mounted asset.")
     return sorted(matches)[0]
