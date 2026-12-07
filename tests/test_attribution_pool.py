@@ -49,6 +49,21 @@ class PoolTests(unittest.TestCase):
                 ("--backend-options", '{"native_batch_rows":256}'), ("--manifest", "pinned.csv")):
             self.assertEqual(command[command.index(flag) + 1], value)
 
+    def test_phase_flags_are_independent_and_default_timing_contract_is_preserved(self):
+        for oracle_only in (False, True):
+            for exact_only in (False, True):
+                args = self.args()
+                args.oracle_only, args.exact_only = oracle_only, exact_only
+                command = pool.child_command(args, {"dataset_name": "tiny"}, Path("shard"), Path("cache"))
+                phase = pool.requested_phase(args)
+                self.assertEqual("--oracle-only" in command, oracle_only)
+                self.assertNotIn("--exact-only", command)
+                self.assertEqual(phase["warm_timings_requested"], not oracle_only)
+                self.assertEqual(phase["dataset_selection"], "exact18" if exact_only else "all51")
+                self.assertEqual(phase["scope"], "partial_requested_phase" if oracle_only or exact_only else "all51_requested")
+                self.assertEqual(command[command.index("--queries") + 1], "32")
+                self.assertEqual(command[command.index("--repeats") + 1], "20")
+
     def test_fresh_bootstrap_sets_affinity_and_restores_mask_before_exec(self):
         child = [sys.executable, "-m", pool.CHILD_MODULE, "--backend", "causilo"]
         command = pool.worker_bootstrap(child, [8, 9, 10, 11], {signal.SIGTERM})
@@ -122,6 +137,53 @@ class PoolTests(unittest.TestCase):
                          pool.cpu_partitions(range(32)), output, payload)
             self.assertEqual(payload["execution_order"], ["data1", "data2", "data0"])
             self.assertEqual([r["dataset"] for r in payload["datasets"]], ["data0", "data1", "data2"])
+
+    def test_exact_oracle_phase_retains51_cells_but_only_launches18_and_never_claims_full_scope(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            rows, _ = self.payload(output, 51)
+            for i, row in enumerate(rows):
+                row["num_features"] = "5" if i < 18 else "20"
+            args = self.args(); args.oracle_only = args.exact_only = True
+            payload = {"datasets": pool.dataset_plan(args, rows, output)}
+            (output / "logs").mkdir(); (output / "shards").mkdir()
+            children = []
+            def launch(command, **kwargs):
+                self.assertIn("--oracle-only", command)
+                dataset = command[command.index("--dataset") + 1]
+                Path(command[command.index("--output") + 1]).write_text(json.dumps({
+                    "scope": "oracle_collection", "config": {"oracle_only": True}, "records": [],
+                    "coverage": [{"dataset": dataset, "status": "completed", "queries_completed": 32}]}))
+                child = Mock(pid=1000 + len(children)); child.poll.return_value = 0
+                children.append(child)
+                return child
+            with patch.object(pool.subprocess, "Popen", side_effect=launch), \
+                    patch.object(pool, "physical_rss", return_value=0), patch.object(pool, "sleep"):
+                success = pool.run(args, rows, [f"GPU-{i}" for i in range(8)],
+                                   pool.cpu_partitions(range(32)), output, payload)
+            self.assertTrue(success)
+            self.assertEqual(len(children), 18)
+            self.assertEqual(len(payload["datasets"]), 51)
+            self.assertEqual(payload["execution_order"], [f"data{i}" for i in range(18)])
+            self.assertTrue(all(r["status"] == "not_selected" for r in payload["datasets"][18:]))
+            self.assertEqual(payload["status"], "complete_requested_phase")
+            self.assertEqual(payload["scope"], "partial_requested_phase")
+            self.assertEqual(payload["phase"], "oracle_collection")
+            self.assertFalse(payload["warm_timings_requested"])
+
+    def test_oracle_receipt_cannot_be_reused_as_timing_completion_or_contain_timings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            shard = Path(directory) / "oracle.json"
+            record = {"dataset": "tiny", "shard": str(shard)}
+            payload = {"scope": "oracle_collection", "config": {"oracle_only": True}, "records": [],
+                       "coverage": [{"dataset": "tiny", "status": "completed", "queries_completed": 32}]}
+            shard.write_text(json.dumps(payload))
+            self.assertEqual(pool.result_status(record, 0, 32, oracle_only=True), ("completed", None))
+            self.assertEqual(pool.result_status(record, 0, 32)[0], "invalid_result")
+            for changed in ({"scope": "pilot"}, {"config": {"oracle_only": False}},
+                            {"config": None}, {"records": [{"elapsed_ms": 1.}]}):
+                shard.write_text(json.dumps({**payload, **changed}))
+                self.assertEqual(pool.result_status(record, 0, 32, oracle_only=True)[0], "invalid_result")
 
     def test_rss_guard_only_terminates_the_owned_child(self):
         with tempfile.TemporaryDirectory() as directory:

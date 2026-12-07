@@ -4,6 +4,8 @@ Launch under an external ``timeout 14400`` in an approved NUMS Pool allocation.
 This parent never imports Torch. Children use four disjoint CPU cores each and
 one allocated GPU; a physical-RSS watchdog complements the external wall limit.
 No dataset, failed shard or interrupted request is automatically retried.
+Optional exact-only and oracle-only phases retain all51 coverage cells and
+complete only the requested partial phase, never the full success criterion.
 """
 
 import argparse
@@ -77,7 +79,34 @@ def child_command(args, row, shard, cache):
         "--execution-target", "pool", "--execution-id", args.execution_id, "--output", str(shard)]
     if args.manifest:
         command.extend(["--manifest", args.manifest])
+    if getattr(args, "oracle_only", False):
+        command.append("--oracle-only")
     return command
+
+
+def requested_phase(args):
+    oracle_only, exact_only = (getattr(args, flag, False) for flag in ("oracle_only", "exact_only"))
+    if oracle_only or exact_only:
+        scope = "partial_requested_phase"
+    else:
+        scope = "all51_requested" if args.queries == 32 and args.repeats >= 20 else "pilot_all51_requested"
+    return {"scope": scope, "phase": "oracle_collection" if oracle_only else "oracles_and_warm_timings",
+            "oracle_only": oracle_only, "exact_only": exact_only,
+            "dataset_selection": "exact18" if exact_only else "all51",
+            "warm_timings_requested": not oracle_only}
+
+
+def dataset_plan(args, rows, output):
+    cells = []
+    for row in rows:
+        exact = int(row["num_features"]) <= 10
+        selected = not getattr(args, "exact_only", False) or exact
+        cells.append({"dataset": row["dataset_name"], "task_id": int(row["task_id_str"]),
+            "backend": args.backend, "exact_audit": exact, "selected": selected,
+            "status": "not_run" if selected else "not_selected",
+            "shard": str(output / "shards" / f"{args.backend}-{row['task_id_str']}.json"),
+            "log": str(output / "logs" / f"{args.backend}-{row['task_id_str']}.log")})
+    return cells
 
 
 # -S suppresses site initialization in this short-lived bootstrap. Only after
@@ -139,11 +168,20 @@ def terminate_owned(running):
         raise RuntimeError("Owned child did not terminate after SIGKILL.")
 
 
-def result_status(record, returncode, queries):
+def result_status(record, returncode, queries, *, oracle_only=False):
     if returncode != 0:
         return "failed", f"Child exited with code {returncode}; inspect retained shard/log."
     try:
         payload = json.loads(Path(record["shard"]).read_text())
+        if not isinstance(payload, dict):
+            raise ValueError("Child result must be a JSON object.")
+        if oracle_only and (payload.get("scope") != "oracle_collection"
+                or not isinstance(payload.get("config"), dict)
+                or payload["config"].get("oracle_only") is not True
+                or payload.get("records") != []):
+            raise ValueError("Oracle-only child must declare oracle collection and retain zero timed records.")
+        if not oracle_only and payload.get("scope") == "oracle_collection":
+            raise ValueError("Oracle collection cannot complete a requested timing phase.")
         active = [cell for cell in payload["coverage"] if cell["dataset"] == record["dataset"]]
         if len(active) != 1:
             raise ValueError("Expected one active dataset coverage cell.")
@@ -156,7 +194,15 @@ def result_status(record, returncode, queries):
 
 
 def run(args, rows, gpus, cpus, output, payload):
-    pending = deque(sorted(payload["datasets"], key=lambda row: not row.get("exact_audit", False)))
+    payload.update(requested_phase(args))
+    for row in payload["datasets"]:
+        row.setdefault("selected", row.get("status") != "not_selected" and
+                       (not getattr(args, "exact_only", False) or row.get("exact_audit", False)))
+        if not row["selected"]:
+            row["status"] = "not_selected"
+    selected = [row for row in payload["datasets"] if row["selected"]]
+    pending = deque(sorted((row for row in selected if row["status"] == "not_run"),
+                           key=lambda row: not row.get("exact_audit", False)))
     payload["execution_order"] = [row["dataset"] for row in pending]
     running = {}
     by_name = {row["dataset_name"]: row for row in rows}
@@ -215,7 +261,7 @@ def run(args, rows, gpus, cpus, output, payload):
                     terminate_owned(child)
                     record.update(status=reason, reason="Owned child terminated at the recorded resource bound.")
                 elif returncode is not None:
-                    status, failure = result_status(record, returncode, args.queries)
+                    status, failure = result_status(record, returncode, args.queries, oracle_only=getattr(args, "oracle_only", False))
                     record.update(status=status, reason=failure)
                 else:
                     continue
@@ -243,13 +289,15 @@ def run(args, rows, gpus, cpus, output, payload):
         for record in pending:
             record.update(status="not_run_parent_interrupted")
         payload["elapsed_seconds"] = monotonic() - started
-        payload["status"] = "completed" if all(r["status"] == "completed" for r in payload["datasets"]) else "incomplete"
+        success_status = ("complete_requested_phase" if getattr(args, "oracle_only", False)
+                          or getattr(args, "exact_only", False) else "completed")
+        payload["status"] = success_status if selected and all(r["status"] == "completed" for r in selected) else "incomplete"
         if cleanup_errors:
             payload["cleanup_errors"] = cleanup_errors
         save(plan, payload)
         if cleanup_errors:
             raise RuntimeError("Owned child cleanup failed; inspect retained cleanup_errors.")
-    return payload["status"] == "completed"
+    return payload["status"] in ("completed", "complete_requested_phase")
 
 
 def main():
@@ -258,6 +306,8 @@ def main():
     for option in ("backend-options", "regression-options", "classification-options"):
         parser.add_argument("--" + option, default="{}")
     parser.add_argument("--manifest")
+    parser.add_argument("--oracle-only", action="store_true", help="Collect games/references without warm timings")
+    parser.add_argument("--exact-only", action="store_true", help="Select the 18 exact-audit datasets; retain all51 coverage cells")
     parser.add_argument("--queries", type=int, default=32)
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=256)
@@ -284,16 +334,13 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     (output / "shards").mkdir()
     (output / "logs").mkdir()
-    payload = {"scope": "all51_requested" if args.queries == 32 and args.repeats >= 20 else "pilot_all51_requested",
+    payload = {**requested_phase(args),
         "acceptance": "not_assessed; full benchmark report and manual audit required", "source": source,
         **identity, "config": vars(args), "status": "running", "resources": {
             "gpu_uuids": gpus, "cpu_affinity": cpus, "cpus_per_worker": CPUS_PER_WORKER,
             "physical_rss_watchdog_bytes_per_child_tree": RSS_BYTES, "watchdog_poll_seconds": 1,
-            "external_timeout_required_seconds": 14400}, "datasets": [
-        {"dataset": row["dataset_name"], "task_id": int(row["task_id_str"]), "backend": args.backend,
-         "exact_audit": int(row["num_features"]) <= 10, "status": "not_run",
-         "shard": str(output / "shards" / f"{args.backend}-{row['task_id_str']}.json"),
-         "log": str(output / "logs" / f"{args.backend}-{row['task_id_str']}.log")} for row in rows]}
+            "external_timeout_required_seconds": 14400},
+        "datasets": dataset_plan(args, rows, output)}
     def interrupted(signum, frame):
         raise KeyboardInterrupt("Pool parent received SIGTERM")
     old_handler = signal.signal(signal.SIGTERM, interrupted)
