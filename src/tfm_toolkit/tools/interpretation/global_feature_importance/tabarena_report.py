@@ -225,7 +225,7 @@ def summarize(splits, directories: list[Path], verify_predictions: bool = False)
         summary["retention_and_latency_thresholds_met_on_measured_pairs"] = {
             "permutation_median_loss": permutation["median_relative_loss_change"] <= -.02,
             "permutation_dataset_win_fraction": permutation["win_fraction"] >= .60,
-            "sage_median_loss": sage["median_relative_loss_change"] <= .01,
+            "sage_median_loss": abs(sage["median_relative_loss_change"]) <= .01,
             "sage_p95_latency": sage["p95_ranking_time_reduction"] >= .30,
         }
     return result

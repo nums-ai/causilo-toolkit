@@ -104,7 +104,8 @@ currently exposes point predictions. No hosted requests are needed.
 
 The proposed thresholds are nDCG@5 ≥ 0.95 against the exhaustive oracle, median
 official loss ≥ 2% lower than Scikit-Explain 1.0.0 grouped permutation at the same
-ranking budget, wins on ≥ 60% of eligible datasets, official loss within 1% of
+ranking budget, wins on ≥ 60% of eligible datasets, absolute median relative
+change in official loss ≤ 1% against
 SAGE 0.0.6, and p95 ranking latency ≥ 30% below SAGE. Measure and report the
 comparisons by backend, including dataset-paired uncertainty and split coverage.
 The latency includes grouping and ranking, with retained-feature retraining
