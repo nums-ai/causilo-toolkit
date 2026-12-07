@@ -1,0 +1,66 @@
+"""Frozen partition and provider capability contracts."""
+import unittest
+import numpy as np
+import pandas as pd
+
+from tfm_toolkit.tools.decision.classification_probability_calibration import CalibratedPredictor
+from tfm_toolkit.tools.decision.classification_probability_calibration.capture import capture, validate_plan
+
+
+class CaptureContracts(unittest.TestCase):
+    def setUp(self):
+        self.frame = pd.DataFrame({"x": range(12), "target": [0, 1]*6})
+        self.plan = dict(backend="fixture", dataset="fixture", split_id="fixture/r0f0",
+                         regime="iid", official_train_ids=list(range(8)),
+                         model_fit_ids=list(range(4)), calibration_ids=list(range(4, 8)),
+                         test_ids=list(range(8, 12)), budgets={"full": list(range(4))})
+
+    def test_fit_is_called_once_without_calibration_or_test(self):
+        calls = []
+        class Model:
+            classes_ = np.array([1, 0])
+            def fit(self, X, y):
+                calls.append(list(X.index))
+                return self
+            def predict_proba(self, X):
+                return np.tile([.7, .3], (len(X), 1))
+        record = capture(self.frame, "target", self.plan, Model, {}, {})
+        self.assertEqual(calls, [[0, 1, 2, 3]])
+        self.assertEqual(record["classes"], [1, 0])
+        self.assertEqual(record["y_test"], [0, 1, 0, 1])
+
+    def test_partition_must_cover_official_train(self):
+        self.plan["model_fit_ids"] = [0, 1]
+        with self.assertRaisesRegex(ValueError, "partition"):
+            validate_plan(self.plan, self.frame)
+
+    def test_group_overlap_rejected(self):
+        self.frame["group"] = [0, 1]*6
+        self.plan.update(regime="grouped", group_column="group")
+        with self.assertRaisesRegex(ValueError, "Groups"):
+            validate_plan(self.plan, self.frame)
+
+    def test_time_overlap_rejected(self):
+        self.frame["time"] = pd.Timestamp("2020-01-01")
+        self.plan.update(regime="temporal", time_column="time")
+        with self.assertRaisesRegex(ValueError, "past-only"):
+            validate_plan(self.plan, self.frame)
+
+    def test_wrapper_forwards_non_iid_and_rejects_provider_row_loss(self):
+        class Provider:
+            def predict_proba(self, X):
+                return pd.DataFrame(np.tile([.4,.6], (len(X),1)), index=X.index, columns=[0,1])
+        frame = pd.DataFrame({"x": range(12)}, index=range(100,112))
+        labels = pd.Series([0,1]*6, index=frame.index)
+        wrapped = CalibratedPredictor(Provider(), model_fit_ids=range(20))
+        wrapped.fit(frame, labels, regime="grouped")
+        self.assertEqual(wrapped.calibrator.fallback_reason_, "selection_folds_unavailable")
+        class BrokenProvider:
+            def predict_proba(self, X):
+                return Provider().predict_proba(X).reset_index(drop=True)
+        with self.assertRaisesRegex(ValueError, "index"):
+            CalibratedPredictor(BrokenProvider(), model_fit_ids=range(20)).fit(frame, labels)
+
+
+if __name__ == "__main__":
+    unittest.main()

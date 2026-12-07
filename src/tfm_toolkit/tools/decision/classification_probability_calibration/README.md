@@ -1,0 +1,210 @@
+# Classification Probability Calibration
+
+Status: Implemented saved-probability workflow. Full Core2K quality and backend
+support criteria remain unverified. A pilot is not an adoption result.
+
+## User workflow
+
+- **When to use** — A classifier is already fitted, you have separate labeled
+  calibration rows, and the provider exposes probabilities with known classes.
+  Keep the official test partition untouched. Keep raw probabilities when class
+  support is low or the train-only selection favors raw.
+- **Why use it** — Reuse expensive TFM predictions while comparing or fitting
+  small probability mappings on a limited label budget.
+- **What to expect** — A DataFrame of finite probabilities in the declared class
+  order, plus label counts, class support, selection weights and fallback reason.
+  Better log loss at 128 labels is a proposed target, not a guarantee. No
+  distribution-shift or out-of-distribution guarantee is made.
+
+## Python usage
+
+The calibration extra pins the comparison implementation. It requires Python
+3.12 or later with the pinned SciPy release.
+
+```sh
+python -m pip install -e '.[calibration]'
+python -m tfm_toolkit.tools.decision.classification_probability_calibration.example
+python -m unittest discover -s tests
+```
+
+The [example](example.py) is a deterministic saved-score fixture, with two
+query rows and two probability columns. It downloads no model and supports no
+comparative quality claim.
+
+```python
+from tfm_toolkit.tools.decision.classification_probability_calibration import ProbabilityCalibrator
+
+calibrator = ProbabilityCalibrator(method="blend", seed=19)
+calibrator.fit(p_calibration, y_calibration, model_fit_ids=original_fit_row_ids)
+p_calibrated = calibrator.transform(p_query)
+```
+
+`p_calibration` and `p_query` are pandas DataFrames of shape `(rows, classes)`.
+Columns are actual class labels in the provider's declared order, including
+classes absent from calibration/test labels. Values must be finite, in `[0,1]`,
+and sum to one within `1e-8`. No class is silently dropped. Query columns can
+be reordered but must contain the identical class set. Query row order and
+duplicate query indices are preserved. Calibration indices must be unique,
+stable original dataset row IDs, disjoint from `model_fit_ids`. Resetting both
+partitions to independent positional indices loses the provenance needed for
+this check. `y_calibration` is a Series with exactly the calibration index.
+The caller must supply truthful fit-row provenance; scores alone cannot prove
+that a model never saw a label.
+
+`CalibratedPredictor(prepared_provider, model_fit_ids=..., method="blend")`
+supports `.fit(X_calibration, y_calibration, regime="iid", cv_splits=None)` and
+`.predict_proba(X_query)`. The prepared provider must return a DataFrame whose
+index equals its query index and whose columns identify classes. The wrapper
+never fits or changes the provider. This is a capability contract, not a claim
+that the pinned shared `Predictor` implements `predict_proba`: at the backbone
+commit, that API returns point predictions only. Shared API changes must be
+coordinated with the backbone owner.
+
+## TFM mechanism and policy
+
+TFMs supply reusable class probabilities. This tool adds a train-only mapping
+around those outputs, without updating TFM weights or inference context.
+All algorithms and label budgets reuse one base-model fit and the same saved
+calibration/test probabilities.
+
+Methods are `raw`, scikit-learn 1.9.1 `sigmoid`, `isotonic`, `temperature`, binary
+`beta`, multiclass `dirichlet`, `conventional_policy`, and proposed `blend`.
+The sklearn adapter uses `FrozenEstimator` on saved probabilities, exposes no
+decision function, and encodes labels to their declared column positions before
+calling sklearn. Thus string sorting cannot reverse scores.
+
+Beta uses nonnegative log-probability/log-complement slopes. Dirichlet uses a
+full log-probability mapping with identity-centered L2 regularization of 1 on
+mean negative log likelihood. Both are independent implementations. Numerical
+clipping epsilon is `1e-12`, followed by row normalization. Optimization failure
+is an explicit failed method, not silently hidden behind a raw result.
+
+Freeze these settings before comparative evaluation:
+
+- Fewer than three calibration labels in any declared class causes raw fallback
+  for all methods, with `insufficient_class_support`. Keep every output column.
+- `conventional_policy` selects the lowest three-fold out-of-fold log loss among
+  raw, sigmoid, isotonic, temperature and the applicable beta/Dirichlet mapping.
+- `blend` fits nonnegative weights summing to one using the same out-of-fold
+  outputs, with a fixed `0.02 * squared_distance(weights, raw_weights)` penalty.
+  If this objective does not improve on raw, retain raw. Refit constituent
+  mappings on the entire eligible label budget after selection.
+- IID folds use stratified shuffled three-fold CV, seed 19. For grouped or
+  temporal selection, supply `cv_splits=[(train_positions, validation_positions),
+  ...]` local to the selected budget. These must use intact disjoint groups or
+  past-only chronological validation. Initial temporal rows need not be scored.
+  The core checks bounds, row disjointness, unique validation rows, and at least
+  two labels per class in each fold's train; callers must verify the group/time
+  semantics. Without supplied folds, non-IID selection uses explicit raw fallback
+  (`selection_folds_unavailable`) and is not evidence of calibrated support.
+
+Inspect `.selection_`, `.fallback_reason_`, `.class_support_`, and
+`.n_calibration_labels_`. The operational aggregate must retain fallback cases.
+
+## Saved probabilities and reproduction
+
+[capture.py](capture.py) captures one model fit with a caller-supplied frozen
+partition plan. It accepts an authorized parquet table, target, generic
+`module:constructor`, JSON constructor options and provenance. The constructor
+must implement sklearn-compatible `fit`, `predict_proba`, and `classes_`.
+Provider-specific setup remains external; no provider is downloaded implicitly.
+
+```sh
+python -m tfm_toolkit.tools.decision.classification_probability_calibration.capture \
+  --data data.parquet --target target --plan plan.json \
+  --factory my_backend:Classifier --model-options model-options.json \
+  --provenance provenance.json --output probabilities.json
+python -m tfm_toolkit.tools.decision.classification_probability_calibration.benchmark \
+  --input probabilities.json --official-splits split-results.csv --output results
+```
+
+The capture plan contains `backend`, `dataset`, `split_id` (for example
+`churn/r0f0`), `regime`, `official_train_ids`, `model_fit_ids`, `calibration_ids`,
+`test_ids`, and `budgets` with `128`, `512`, and `full` arrays of local
+calibration positions. IDs here are original table row positions. Fit and
+calibration must partition official train. Budget sets are nested. Full must
+contain the entire pool. `grouped` plans require `group_column` and intact
+groups; `temporal` plans require `time_column` with strictly ordered partitions.
+Metadata-only columns may be listed in `exclude_columns`.
+
+The benchmark consumes schema version 1 JSON containing `metadata` and
+`records`. Each record adds `classes`, `p_calibration`, `y_calibration`, `p_test`,
+`y_test`, and `provenance` to the capture fields. Required provenance includes
+`git_commit`, `seed`, `model_version`, `execution_mode`, `device`, and `job_id`.
+Record exact dataset revision, checkpoint revision/hash, model options and
+dependency versions as well. Unsupported budgets need `budget_exclusions` with
+an explicit reason. A failed/ineligible official attempt has `status`, `reason`,
+backend/dataset/split/regime and provenance. Never substitute a successful split
+for a failure after observing scores.
+
+The benchmark emits per-split scores, reliability bins/plots, failures, coverage,
+and dataset-paired summaries. It refuses a passing full-criterion claim without
+the exact pinned manifest and applicable backend coverage. Reuse saved
+predictions for CPU evaluation, inside a bounded remote CPU allocation for full
+runs. Do not run a full dataset sweep on the control Mac.
+
+## Evaluation
+
+Source of truth: [Notion #19](https://app.notion.com/p/42f90e8b99738147872ac66a19c1ab05).
+Attempt all 98 classification datasets and 1,446 official splits from
+[the pinned split export](https://huggingface.co/nums-ai/causilo-1.5/blob/ec07168e1df86ba4b008ab6c11fdc2056f1f8ffb/benchmarks/beyondarena/split-results.csv).
+Revision: `ec07168e1df86ba4b008ab6c11fdc2056f1f8ffb`.
+CSV SHA256: `9d384edf87b010b02bd1317e30c2b88db378b9d8d73558256f5c651c5b855d84`.
+Deduplicate classification rows by dataset/split, not by model configuration.
+
+Reserve calibration from official train before fitting the provider. Use the
+same fit rows for 128, 512 and full eligible calibration labels. IID reservation
+and nested budgets must freeze stratification and seed. Grouped/temporal plans
+must freeze intact-group or chronological-block rules and realized counts.
+Do not impute 512-label outcomes when that budget is infeasible.
+
+Compare each backend separately against raw same-backend probabilities,
+scikit-learn 1.9.1 sigmoid/isotonic/temperature, beta for binary and regularized
+Dirichlet for multiclass, plus a common train-only conventional selection policy.
+Select the strongest *fixed* conventional policy on the matched aggregate,
+never a per-dataset test oracle. The proposed candidate is `blend`.
+
+Use log loss and Brier defined as the row mean of the **sum** of squared
+class errors for binary and multiclass alike. Relative denominators are bounded
+below by `1e-12`; explicitly report near-zero reference cases. Average official
+splits within each dataset and weight datasets equally. Report paired bootstrap
+uncertainty by dataset, separate IID/grouped/temporal results, accuracy,
+classwise reliability in 10 fixed-width probability bins with class support,
+fit latency and warm per-batch recalibration latency. Zero-test-support classes
+remain in probability scores and reliability counts.
+
+Complete success requires, at 128 labels, at least 2% lower macro relative log
+loss than the strongest fixed conventional policy, Brier degradation at most
+1%, and no regime-level log-loss degradation above 2% relative to raw. On the
+paired cohort where 512 labels are feasible, the 128-label candidate must match
+the 512-label reference within 1% relative log loss. Report quantitative results
+independently for Causilo, Kumo Tabular and TabPFN with aligned class scores and
+pinned approved execution modes. Track every failure/exclusion and fallback.
+Backend adapter availability, licensing, and dataset capability limits are
+coverage evidence, never grounds to silently reduce this criterion.
+
+## Sources & license
+
+- **Method references** — [Beta calibration](https://proceedings.mlr.press/v54/kull17a.html)
+  and [Dirichlet calibration](https://dirichletcal.github.io/) inform independent
+  implementations in `calibration.py`. No companion code, fixtures or figures
+  are incorporated. Cross-fitted regularized blending is implemented locally.
+- **Runtime and baseline dependencies** — scikit-learn 1.9.1
+  ([BSD-3-Clause](https://github.com/scikit-learn/scikit-learn/blob/1.9.1/COPYING)),
+  SciPy 1.18.1 ([BSD-3-Clause](https://github.com/scipy/scipy/blob/v1.18.1/LICENSE.txt)),
+  and the toolkit's numpy/pandas dependencies. Run dependencies; do not vendor them.
+- **Models/services** — Reuse the [shared license registry](../../../../../docs/licensing.md#shared-registry)
+  for `causilo-code`, `causilo-1.5-weights`, `kumo-code`, `kumo-weights`,
+  `tabpfn-code`, `tabpfn-3.5-weights` or the selected hosted mode. Pin actual
+  source/checkpoint revisions and execution modes per run. Model and service
+  terms apply independently from the calibration source. TabPFN 3.5 local terms
+  restrict use and outputs to permitted noncommercial purposes; a commercial
+  benchmark or distributed learned calibration artifact requires verified rights.
+- **Benchmark assets/output** — Pinned BeyondArena exports define the inventory,
+  not permission to redistribute every dataset. Use approved versioned shared
+  assets and verify receipts and individual dataset terms before public outputs.
+  Keep row predictions, labels, learned mappings and checkpoints private.
+  Proposed publication is source, reproducible configs and aggregate scores;
+  project owner must resolve any dataset/model-specific publication permission.
+  No third-party dataset or model weights are bundled. Toolkit source licensing
+  remains the separate project decision noted in the shared guide.
