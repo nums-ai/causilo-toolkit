@@ -57,6 +57,42 @@ class CalibrationContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "fit"):
             ProbabilityCalibrator().transform(self.p)
 
+    def test_non_iid_selection_requires_declared_folds(self):
+        model = ProbabilityCalibrator().fit(self.p, self.y, model_fit_ids=range(50),
+                                            regime="temporal")
+        self.assertEqual(model.fallback_reason_, "selection_folds_unavailable")
+        pd.testing.assert_frame_equal(model.transform(self.p), self.p)
+
+    def test_external_fold_overlap_rejected(self):
+        with self.assertRaisesRegex(ValueError, "disjoint"):
+            ProbabilityCalibrator().fit(self.p, self.y, model_fit_ids=range(50),
+                regime="grouped", cv_splits=[(list(range(16)), list(range(8, 24)))])
+
+    def test_methods_preserve_multiclass_shape(self):
+        rng = np.random.default_rng(19)
+        values = rng.dirichlet(np.ones(3), 60)
+        p = pd.DataFrame(values, columns=["z", "a", "q"], index=range(100, 160))
+        y = pd.Series(["z", "a", "q"] * 20, index=p.index)
+        for method in ("sigmoid", "isotonic", "temperature", "dirichlet",
+                       "conventional_policy", "blend"):
+            with self.subTest(method=method):
+                out = self.fit(method, p, y).transform(p)
+                self.assertEqual(out.shape, p.shape)
+                self.assertEqual(list(out.columns), list(p.columns))
+                self.assertTrue(np.isfinite(out).all().all())
+                np.testing.assert_allclose(out.sum(axis=1), 1)
+
+    def test_label_codes_are_not_silently_sorted(self):
+        p = self.p.set_axis([7, 2], axis=1)
+        y = self.y.map({"zebra": 7, "ant": 2})
+        out = self.fit("sigmoid", p, y).transform(p)
+        self.assertGreater(out.iloc[0, 0], out.iloc[0, 1])
+
+    def test_duplicate_calibration_ids_rejected(self):
+        p = self.p.set_axis([100]*len(self.p))
+        with self.assertRaisesRegex(ValueError, "unique"):
+            self.fit(p=p, y=self.y.set_axis(p.index))
+
 
 if __name__ == "__main__":
     unittest.main()

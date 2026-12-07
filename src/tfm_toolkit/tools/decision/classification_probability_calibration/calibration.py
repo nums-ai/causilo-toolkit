@@ -134,7 +134,9 @@ class ProbabilityCalibrator:
         self.seed = seed
 
     def fit(self, calibration_probabilities: pd.DataFrame, y_calibration: pd.Series,
-            *, model_fit_ids: Iterable):
+            *, model_fit_ids: Iterable, regime="iid", cv_splits=None):
+        if regime not in ("iid", "grouped", "temporal"):
+            raise ValueError("regime must be iid, grouped or temporal.")
         p = probabilities(calibration_probabilities)
         index = calibration_probabilities.index
         if not index.is_unique or index.hasnans or not len(index):
@@ -156,25 +158,49 @@ class ProbabilityCalibrator:
         if counts.min() < 3:
             fallback = "insufficient_class_support"
             mapping = _fit_mapping("raw", p, y)
+        elif (self.method in ("blend", "conventional_policy")
+              and regime != "iid" and cv_splits is None):
+            fallback = "selection_folds_unavailable"
+            mapping = _fit_mapping("raw", p, y)
         elif self.method in ("blend", "conventional_policy"):
             from sklearn.model_selection import StratifiedKFold
             from scipy.optimize import minimize
             candidates = ["raw", "sigmoid", "isotonic", "temperature",
                           "beta" if len(classes) == 2 else "dirichlet"]
-            oof = np.empty((len(p), len(candidates), len(classes)))
-            for train, valid in StratifiedKFold(3, shuffle=True, random_state=self.seed).split(p, y):
+            oof = np.full((len(p), len(candidates), len(classes)), np.nan)
+            folds = list(StratifiedKFold(3, shuffle=True, random_state=self.seed).split(p, y)
+                         if cv_splits is None else cv_splits)
+            seen = set()
+            if not folds:
+                raise ValueError("cv_splits must contain at least one fold.")
+            for train, valid in folds:
+                train, valid = np.asarray(train), np.asarray(valid)
+                for rows in (train, valid):
+                    if (rows.ndim != 1 or not len(rows) or rows.dtype.kind not in "iu"
+                            or len(np.unique(rows)) != len(rows)
+                            or rows.min() < 0 or rows.max() >= len(p)):
+                        raise ValueError("cv_splits indices must be unique bounded integer positions.")
+                if set(train) & set(valid) or seen & set(valid):
+                    raise ValueError("cv_splits train/valid must be disjoint with unique validation rows.")
+                if np.bincount(y[train], minlength=len(classes)).min() < 2:
+                    raise ValueError("cv_splits training needs at least two labels per class.")
+                seen.update(valid)
                 for j, method in enumerate(candidates):
                     oof[valid, j] = _fit_mapping(method, p[train], y[train])(p[valid])
-            scores = np.array([loss(oof[:, j], y) for j in range(len(candidates))])
+            observed = np.array(sorted(seen))
+            oof, selection_y = oof[observed], y[observed]
+            scores = np.array([loss(oof[:, j], selection_y) for j in range(len(candidates))])
             weights = np.zeros(len(candidates))
             if self.method == "conventional_policy":
                 weights[scores.argmin()] = 1
+                if weights[0] == 1:
+                    fallback = "cross_validation_favors_raw"
             else:
                 # Frozen raw-centred regularization; no test-informed tuning.
                 prior = np.zeros(len(candidates))
                 prior[0] = 1
                 def objective(w):
-                    return loss(np.einsum("nmk,m->nk", oof, w), y) + .02 * ((w-prior)**2).sum()
+                    return loss(np.einsum("nmk,m->nk", oof, w), selection_y) + .02 * ((w-prior)**2).sum()
                 fit = minimize(objective, prior, method="SLSQP",
                                bounds=[(0, 1)] * len(candidates),
                                constraints={"type": "eq", "fun": lambda w: w.sum()-1},
@@ -190,7 +216,8 @@ class ProbabilityCalibrator:
             def mapping(q):
                 return safe(sum(w * m(q) for w, m in zip(weights, mappings)))
             details = {"candidates": candidates, "oof_log_loss": scores.tolist(),
-                       "weights": weights.tolist(), "folds": 3}
+                       "weights": weights.tolist(), "folds": len(folds),
+                       "selection_rows": len(observed)}
         else:
             mapping = _fit_mapping(self.method, p, y)
         # Publish state atomically after all checks/optimizations succeed.
@@ -229,12 +256,13 @@ class CalibratedPredictor:
             raise ValueError("Provider probabilities must retain the query index.")
         return p
 
-    def fit(self, X_calibration, y_calibration):
+    def fit(self, X_calibration, y_calibration, *, regime="iid", cv_splits=None):
         # Reject overlap before invoking a provider (which might be hosted).
         if len(X_calibration.index.intersection(pd.Index(self.model_fit_ids))):
             raise ValueError("Model fit and calibration rows must be disjoint.")
         self.calibrator.fit(self._predict(X_calibration), y_calibration,
-                            model_fit_ids=self.model_fit_ids)
+                            model_fit_ids=self.model_fit_ids, regime=regime,
+                            cv_splits=cv_splits)
         return self
 
     def predict_proba(self, X_query):
