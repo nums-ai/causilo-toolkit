@@ -1,0 +1,18 @@
+version: 2
+environment:
+  name: tabular-eval-runtime:v1
+workspace: /workspace
+results: /results
+storage:
+  workspace_gib: 8
+env:
+  OMP_NUM_THREADS: "2"
+  OPENBLAS_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+requires:
+  files:
+    - src/tfm_toolkit/tools/evaluation/label_error_detection/pool_probe.py
+command:
+  - /opt/tabular-eval/runtime/controller/bin/python
+  - -I
+  - src/tfm_toolkit/tools/evaluation/label_error_detection/pool_probe.py

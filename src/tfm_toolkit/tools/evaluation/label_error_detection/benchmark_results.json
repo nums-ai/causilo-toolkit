@@ -1,0 +1,1089 @@
+{
+  "report_version": 1,
+  "scope": "partial actual controlled-noise measurements only; frozen v0 has no demonstrated adoption gain",
+  "protocol_sha256": "a21632f97b7d3f0181a996ded1ca07effc553a89c0b9a4ab965568d74515f6ed",
+  "aqua_revision": "84d3abd1c6e64b09057de854c4f908e733598457",
+  "cleanlab_version": "2.9.0",
+  "candidate": "frozen class-threshold-normalized alternative evidence v0",
+  "complete_cells": [
+    {
+      "metadata": {
+        "backend": "kumo_tabular",
+        "dataset": "car_evaluation",
+        "mechanism": "uniform",
+        "nominal_rate": 0.15,
+        "seed": 42,
+        "model_version": "0.3.0",
+        "execution_mode": {
+          "device": "cuda:0",
+          "seed": 42,
+          "n_estimators": 8
+        },
+        "hardware_device": "NVIDIA H100 80GB HBM3",
+        "manifest_sha256": "bd9a225899373c970dc629db40f376c1c198c6bd13febaf1f19b209cfea554a2",
+        "split_sha256": "ff519085e19caac11d4bcb06dfae2a1a93f8c65f31c40db9d5d10984536d7078",
+        "oof_cache_sha256": "a3213405be4576670dedef5dc953afbf61429511c570445efc04189e61e60056",
+        "noise_artifact_sha256": "769b20173b3e7f3db477ced7d3a65233b1dbb849e57173193aca12d0b52fc553",
+        "source_receipt_sha256": "82c60532564914ed357e682dd9311d3338ef378807bcbf57cccc66c27d411bff",
+        "inference_job_id": "4586",
+        "evaluation_job_id": "4599",
+        "inference_cpus": 10,
+        "evaluation_cpus": 2,
+        "evaluation_versions": {
+          "numpy": "2.5.5",
+          "pandas": "3.1.2",
+          "scikit-learn": "1.7.2",
+          "cleanlab": "2.9.0"
+        },
+        "evaluation_commit": "4a68917e9adc4f87ab1b4f502a80d589518a78e1",
+        "inference_commit": "4be027a221267f820b19d26eb81eb2c612a7b494",
+        "runtime_versions": {
+          "torch": "2.15.0"
+        },
+        "checkpoint_identity": {
+          "revision": "3c3e10bbdb590ace29e7026847f92db3c603096d",
+          "sha256": "1ff91f484e19021aaf7d9eff6cc07e6d95a60b4aaad473e83e2ab2c3bfd2b617",
+          "config_sha256": "de7d618ec4019293e976e37371612ff9b8e71c22336c463a7225b0f130e78318"
+        }
+      },
+      "training_rows": 1468,
+      "review_budget": 20,
+      "realized_flip_rate": 0.15258855585831063,
+      "arms": {
+        "candidate": {
+          "errors_per_100_reviews": 85.0,
+          "injected_error_ap": 0.9174985308462177,
+          "review_coverage": 0.013623978201634877,
+          "planted_error_recall": 0.07589285714285714,
+          "ranking_seconds": 0.0018208320252597332,
+          "pipeline_seconds": 5.014354427810758,
+          "downstream_log_loss": 0.2936758435459399,
+          "downstream_fit_and_prediction_seconds": 2.7648247350007296,
+          "review_budget": 20,
+          "corrected_planted_labels": 17
+        },
+        "cleanlab_self_confidence": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.998953944356455,
+          "review_coverage": 0.013623978201634877,
+          "planted_error_recall": 0.08928571428571429,
+          "ranking_seconds": 0.00036673620343208313,
+          "pipeline_seconds": 5.012141505256295,
+          "downstream_log_loss": 0.29449911534864104,
+          "downstream_fit_and_prediction_seconds": 2.8188140890561044,
+          "review_budget": 20,
+          "corrected_planted_labels": 20
+        },
+        "cleanlab_normalized_margin": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9966858507039178,
+          "review_coverage": 0.013623978201634877,
+          "planted_error_recall": 0.08928571428571429,
+          "ranking_seconds": 0.0005155336111783981,
+          "pipeline_seconds": 5.012234491761774,
+          "downstream_log_loss": 0.28662127186812786,
+          "downstream_fit_and_prediction_seconds": 2.8147803298197687,
+          "review_budget": 20,
+          "corrected_planted_labels": 20
+        },
+        "cleanlab_confident_learning_self_confidence": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9972634607794385,
+          "review_coverage": 0.013623978201634877,
+          "planted_error_recall": 0.08928571428571429,
+          "ranking_seconds": 0.0025322306901216507,
+          "pipeline_seconds": 5.014423497952521,
+          "downstream_log_loss": 0.29449911534864104,
+          "downstream_fit_and_prediction_seconds": 2.840940001886338,
+          "review_budget": 20,
+          "corrected_planted_labels": 20
+        },
+        "catboost_cleanlab": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9828119040366622,
+          "review_coverage": 0.013623978201634877,
+          "planted_error_recall": 0.08928571428571429,
+          "ranking_seconds": 0.0024028541520237923,
+          "pipeline_seconds": 6.465661258902401,
+          "downstream_log_loss": 0.27698452606735563,
+          "downstream_fit_and_prediction_seconds": 2.770938416942954,
+          "review_budget": 20,
+          "corrected_planted_labels": 20
+        },
+        "aqua_simifeat": {
+          "errors_per_100_reviews": 65.0,
+          "injected_error_ap": 0.3604443455518208,
+          "review_coverage": 0.013623978201634877,
+          "planted_error_recall": 0.05803571428571429,
+          "ranking_seconds": 2.7900096029043198e-05,
+          "pipeline_seconds": 56.57363275997341,
+          "downstream_log_loss": 0.28517604052792755,
+          "downstream_fit_and_prediction_seconds": 2.858348730020225,
+          "review_budget": 20,
+          "corrected_planted_labels": 13,
+          "exact_recipe_verified": true
+        }
+      },
+      "references": {
+        "reference_noisy": {
+          "downstream_log_loss": 0.2989469911195636,
+          "downstream_fit_and_prediction_seconds": 2.8189447298645973
+        },
+        "reference_original": {
+          "downstream_log_loss": 0.07595613163397968,
+          "downstream_fit_and_prediction_seconds": 2.892538015730679
+        }
+      },
+      "cold_timing_verification": "declared historical review",
+      "pipeline_timing_definition": "original retained cold-run pipeline times for backend/CatBoost arms; SimiFeat retained reference pipeline; downstream corrections measured in replay job",
+      "reviewed_record_sha256": "ed85d55c0cd9b2dd2e2c9cf306f6b89b508a417747071d2c2dc6e4602c47f4f2",
+      "simifeat_provenance": {
+        "aqua_revision": "84d3abd1c6e64b09057de854c4f908e733598457",
+        "recipe_version": "aqua-tabular-reference-v1",
+        "model_config": {
+          "epochs": 200,
+          "batch_size": 64,
+          "lr": 0.001,
+          "lr_drops": [],
+          "layers": [
+            10
+          ],
+          "p": 0.0,
+          "input_dim": 6
+        },
+        "simifeat_config": {
+          "noise_type": "instance",
+          "k": 10,
+          "noise_rate": 0.0,
+          "seed": 1,
+          "G": 10,
+          "cnt": 3000,
+          "max_iter": 1000,
+          "local": false,
+          "loss": "fw",
+          "num_epoch": 1,
+          "min_similarity": 0.45,
+          "Tii_offset": 2.5,
+          "method": "both"
+        },
+        "device": "cuda:0",
+        "cpus": 6,
+        "versions": {
+          "numpy": "1.26.4",
+          "pandas": "2.2.3",
+          "scipy": "1.11.4",
+          "scikit-learn": "1.3.2",
+          "torch": "2.14.1",
+          "torchvision": "0.29.2"
+        },
+        "git_commit": "b3745224ca180a8a925c33f19f7e4129900a9b7b",
+        "job_id": "4578",
+        "reference_checkpoint_sha256": "08fd837887192e40df1bb7304b439e3d6944da82fb5ff864758ed0491598da25",
+        "tie_policy": "flagged first, stable source input order",
+        "timing_note": "Historical Car artifact boundary includes validation; retained unchanged and reported separately."
+      },
+      "historical_timing_review": {
+        "original_record_sha256": "99e858c38bb2589962d62ced3ccf508360880676fc26622e9e7d097f761bf643",
+        "basis": "Original job4586 cold-run result/cache binding and exact retained arm times; SimiFeat job4578 time; CPU replay4599 correction/checkpoint proof",
+        "annotation_scope": "derived review metadata; original retained producer record unchanged"
+      }
+    },
+    {
+      "metadata": {
+        "backend": "causilo",
+        "dataset": "mushrooms",
+        "mechanism": "uniform",
+        "nominal_rate": 0.15,
+        "seed": 42,
+        "model_version": "1.5.1",
+        "execution_mode": {
+          "device": "cuda:0",
+          "seed": 42,
+          "n_estimators": 8
+        },
+        "hardware_device": "NVIDIA H100 80GB HBM3",
+        "manifest_sha256": "dfe6efeba16cafed9f9985f8634e3e011be0b062827b3ab080a1fe980eb63875",
+        "split_sha256": "ae7034b9ce107e8b7506cf1ded4bcee354232436256102ce2d444d400cb675ef",
+        "oof_cache_sha256": "b0bda94ab83596cb373158b8bb5a5c4fcc01cfcffb4d76349ca6ecc52c571c62",
+        "noise_artifact_sha256": "b9288faea663a54a18261839a2415224b5c280b4aa15905495163ed55aceca57",
+        "source_receipt_sha256": "01cf58470f83e6fb914d8315926d18660628df5b110ad6f2e68aeab1c28cf176",
+        "inference_job_id": "4602",
+        "evaluation_job_id": "4602",
+        "inference_cpus": 6,
+        "evaluation_cpus": 6,
+        "evaluation_versions": {
+          "numpy": "2.5.5",
+          "pandas": "3.1.2",
+          "scikit-learn": "1.7.2",
+          "cleanlab": "2.9.0"
+        },
+        "evaluation_commit": "b1fac1b6a138b2de5b02eecfb08bd27e1713031b",
+        "inference_commit": "b1fac1b6a138b2de5b02eecfb08bd27e1713031b",
+        "runtime_versions": {
+          "torch": "2.15.0"
+        },
+        "checkpoint_identity": {
+          "repository": "nums-ai/causilo-1.5",
+          "revision": "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
+        }
+      },
+      "training_rows": 6905,
+      "review_budget": 70,
+      "realized_flip_rate": 0.14829833454018826,
+      "arms": {
+        "candidate": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 1.0,
+          "review_coverage": 0.010137581462708182,
+          "planted_error_recall": 0.068359375,
+          "ranking_seconds": 0.0043505653738975525,
+          "pipeline_seconds": 14.853160524740815,
+          "downstream_log_loss": 0.15214148981853357,
+          "downstream_fit_and_prediction_seconds": 1.9972379822283983,
+          "review_budget": 70,
+          "corrected_planted_labels": 70
+        },
+        "cleanlab_self_confidence": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 1.0,
+          "review_coverage": 0.010137581462708182,
+          "planted_error_recall": 0.068359375,
+          "ranking_seconds": 0.0015355292707681656,
+          "pipeline_seconds": 14.850345488637686,
+          "downstream_log_loss": 0.15214148981853357,
+          "downstream_fit_and_prediction_seconds": 2.0059094671159983,
+          "review_budget": 70,
+          "corrected_planted_labels": 70
+        },
+        "cleanlab_normalized_margin": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 1.0,
+          "review_coverage": 0.010137581462708182,
+          "planted_error_recall": 0.068359375,
+          "ranking_seconds": 0.0016613472253084183,
+          "pipeline_seconds": 14.850471306592226,
+          "downstream_log_loss": 0.15214148981853357,
+          "downstream_fit_and_prediction_seconds": 1.9952080510556698,
+          "review_budget": 70,
+          "corrected_planted_labels": 70
+        },
+        "cleanlab_confident_learning_self_confidence": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 1.0,
+          "review_coverage": 0.010137581462708182,
+          "planted_error_recall": 0.068359375,
+          "ranking_seconds": 0.008049944415688515,
+          "pipeline_seconds": 14.856859903782606,
+          "downstream_log_loss": 0.15214148981853357,
+          "downstream_fit_and_prediction_seconds": 1.99617462977767,
+          "review_budget": 70,
+          "corrected_planted_labels": 70
+        },
+        "catboost_cleanlab": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.999964408738606,
+          "review_coverage": 0.010137581462708182,
+          "planted_error_recall": 0.068359375,
+          "ranking_seconds": 0.008115161210298538,
+          "pipeline_seconds": 10.72412147000432,
+          "downstream_log_loss": 0.15227243033674911,
+          "downstream_fit_and_prediction_seconds": 2.0161644369363785,
+          "review_budget": 70,
+          "corrected_planted_labels": 70
+        },
+        "aqua_simifeat": {
+          "errors_per_100_reviews": 15.714285714285714,
+          "injected_error_ap": 0.14829833454018826,
+          "review_coverage": 0.010137581462708182,
+          "planted_error_recall": 0.0107421875,
+          "ranking_seconds": 1.899339258670807e-05,
+          "pipeline_seconds": 12.370187615975738,
+          "downstream_log_loss": 0.1626806953198622,
+          "downstream_fit_and_prediction_seconds": 2.049736224114895,
+          "review_budget": 70,
+          "corrected_planted_labels": 11,
+          "exact_recipe_verified": true
+        }
+      },
+      "references": {
+        "reference_noisy": {
+          "downstream_log_loss": 0.16377973533800988,
+          "downstream_fit_and_prediction_seconds": 2.0037311036139727
+        },
+        "reference_original": {
+          "downstream_log_loss": 0.0005546226975805722,
+          "downstream_fit_and_prediction_seconds": 1.9749456364661455
+        }
+      },
+      "cold_timing_verification": "declared historical review",
+      "pipeline_timing_definition": "source preparation + fold preparation + original OOF generation + ranking; environment setup, serialization and evaluator AP excluded",
+      "reviewed_record_sha256": "3b7cc0916be5e0f1e2fa04e7c59095593245a9f52e5930328d2622b3ac78da9a",
+      "simifeat_provenance": {
+        "aqua_revision": "84d3abd1c6e64b09057de854c4f908e733598457",
+        "recipe_version": "aqua-tabular-reference-v1",
+        "model_config": {
+          "epochs": 15,
+          "batch_size": 64,
+          "lr": 0.001,
+          "lr_drops": [],
+          "layers": [],
+          "p": 0.0,
+          "input_dim": 22
+        },
+        "simifeat_config": {
+          "noise_type": "instance",
+          "k": 10,
+          "noise_rate": 0.0,
+          "seed": 1,
+          "G": 10,
+          "cnt": 3000,
+          "max_iter": 1000,
+          "local": false,
+          "loss": "fw",
+          "num_epoch": 1,
+          "min_similarity": 0.45,
+          "Tii_offset": 2.5,
+          "method": "both"
+        },
+        "device": "cuda:0",
+        "cpus": 6,
+        "versions": {
+          "numpy": "1.26.4",
+          "pandas": "2.2.3",
+          "scipy": "1.11.4",
+          "scikit-learn": "1.3.2",
+          "torch": "2.14.1",
+          "torchvision": "0.29.2"
+        },
+        "git_commit": "b1fac1b6a138b2de5b02eecfb08bd27e1713031b",
+        "job_id": "4602",
+        "reference_checkpoint_sha256": "1ec19ec4e652653075b2f9bc32dda363a995ef463a4287ebaef6da5c5ba5a698",
+        "tie_policy": "flagged first, stable source input order",
+        "timing_definition": "data/source/preprocessing plus model training and ranking; artifact validation excluded"
+      },
+      "historical_timing_review": {
+        "original_record_sha256": "07808790eebbdc8d94b1b0cc63b0ad03a972aedcc171476756f05eb3c73ab810",
+        "basis": "Completed original job4602 source, original cold result/cache binding, component definition and scheduler exit0 checked",
+        "annotation_scope": "derived review metadata; original retained producer record unchanged"
+      }
+    },
+    {
+      "metadata": {
+        "backend": "causilo",
+        "dataset": "adult",
+        "mechanism": "class_dependent",
+        "nominal_rate": 0.15,
+        "seed": 42,
+        "model_version": "1.5.1",
+        "execution_mode": {
+          "device": "cuda:0",
+          "seed": 42,
+          "n_estimators": 8
+        },
+        "hardware_device": "NVIDIA H100 80GB HBM3",
+        "manifest_sha256": "ddf0b798481be9dfc4c1dd0d4e37f6b4dd7f6ac642408501e6ca3456b1a0894a",
+        "split_sha256": "6ebdd4427598824f676c828c26aedb0d087ea71fd880a491e4ae462a68e37ee2",
+        "oof_cache_sha256": "3229d16265f2d037aaf7cd84db1dc1a0c0fed87f604986f73b071bb3c88272c7",
+        "noise_artifact_sha256": "dcb3961c4e8730e06bd514af8b910d337ddb2221f91f9d1e9205b07bb7cdbbaa",
+        "source_receipt_sha256": "17d315dacf13ee3344e829c5dd6a56226f2d79af93a8f37b3a625bbbd3284917",
+        "inference_job_id": "4621",
+        "evaluation_job_id": "4621",
+        "inference_cpus": 6,
+        "evaluation_cpus": 6,
+        "evaluation_versions": {
+          "numpy": "2.5.5",
+          "pandas": "3.1.2",
+          "scikit-learn": "1.7.2",
+          "cleanlab": "2.9.0"
+        },
+        "evaluation_commit": "b573e92deea9f3bd3076f96096949e5241e889b6",
+        "inference_commit": "b573e92deea9f3bd3076f96096949e5241e889b6",
+        "runtime_versions": {
+          "torch": "2.15.0"
+        },
+        "checkpoint_identity": {
+          "repository": "nums-ai/causilo-1.5",
+          "revision": "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
+        }
+      },
+      "training_rows": 32561,
+      "review_budget": 200,
+      "realized_flip_rate": 0.14947329627468445,
+      "arms": {
+        "candidate": {
+          "errors_per_100_reviews": 99.0,
+          "injected_error_ap": 0.7347187186480549,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.040682145058557634,
+          "ranking_seconds": 0.018039634451270103,
+          "pipeline_seconds": 35.02921848744154,
+          "downstream_log_loss": 0.35408800650206185,
+          "downstream_fit_and_prediction_seconds": 3.9292826019227505,
+          "review_budget": 200,
+          "corrected_planted_labels": 198
+        },
+        "cleanlab_self_confidence": {
+          "errors_per_100_reviews": 99.5,
+          "injected_error_ap": 0.7747308501599615,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.040887610437641254,
+          "ranking_seconds": 0.0072676315903663635,
+          "pipeline_seconds": 35.018446484580636,
+          "downstream_log_loss": 0.3565659045145837,
+          "downstream_fit_and_prediction_seconds": 3.9484932608902454,
+          "review_budget": 200,
+          "corrected_planted_labels": 199
+        },
+        "cleanlab_normalized_margin": {
+          "errors_per_100_reviews": 99.5,
+          "injected_error_ap": 0.7747308501599615,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.040887610437641254,
+          "ranking_seconds": 0.007999096065759659,
+          "pipeline_seconds": 35.01917794905603,
+          "downstream_log_loss": 0.3565659045145837,
+          "downstream_fit_and_prediction_seconds": 3.952916359528899,
+          "review_budget": 200,
+          "corrected_planted_labels": 199
+        },
+        "cleanlab_confident_learning_self_confidence": {
+          "errors_per_100_reviews": 99.5,
+          "injected_error_ap": 0.7813563335425839,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.040887610437641254,
+          "ranking_seconds": 0.03371674567461014,
+          "pipeline_seconds": 35.04489559866488,
+          "downstream_log_loss": 0.3565659045145837,
+          "downstream_fit_and_prediction_seconds": 3.9709278549999,
+          "review_budget": 200,
+          "corrected_planted_labels": 199
+        },
+        "catboost_cleanlab": {
+          "errors_per_100_reviews": 96.5,
+          "injected_error_ap": 0.7521168737515155,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.03965481816313951,
+          "ranking_seconds": 0.033752962946891785,
+          "pipeline_seconds": 20.82451317086816,
+          "downstream_log_loss": 0.35586676073891527,
+          "downstream_fit_and_prediction_seconds": 3.9211160205304623,
+          "review_budget": 200,
+          "corrected_planted_labels": 193
+        },
+        "aqua_simifeat": {
+          "errors_per_100_reviews": 16.0,
+          "injected_error_ap": 0.14947329627468445,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.006574892130675981,
+          "ranking_seconds": 5.9876590967178345e-05,
+          "pipeline_seconds": 35.05422448180616,
+          "downstream_log_loss": 0.3620978148081182,
+          "downstream_fit_and_prediction_seconds": 3.9678003806620836,
+          "review_budget": 200,
+          "corrected_planted_labels": 32,
+          "exact_recipe_verified": true
+        }
+      },
+      "references": {
+        "reference_noisy": {
+          "downstream_log_loss": 0.362925722582377,
+          "downstream_fit_and_prediction_seconds": 3.9283528458327055
+        },
+        "reference_original": {
+          "downstream_log_loss": 0.27787303773186295,
+          "downstream_fit_and_prediction_seconds": 4.098022265359759
+        }
+      },
+      "cold_timing_verification": "native producer flag",
+      "pipeline_timing_definition": "source preparation + fold preparation + original OOF generation + ranking; environment setup, serialization and evaluator AP excluded",
+      "reviewed_record_sha256": "c6964e3a3e7b56fa7b31678ae3cf313346988ab10f98a1e1d354d34d23bfbb1c",
+      "simifeat_provenance": {
+        "aqua_revision": "84d3abd1c6e64b09057de854c4f908e733598457",
+        "recipe_version": "aqua-tabular-reference-v1",
+        "model_config": {
+          "epochs": 15,
+          "batch_size": 64,
+          "lr": 0.001,
+          "lr_drops": [],
+          "layers": [],
+          "p": 0.0,
+          "input_dim": 14
+        },
+        "simifeat_config": {
+          "noise_type": "instance",
+          "k": 10,
+          "noise_rate": 0.0,
+          "seed": 1,
+          "G": 10,
+          "cnt": 3000,
+          "max_iter": 1000,
+          "local": false,
+          "loss": "fw",
+          "num_epoch": 1,
+          "min_similarity": 0.45,
+          "Tii_offset": 2.5,
+          "method": "both"
+        },
+        "device": "cuda:0",
+        "cpus": 6,
+        "versions": {
+          "numpy": "1.26.4",
+          "pandas": "2.2.3",
+          "scipy": "1.11.4",
+          "scikit-learn": "1.3.2",
+          "torch": "2.14.1",
+          "torchvision": "0.29.2"
+        },
+        "git_commit": "b573e92deea9f3bd3076f96096949e5241e889b6",
+        "job_id": "4621",
+        "reference_checkpoint_sha256": "8c1e17af1af8c49e9ea1b23a374de9c54c3135677fb3eaaa215e465e7f5c53bd",
+        "tie_policy": "flagged first, stable source input order",
+        "timing_definition": "data/source/preprocessing plus model training and ranking; artifact validation excluded"
+      }
+    },
+    {
+      "metadata": {
+        "backend": "kumo_tabular",
+        "dataset": "dry_bean",
+        "mechanism": "uniform",
+        "nominal_rate": 0.15,
+        "seed": 42,
+        "model_version": "0.3.0",
+        "execution_mode": {
+          "device": "cuda:0",
+          "seed": 42,
+          "n_estimators": 8
+        },
+        "hardware_device": "NVIDIA H100 80GB HBM3",
+        "manifest_sha256": "9c22c040d63eca64e7cf13b6025e32769d2802230c639ff0da7b091c7248b0a0",
+        "split_sha256": "5ddafd457bf26e128523afbf694bcfa827d28d6227dad96ecd58ef832cc05955",
+        "oof_cache_sha256": "1f4156466b8f0420b083a0bd91a336bae942a4d154a9bdc2dae909c10cd1a035",
+        "noise_artifact_sha256": "7acb092b67c2a98c211ae35ccd4b5fb887781669620e8bba9c4799e1c7de6e55",
+        "source_receipt_sha256": "0e9780bf8f2965dc41056e2464c650ff91f616ae8b99b5462ffa3c677956c315",
+        "inference_job_id": "4632",
+        "evaluation_job_id": "4632",
+        "inference_cpus": 6,
+        "evaluation_cpus": 6,
+        "evaluation_versions": {
+          "numpy": "2.5.5",
+          "pandas": "3.1.2",
+          "scikit-learn": "1.7.2",
+          "cleanlab": "2.9.0"
+        },
+        "evaluation_commit": "3a24b2e4b2879d6c5d7fb13a91482275ce1f3fdc",
+        "inference_commit": "3a24b2e4b2879d6c5d7fb13a91482275ce1f3fdc",
+        "runtime_versions": {
+          "torch": "2.15.0"
+        },
+        "checkpoint_identity": {
+          "revision": "3c3e10bbdb590ace29e7026847f92db3c603096d",
+          "sha256": "1ff91f484e19021aaf7d9eff6cc07e6d95a60b4aaad473e83e2ab2c3bfd2b617",
+          "config_sha256": "de7d618ec4019293e976e37371612ff9b8e71c22336c463a7225b0f130e78318"
+        }
+      },
+      "training_rows": 11569,
+      "review_budget": 116,
+      "realized_flip_rate": 0.1473766099057827,
+      "arms": {
+        "candidate": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9515850409940823,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.06803519061583578,
+          "ranking_seconds": 0.010411156341433525,
+          "pipeline_seconds": 12.913231898099184,
+          "downstream_log_loss": 0.32633143686862076,
+          "downstream_fit_and_prediction_seconds": 1.7779461648315191,
+          "review_budget": 116,
+          "corrected_planted_labels": 116
+        },
+        "cleanlab_self_confidence": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9812964900002692,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.06803519061583578,
+          "ranking_seconds": 0.002575349062681198,
+          "pipeline_seconds": 12.905396090820432,
+          "downstream_log_loss": 0.3258922083361184,
+          "downstream_fit_and_prediction_seconds": 1.786954713985324,
+          "review_budget": 116,
+          "corrected_planted_labels": 116
+        },
+        "cleanlab_normalized_margin": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9647707079711194,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.06803519061583578,
+          "ranking_seconds": 0.0034961216151714325,
+          "pipeline_seconds": 12.906316863372922,
+          "downstream_log_loss": 0.3256085380742927,
+          "downstream_fit_and_prediction_seconds": 1.7871871516108513,
+          "review_budget": 116,
+          "corrected_planted_labels": 116
+        },
+        "cleanlab_confident_learning_self_confidence": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9748449996289738,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.06803519061583578,
+          "ranking_seconds": 0.014389075338840485,
+          "pipeline_seconds": 12.917209817096591,
+          "downstream_log_loss": 0.32573877038059684,
+          "downstream_fit_and_prediction_seconds": 1.7816701363772154,
+          "review_budget": 116,
+          "corrected_planted_labels": 116
+        },
+        "catboost_cleanlab": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9730547576615519,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.06803519061583578,
+          "ranking_seconds": 0.01456800103187561,
+          "pipeline_seconds": 12.329821821302176,
+          "downstream_log_loss": 0.3251807152262773,
+          "downstream_fit_and_prediction_seconds": 1.8144412357360125,
+          "review_budget": 116,
+          "corrected_planted_labels": 116
+        },
+        "aqua_simifeat": {
+          "errors_per_100_reviews": 86.20689655172414,
+          "injected_error_ap": 0.43243238043109766,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.05865102639296188,
+          "ranking_seconds": 0.0001433584839105606,
+          "pipeline_seconds": 28.891811441630125,
+          "downstream_log_loss": 0.327829881581257,
+          "downstream_fit_and_prediction_seconds": 1.7804913595318794,
+          "review_budget": 116,
+          "corrected_planted_labels": 100,
+          "exact_recipe_verified": true
+        }
+      },
+      "references": {
+        "reference_noisy": {
+          "downstream_log_loss": 0.33868212439706175,
+          "downstream_fit_and_prediction_seconds": 1.7772280648350716
+        },
+        "reference_original": {
+          "downstream_log_loss": 0.19470275547500823,
+          "downstream_fit_and_prediction_seconds": 1.809204213321209
+        }
+      },
+      "cold_timing_verification": "native producer flag",
+      "pipeline_timing_definition": "source preparation + fold preparation + original OOF generation + ranking; environment setup, serialization and evaluator AP excluded",
+      "reviewed_record_sha256": "9786afaa11677d0fd57fe7d92a9840173c3b525d16e3e1f76810ae9262af8c47",
+      "simifeat_provenance": {
+        "aqua_revision": "84d3abd1c6e64b09057de854c4f908e733598457",
+        "recipe_version": "aqua-tabular-reference-v1",
+        "model_config": {
+          "epochs": 15,
+          "batch_size": 64,
+          "lr": 0.001,
+          "lr_drops": [],
+          "layers": [],
+          "p": 0.0,
+          "input_dim": 16
+        },
+        "simifeat_config": {
+          "noise_type": "instance",
+          "k": 10,
+          "noise_rate": 0.0,
+          "seed": 1,
+          "G": 10,
+          "cnt": 3000,
+          "max_iter": 1000,
+          "local": false,
+          "loss": "fw",
+          "num_epoch": 1,
+          "min_similarity": 0.45,
+          "Tii_offset": 2.5,
+          "method": "both"
+        },
+        "device": "cuda:0",
+        "cpus": 6,
+        "versions": {
+          "numpy": "1.26.4",
+          "pandas": "2.2.3",
+          "scipy": "1.11.4",
+          "scikit-learn": "1.3.2",
+          "torch": "2.14.1",
+          "torchvision": "0.29.2"
+        },
+        "git_commit": "3a24b2e4b2879d6c5d7fb13a91482275ce1f3fdc",
+        "job_id": "4632",
+        "reference_checkpoint_sha256": "5b5c3faee7585484024aeafcf32ffc4233df2087f7c58d7472e91ac9e0ee5690",
+        "tie_policy": "flagged first, stable source input order",
+        "timing_definition": "data/source/preprocessing plus model training and ranking; artifact validation excluded"
+      }
+    },
+    {
+      "metadata": {
+        "backend": "causilo",
+        "dataset": "dry_bean",
+        "mechanism": "uniform",
+        "nominal_rate": 0.15,
+        "seed": 42,
+        "model_version": "1.5.1",
+        "execution_mode": {
+          "device": "cuda:0",
+          "seed": 42,
+          "n_estimators": 8
+        },
+        "hardware_device": "NVIDIA H100 80GB HBM3",
+        "manifest_sha256": "9c22c040d63eca64e7cf13b6025e32769d2802230c639ff0da7b091c7248b0a0",
+        "split_sha256": "5ddafd457bf26e128523afbf694bcfa827d28d6227dad96ecd58ef832cc05955",
+        "oof_cache_sha256": "8de24ab9e309f1ef2a0357abc4248c3dedd105aa04b7daa0a5ee560db94f7138",
+        "noise_artifact_sha256": "c410519eb3b52089f3e0dfb2934e021e5fe2c1cd14e2863dbd07540233ad1744",
+        "source_receipt_sha256": "27d7d90eb70f881cc24a408349211b40718bc4f3f3aa36a005b1d48ad9465db8",
+        "inference_job_id": "4634",
+        "evaluation_job_id": "4634",
+        "inference_cpus": 6,
+        "evaluation_cpus": 6,
+        "evaluation_versions": {
+          "numpy": "2.5.5",
+          "pandas": "3.1.2",
+          "scikit-learn": "1.7.2",
+          "cleanlab": "2.9.0"
+        },
+        "evaluation_commit": "26c736dcfe33139f1299c42dca70521a83caa4c6",
+        "inference_commit": "26c736dcfe33139f1299c42dca70521a83caa4c6",
+        "runtime_versions": {
+          "torch": "2.15.0"
+        },
+        "checkpoint_identity": {
+          "repository": "nums-ai/causilo-1.5",
+          "revision": "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
+        }
+      },
+      "training_rows": 11569,
+      "review_budget": 116,
+      "realized_flip_rate": 0.1473766099057827,
+      "arms": {
+        "candidate": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.958433762656053,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.06803519061583578,
+          "ranking_seconds": 0.007651995867490768,
+          "pipeline_seconds": 22.03179589472711,
+          "downstream_log_loss": 0.32730657402029156,
+          "downstream_fit_and_prediction_seconds": 1.7787645552307367,
+          "review_budget": 116,
+          "corrected_planted_labels": 116
+        },
+        "cleanlab_self_confidence": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9829052085112273,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.06803519061583578,
+          "ranking_seconds": 0.0026004165410995483,
+          "pipeline_seconds": 22.02674431540072,
+          "downstream_log_loss": 0.3265956584418227,
+          "downstream_fit_and_prediction_seconds": 1.7819582168012857,
+          "review_budget": 116,
+          "corrected_planted_labels": 116
+        },
+        "cleanlab_normalized_margin": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9667871866389928,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.06803519061583578,
+          "ranking_seconds": 0.0035612359642982483,
+          "pipeline_seconds": 22.02770513482392,
+          "downstream_log_loss": 0.32500853620738696,
+          "downstream_fit_and_prediction_seconds": 1.7787031587213278,
+          "review_budget": 116,
+          "corrected_planted_labels": 116
+        },
+        "cleanlab_confident_learning_self_confidence": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9759795001917956,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.06803519061583578,
+          "ranking_seconds": 0.01462312787771225,
+          "pipeline_seconds": 22.038767026737332,
+          "downstream_log_loss": 0.3265956584418227,
+          "downstream_fit_and_prediction_seconds": 1.770738260820508,
+          "review_budget": 116,
+          "corrected_planted_labels": 116
+        },
+        "catboost_cleanlab": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.9730547576615519,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.06803519061583578,
+          "ranking_seconds": 0.014810310676693916,
+          "pipeline_seconds": 12.277129869908094,
+          "downstream_log_loss": 0.3251807152262773,
+          "downstream_fit_and_prediction_seconds": 1.7800962775945663,
+          "review_budget": 116,
+          "corrected_planted_labels": 116
+        },
+        "aqua_simifeat": {
+          "errors_per_100_reviews": 86.20689655172414,
+          "injected_error_ap": 0.43243238043109766,
+          "review_coverage": 0.010026795747255597,
+          "planted_error_recall": 0.05865102639296188,
+          "ranking_seconds": 0.00012466497719287872,
+          "pipeline_seconds": 28.64848410151899,
+          "downstream_log_loss": 0.327829881581257,
+          "downstream_fit_and_prediction_seconds": 1.774563143029809,
+          "review_budget": 116,
+          "corrected_planted_labels": 100,
+          "exact_recipe_verified": true
+        }
+      },
+      "references": {
+        "reference_noisy": {
+          "downstream_log_loss": 0.33868212439706175,
+          "downstream_fit_and_prediction_seconds": 1.7766741104424
+        },
+        "reference_original": {
+          "downstream_log_loss": 0.19470275547500823,
+          "downstream_fit_and_prediction_seconds": 1.8009469788521528
+        }
+      },
+      "cold_timing_verification": "native producer flag",
+      "pipeline_timing_definition": "source preparation + fold preparation + original OOF generation + ranking; environment setup, serialization and evaluator AP excluded",
+      "reviewed_record_sha256": "f55c277bc5992884053c63f0dd92a7c400f479113b7ff49534a647c15c832335",
+      "simifeat_provenance": {
+        "aqua_revision": "84d3abd1c6e64b09057de854c4f908e733598457",
+        "recipe_version": "aqua-tabular-reference-v1",
+        "model_config": {
+          "epochs": 15,
+          "batch_size": 64,
+          "lr": 0.001,
+          "lr_drops": [],
+          "layers": [],
+          "p": 0.0,
+          "input_dim": 16
+        },
+        "simifeat_config": {
+          "noise_type": "instance",
+          "k": 10,
+          "noise_rate": 0.0,
+          "seed": 1,
+          "G": 10,
+          "cnt": 3000,
+          "max_iter": 1000,
+          "local": false,
+          "loss": "fw",
+          "num_epoch": 1,
+          "min_similarity": 0.45,
+          "Tii_offset": 2.5,
+          "method": "both"
+        },
+        "device": "cuda:0",
+        "cpus": 6,
+        "versions": {
+          "numpy": "1.26.4",
+          "pandas": "2.2.3",
+          "scipy": "1.11.4",
+          "scikit-learn": "1.3.2",
+          "torch": "2.14.1",
+          "torchvision": "0.29.2"
+        },
+        "git_commit": "26c736dcfe33139f1299c42dca70521a83caa4c6",
+        "job_id": "4634",
+        "reference_checkpoint_sha256": "af5cafc82d75453555c4a08b0015cb310a0a5f2699a184512fb127ab58d7daeb",
+        "tie_policy": "flagged first, stable source input order",
+        "timing_definition": "data/source/preprocessing plus model training and ranking; artifact validation excluded"
+      }
+    },
+    {
+      "metadata": {
+        "backend": "causilo",
+        "dataset": "adult",
+        "mechanism": "instance_dependent",
+        "nominal_rate": 0.15,
+        "seed": 42,
+        "model_version": "1.5.1",
+        "execution_mode": {
+          "device": "cuda:0",
+          "seed": 42,
+          "n_estimators": 8
+        },
+        "hardware_device": "NVIDIA H100 80GB HBM3",
+        "manifest_sha256": "ddf0b798481be9dfc4c1dd0d4e37f6b4dd7f6ac642408501e6ca3456b1a0894a",
+        "split_sha256": "bd8aafd55e0dc0b3eabd32daeb9e38410fb9324f9fe4ac81e7dd09e2747cc3dd",
+        "oof_cache_sha256": "000706881a8b050b4e47cbd4aef32e95dcb54d619a178d65b9204d2bca198201",
+        "noise_artifact_sha256": "bd2d8c6ab9800a9f7335c11775f1ce2a54bfbf550d0207bec62968e6a36227e6",
+        "source_receipt_sha256": "9c5db544fc711a0af654295c1161f71e70f22522676f59ffb5625f01abe522ec",
+        "inference_job_id": "4641",
+        "evaluation_job_id": "4641",
+        "inference_cpus": 10,
+        "evaluation_cpus": 10,
+        "evaluation_versions": {
+          "numpy": "2.5.5",
+          "pandas": "3.1.2",
+          "scikit-learn": "1.7.2",
+          "cleanlab": "2.9.0"
+        },
+        "evaluation_commit": "b41ce0569548c6203fb148f6f60a4ac08b3d0225",
+        "inference_commit": "b41ce0569548c6203fb148f6f60a4ac08b3d0225",
+        "runtime_versions": {
+          "torch": "2.15.0"
+        },
+        "checkpoint_identity": {
+          "repository": "nums-ai/causilo-1.5",
+          "revision": "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
+        }
+      },
+      "training_rows": 32561,
+      "review_budget": 200,
+      "realized_flip_rate": 0.19360584748625656,
+      "arms": {
+        "candidate": {
+          "errors_per_100_reviews": 98.5,
+          "injected_error_ap": 0.7172569328795542,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.03125,
+          "ranking_seconds": 0.017765619792044163,
+          "pipeline_seconds": 30.348761931061745,
+          "downstream_log_loss": 0.3960599212221834,
+          "downstream_fit_and_prediction_seconds": 3.1030905679799616,
+          "review_budget": 200,
+          "corrected_planted_labels": 197
+        },
+        "cleanlab_self_confidence": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.8686196422392689,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.031725888324873094,
+          "ranking_seconds": 0.0073319911025464535,
+          "pipeline_seconds": 30.338328302372247,
+          "downstream_log_loss": 0.39550059533575965,
+          "downstream_fit_and_prediction_seconds": 3.134116091299802,
+          "review_budget": 200,
+          "corrected_planted_labels": 200
+        },
+        "cleanlab_normalized_margin": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.8686196422392689,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.031725888324873094,
+          "ranking_seconds": 0.007753023877739906,
+          "pipeline_seconds": 30.33874933514744,
+          "downstream_log_loss": 0.39550059533575965,
+          "downstream_fit_and_prediction_seconds": 3.136657207738608,
+          "review_budget": 200,
+          "corrected_planted_labels": 200
+        },
+        "cleanlab_confident_learning_self_confidence": {
+          "errors_per_100_reviews": 100.0,
+          "injected_error_ap": 0.8673567680729127,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.031725888324873094,
+          "ranking_seconds": 0.033930687233805656,
+          "pipeline_seconds": 30.364926998503506,
+          "downstream_log_loss": 0.39550059533575965,
+          "downstream_fit_and_prediction_seconds": 3.1331515447236598,
+          "review_budget": 200,
+          "corrected_planted_labels": 200
+        },
+        "catboost_cleanlab": {
+          "errors_per_100_reviews": 98.0,
+          "injected_error_ap": 0.8444768657854695,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.031091370558375634,
+          "ranking_seconds": 0.03425527224317193,
+          "pipeline_seconds": 17.430761978030205,
+          "downstream_log_loss": 0.39523403279829505,
+          "downstream_fit_and_prediction_seconds": 3.070167445577681,
+          "review_budget": 200,
+          "corrected_planted_labels": 196
+        },
+        "aqua_simifeat": {
+          "errors_per_100_reviews": 20.0,
+          "injected_error_ap": 0.19360584748625656,
+          "review_coverage": 0.0061423174963913885,
+          "planted_error_recall": 0.006345177664974619,
+          "ranking_seconds": 5.693268030881882e-05,
+          "pipeline_seconds": 29.37683179229498,
+          "downstream_log_loss": 0.4019210374194067,
+          "downstream_fit_and_prediction_seconds": 3.106357601005584,
+          "review_budget": 200,
+          "corrected_planted_labels": 40,
+          "exact_recipe_verified": true
+        }
+      },
+      "references": {
+        "reference_noisy": {
+          "downstream_log_loss": 0.4029612726991682,
+          "downstream_fit_and_prediction_seconds": 3.1378112747333944
+        },
+        "reference_original": {
+          "downstream_log_loss": 0.27787305023754,
+          "downstream_fit_and_prediction_seconds": 3.1940837376751006
+        }
+      },
+      "cold_timing_verification": "native producer flag",
+      "pipeline_timing_definition": "source preparation + fold preparation + original OOF generation + ranking; environment setup, serialization and evaluator AP excluded",
+      "reviewed_record_sha256": "16f5c2f11cdcbdd78ffc10edac737cb11b072934ac8df0a81130d4af90d649b2",
+      "simifeat_provenance": {
+        "aqua_revision": "84d3abd1c6e64b09057de854c4f908e733598457",
+        "recipe_version": "aqua-tabular-reference-v1",
+        "model_config": {
+          "epochs": 15,
+          "batch_size": 64,
+          "lr": 0.001,
+          "lr_drops": [],
+          "layers": [],
+          "p": 0.0,
+          "input_dim": 14
+        },
+        "simifeat_config": {
+          "noise_type": "instance",
+          "k": 10,
+          "noise_rate": 0.0,
+          "seed": 1,
+          "G": 10,
+          "cnt": 3000,
+          "max_iter": 1000,
+          "local": false,
+          "loss": "fw",
+          "num_epoch": 1,
+          "min_similarity": 0.45,
+          "Tii_offset": 2.5,
+          "method": "both"
+        },
+        "device": "cuda:0",
+        "cpus": 10,
+        "versions": {
+          "numpy": "1.26.4",
+          "pandas": "2.2.3",
+          "scipy": "1.11.4",
+          "scikit-learn": "1.3.2",
+          "torch": "2.14.1",
+          "torchvision": "0.29.2"
+        },
+        "git_commit": "b41ce0569548c6203fb148f6f60a4ac08b3d0225",
+        "job_id": "4641",
+        "reference_checkpoint_sha256": "e9522b4334f971baab10836b4486c5386f4e10610d40ac52e64aedaaf5ad9dd1",
+        "tie_policy": "flagged first, stable source input order",
+        "timing_definition": "data/source/preprocessing plus model training and ranking; artifact validation excluded"
+      }
+    }
+  ],
+  "required_cells_total": 432,
+  "measured_cells": 6,
+  "missing_cells": 426,
+  "fixed_comparator": null,
+  "paired_gain": null,
+  "aggregate_status": "not_passed; full grid required before fixed-comparator choice and paired analysis",
+  "human_audit": "source/reviewers unselected; no real-error claim",
+  "adoption_claim": false,
+  "full_goal_complete": false,
+  "not_in_complete_grid": [
+    "Causilo Car4573 negative partial pilot:17/20 versus matchedSC20/20; correction loss1.21% worse, lacking complete comparator receipt",
+    "Historical DryBean4605/4617 missing original preparation timing; preserved unchanged, superseded for coverage by fresh4634"
+  ],
+  "remaining_dependencies": [
+    "COMPAS permission for synthetic corruption",
+    "authorized TabPFN account/checkpoint and model measurements",
+    "independent blinded audit source/two reviewers/third adjudicator",
+    "full matrix execution and a method meeting the unchanged numerical criterion"
+  ],
+  "publication_scope": "aggregate metrics/configuration identities only; no raw rows, labels, features, per-row scores/queues, credentials, local paths or model weights",
+  "reproduction": "See README.md, BACKENDS.md, SOURCE_ACQUISITION.md and studio_pilot.py for pinned source/model recipes and bounded per-cell reproduction. Retain fresh job IDs, source commit, package freezes, source/split hashes and caches; pilot replication cannot certify full adoption."
+}

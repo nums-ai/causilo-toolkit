@@ -1,0 +1,126 @@
+{
+  "source": "https://app.notion.com/p/42f90e8b99738143ba4fde59070dd10a",
+  "aqua_revision": "84d3abd1c6e64b09057de854c4f908e733598457",
+  "datasets": [
+    "credit_fraud",
+    "mushrooms",
+    "adult",
+    "dry_bean",
+    "compas",
+    "car_evaluation"
+  ],
+  "mechanisms": [
+    "uniform",
+    "class_dependent",
+    "asymmetric",
+    "instance_dependent"
+  ],
+  "nominal_rates": [
+    0.05,
+    0.15
+  ],
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "fold_count": 5,
+  "fold_policy": "StratifiedGroupKFold shuffle=true random_state=seed; exact feature hashes are groups",
+  "review_budget": "min(n,200,max(20,ceil(.01*n)))",
+  "cleanlab_version": "2.9.0",
+  "backends": [
+    "causilo",
+    "kumo_tabular",
+    "tabpfn"
+  ],
+  "comparators": [
+    "same_backend_cleanlab_confident_learning_self_confidence",
+    "same_backend_cleanlab_self_confidence",
+    "same_backend_cleanlab_normalized_margin",
+    "catboost_cleanlab",
+    "aqua_simifeat"
+  ],
+  "target_gain_errors_per_100_reviews": 5,
+  "min_datasets_improved": 4,
+  "max_relative_downstream_loss_degradation": 0.01,
+  "real_error_audit": {
+    "status": "source and adjudicators unselected",
+    "required_gain": 5
+  },
+  "unresolved_before_full_run": [
+    "full-dataset source hashes and remaining rights/access receipts",
+    "instance feature recipe model-backed execution verification",
+    "exact SimiFeat Credit Fraud memory allocation",
+    "Kumo and authorized TabPFN measured execution and full coverage"
+  ],
+  "class_dependent_matrix": "column j: cyclic alternative (j+1)%K, flip rate p*(j+1)/frequency_weighted_mean(1..K); original training class frequencies only; no clipping",
+  "noise_source_sha256": {
+    "uniform": {
+      "noise_abc.py": "ee2c04b31c6f7fa84b31007ba9c6ec0da22c2db688a1482d78ef060ba2481ee5",
+      "uniform_noise.py": "54605490511c473bdfe7852637509b3c6db25baff1ab9611f4d027de4c6a71da"
+    },
+    "class_dependent": {
+      "noise_abc.py": "ee2c04b31c6f7fa84b31007ba9c6ec0da22c2db688a1482d78ef060ba2481ee5",
+      "class_dependent_noise.py": "f00ddf55879fb33c3801540a512893461cf56716ee325fb93e337e1fcd9a6d1e"
+    },
+    "asymmetric": {
+      "noise_abc.py": "ee2c04b31c6f7fa84b31007ba9c6ec0da22c2db688a1482d78ef060ba2481ee5",
+      "asymmetric_noise.py": "aadeb6957b868fd13c419e29b5a9967c5e7e1e31e9f0889d59d6d4464307ef8a"
+    },
+    "instance_dependent": {
+      "noise_abc.py": "ee2c04b31c6f7fa84b31007ba9c6ec0da22c2db688a1482d78ef060ba2481ee5",
+      "instance_dependent_noise.py": "16f4b1e4098ec55c77ec128d183aca699b60c4c32220c4e67feacc8757d419ce"
+    }
+  },
+  "reference_source_sha256": {
+    "aqua/configs/__init__.py": "73ec68963f650e6c95130df8e64859555029ef09e3245b36ee74629b56baa86d",
+    "aqua/utils.py": "c0c2054cabdbd8f65401e36d069fac68bb72dcaf8bba2347252cb8b948cdd000",
+    "aqua/data/process_data.py": "cc349af04c9b3cf803a761dd9009a08d5f021fe9a8c1eda2086d9d2acb3cb7e7",
+    "aqua/models/presets.py": "11d227927b6ac1f238a6a0fd0f31f1ee4cc96d908730b30461cb4f7d363fa254",
+    "aqua/models/base_architectures/tabularnet.py": "d13d579ec255f006d5e4a541b4fc72bebe77b36d4ccbc27ad8d3e60cc75d26d1",
+    "aqua/models/cleaning_modules/simifeat/simifeat.py": "0aba010914912654274282352db32335b499e558c93bbf4a782d5e513c0b1b51",
+    "aqua/models/cleaning_modules/simifeat/sim_utils.py": "538aade941eb78a693279dac098892ab73f936ec6947a4ba99c7d82aa4476771",
+    "aqua/models/cleaning_modules/simifeat/hoc.py": "e30244a0c6f1859954402ff9e7c17a9e6139c8bb1640977593f9df967b0d7e36",
+    "aqua/models/cleaning_modules/simifeat/utils.py": "738a82a07005f5ce9609ec491a380eac39884c197e8c3292ff9314d77b7c4931",
+    "aqua/models/cleaning_modules/simifeat/global_var.py": "2827d5ad67b68318bb2fc633eb727bad5bcca1f2e8a552d07255d91b8cbbed28"
+  },
+  "simifeat_config": {
+    "noise_type": "instance",
+    "k": 10,
+    "noise_rate": 0.0,
+    "seed": 1,
+    "G": 10,
+    "cnt": 3000,
+    "max_iter": 1000,
+    "local": false,
+    "loss": "fw",
+    "num_epoch": 1,
+    "min_similarity": 0.45,
+    "Tii_offset": 2.5,
+    "method": "both"
+  },
+  "mlp_config": {
+    "epochs": 15,
+    "batch_size": 64,
+    "lr": 0.001,
+    "lr_drops": [],
+    "layers": [],
+    "p": 0.0
+  },
+  "reviewed_historical_producers": {
+    "prepare_noise": [
+      "1d2b1fda8f0c4efd6e2608e5a6a46743429e4b46f367d93fba7f52b222c044cd"
+    ],
+    "aqua_reference": [
+      "27da026a85135192c52161cc58dfda3268032d313d7d2c88643e320c07045ba5"
+    ]
+  },
+  "reference_runtime_versions": {
+    "numpy": "1.26.4",
+    "pandas": "2.2.3",
+    "scipy": "1.11.4",
+    "scikit-learn": "1.3.2",
+    "torch": "2.14.1",
+    "torchvision": "0.29.2"
+  }
+}

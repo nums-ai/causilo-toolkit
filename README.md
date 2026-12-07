@@ -84,6 +84,7 @@ expected outputs, and verified results.
 
 | Tool | Use it when | Status |
 | --- | --- | --- |
+| [Label Error Detection](src/tfm_toolkit/tools/evaluation/label_error_detection/README.md) | You want an OOF probability review queue for potentially incorrect labels. | Implemented contract; full benchmark pending. |
 | [Rolling Forecast Backtests](src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/README.md) | You want to compare forecasts across cutoffs and reuse completed windows. | Proposal. |
 
 ## Contributing

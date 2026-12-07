@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "scope": "original source bytes observed in allocated jobs; synthetic modifications belong in separate artifacts",
+  "datasets": {
+    "car_evaluation": {
+      "sha256": {
+        "car.data": "b703a9ac69f11e64ce8c223c0a40de4d2e9d769f7fb20be5f8f2e8a619893d83"
+      },
+      "full_source_rows": {
+        "car.data": 1728
+      },
+      "source_urls": {
+        "car.data": "https://archive.ics.uci.edu/ml/machine-learning-databases/car/car.data"
+      },
+      "publisher_terms_url": "https://archive.ics.uci.edu/dataset/19/car+evaluation",
+      "declared_license": "CC-BY-4.0",
+      "verification_job_id": "4573"
+    },
+    "mushrooms": {
+      "sha256": {
+        "agaricus-lepiota.data": "e65d082030501a3ebcbcd7c9f7c71aa9d28fdfff463bf4cf4716a3fe13ac360e"
+      },
+      "full_source_rows": {
+        "agaricus-lepiota.data": 8124
+      },
+      "source_urls": {
+        "agaricus-lepiota.data": "https://archive.ics.uci.edu/ml/machine-learning-databases/mushroom/agaricus-lepiota.data"
+      },
+      "publisher_terms_url": "https://archive.ics.uci.edu/dataset/73/mushroom",
+      "declared_license": "CC-BY-4.0",
+      "verification_job_id": "4602"
+    },
+    "dry_bean": {
+      "sha256": {
+        "Dry_Bean_Dataset.xlsx": "a9efa69741c6c5d95167c962a13da23a456f7e940402a5add12639790e01f714"
+      },
+      "full_source_rows": {
+        "Dry_Bean_Dataset.xlsx": 13611
+      },
+      "source_urls": {
+        "Dry_Bean_Dataset.xlsx": "https://archive.ics.uci.edu/static/public/602/dry+bean+dataset.zip"
+      },
+      "publisher_terms_url": "https://archive.ics.uci.edu/dataset/602/dry+bean+dataset",
+      "declared_license": "CC-BY-4.0",
+      "verification_job_id": "4605",
+      "archive_member": "DryBeanDataset/Dry_Bean_Dataset.xlsx"
+    },
+    "adult": {
+      "sha256": {
+        "adult.data": "5b00264637dbfec36bdeaab5676b0b309ff9eb788d63554ca0a249491c86603d",
+        "adult.test": "a2a9044bc167a35b2361efbabec64e89d69ce82d9790d2980119aac5fd7e9c05"
+      },
+      "full_source_rows": {
+        "adult.data": 32561,
+        "adult.test": 16281
+      },
+      "source_urls": {
+        "adult.data": "https://archive.ics.uci.edu/ml/machine-learning-databases/adult/adult.data",
+        "adult.test": "https://archive.ics.uci.edu/ml/machine-learning-databases/adult/adult.test"
+      },
+      "publisher_terms_url": "https://archive.ics.uci.edu/dataset/2/adult",
+      "declared_license": "CC-BY-4.0",
+      "verification_job_id": "4621"
+    },
+    "credit_fraud": {
+      "sha256": {
+        "creditcard.csv": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89"
+      },
+      "full_source_rows": {
+        "creditcard.csv": 284807
+      },
+      "source_urls": {
+        "creditcard.csv": "https://www.kaggle.com/api/v1/datasets/download/mlg-ulb/creditcardfraud?datasetVersionNumber=3"
+      },
+      "publisher_metadata_url": "https://www.kaggle.com/api/v1/datasets/view/mlg-ulb/creditcardfraud",
+      "declared_license": "Database: Open Database, Contents: Database Contents",
+      "verification_job_id": "4627",
+      "archive_sha256": {
+        "archive.zip": "a0360ce715992212e9ac72d8ccdca97f4be87dc1fdf2bed011358f7ab409a28a"
+      },
+      "snapshot_basis": "first verified official anonymous version-3 retrieval; frozen repository fingerprint, not a publisher-supplied checksum",
+      "publication_scope": "aggregate research results with ULB/Worldline attribution; no raw data redistribution"
+    }
+  },
+  "pending": [
+    "compas permission for synthetic corruption"
+  ]
+}
