@@ -401,3 +401,10 @@ immutable snapshot, SHA256
 The model configuration hash is recorded in provenance. Two targeted mode
 fixtures pass, including the exact weights/config download pairing and shared
 deadline. No successful Causilo calibration measurement is claimed.
+
+The complete-bundle retry passed a fresh dry run and was accepted as Studio
+job **4649**, request `676515e7b04f448a80c55d01758eb460`, frozen source
+`629531905b903fa87070ff9dd5fc3ab48d8d4645`. The final accepted plan uses
+node-05, one GPU, six CPUs and 128 GiB; application threads remain capped at
+three. It waits normally under account limits, with no queue changes or
+other outstanding native Studio calibration jobs.
