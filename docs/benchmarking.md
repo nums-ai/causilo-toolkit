@@ -29,7 +29,7 @@ CI. Use the full declared evaluation when reporting adoption results, recording
 measured results separately from thresholds. Place the runnable comparison and
 configurations it needs under `benchmarks/<group>/<feature>/` when available,
 and link them from the feature document. Record data, baselines, and output
-terms in that document's **Sources and use** section. See the
+terms in that document's **Sources & license** section. See the
 [attribution design](features/per_prediction_feature_attribution.md) for a
 worked proposal and the [feature licensing guide](licensing.md) for the shared
 registry.

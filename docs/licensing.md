@@ -5,7 +5,7 @@ them once in its document at `docs/features/<feature>.md`.
 
 ## Feature record
 
-Add one **Sources and use** section to the existing feature documentation.
+Add one **Sources & license** section to the existing feature documentation.
 Give every source a role based on what the feature actually does with it.
 A source can play more than one role.
 

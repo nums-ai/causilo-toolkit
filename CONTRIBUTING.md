@@ -6,36 +6,44 @@ to use a predictive distribution to make a decision. Write down the model
 behavior that makes your approach possible and what would convince a user to
 switch from their current workflow.
 
-## Scope a feature
+## Feature proposal template
 
-1. **Name the decision.** Identify the user, their inputs, and the outcome they
-   need. State the workflow they use today.
-2. **Identify the TFM mechanism.** Specify the behavior the implementation
-   exploits or makes usable, such as selecting labeled rows at inference time,
-   reusing a context representation, conditioning on a partial row, or using
-   native uncertainty. A model-agnostic technique can fit when its integration
-   solves a concrete TFM workflow problem. For example, batching attribution
-   queries has a TFM-specific rationale when it reuses the same labeled context
-   and reduces measured inference work.
-3. **Define the interface and support.** List the required inputs, outputs, and
-   model capabilities. Keep provider protocols and backend-specific behavior in
-   adapters. Record supported backend, model version, and execution mode
-   combinations. A capability-specific path can start with one backend and
-   state the reason.
-4. **Define the evidence.** Pick a practical baseline and a measurable success
-   condition. Where possible, add a control that removes the TFM mechanism
-   while holding the model and other inputs fixed. For an adapter or file
-   format, use an output contract and fixture suite to demonstrate the
-   integration benefit. For a quality or performance claim, include a
-   reproducible comparison. See the [benchmark guide](docs/benchmarking.md).
-5. **Record sources and use.** In the feature document, cite the papers and
-   implementations that informed the feature. Record terms for material
-   incorporated or used at runtime or in evaluation. See the
-   [feature licensing guide](docs/licensing.md).
+Copy this into `docs/features/<feature>.md`. See the
+[attribution proposal](docs/features/per_prediction_feature_attribution.md) for
+a filled example.
 
-General helpers belong with the first workflow that uses them. Give a helper a
-public API once multiple workflows need the same contract or users need to call
-it directly.
+```markdown
+# <Feature name>
+
+Status: Proposed
+
+## User workflow
+
+<Who needs this, what do they do today, and what would improve for them?>
+
+## TFM mechanism
+
+<Which TFM behavior makes the improvement possible? What does the feature take
+in and return, and which backend capabilities or execution modes does it need?>
+
+## Sources & license
+
+<Which papers or implementations informed the design? What will be implemented
+independently, imported, adapted, or run as a dependency? Link relevant
+versions and terms for the code, models, services, data, and planned outputs.
+Record any pending decision and its owner.>
+
+## Evaluation
+
+<What workload and practical baseline will you compare? What will you hold
+fixed, what will you measure, and what numerical result or correctness
+condition would justify adoption?>
+```
+
+Use the [licensing guide](docs/licensing.md) for shared terms and the
+[evaluation guide](docs/benchmarking.md) for comparison design. Keep
+provider-specific invocation in backend adapters. General helpers belong with
+the first workflow that needs them.
 
 ## Group by user task
 
@@ -49,7 +57,7 @@ it directly.
 
 Start with one file at `docs/features/<feature>.md` for the feature's
 purpose, design, sources, and evaluation plan. Link its implementation in
-`src/tfm_toolkit/`, runnable usage in `examples/`, and evaluation code
-in `benchmarks/` as each becomes available. Use a consistent feature name
-across them. Add task groups when the first implementation needs them. Put
-correctness and failure-case tests under `tests/`.
+`src/tfm_toolkit/` and runnable usage in `examples/` as they become
+available. Create `benchmarks/` when the first runnable evaluation is added,
+and link that code from its feature document. Use consistent feature names
+across the repository. Put correctness and failure-case tests under `tests/`.

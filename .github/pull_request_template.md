@@ -8,7 +8,7 @@ Which backend capabilities does it need?
 Link the feature document and any available example, benchmark, or contract
 test. Include the comparison, success criterion, and measured result when available.
 
-## Sources and use
+## Sources & license
 
 Link the feature record. Which papers or implementations informed the change?
 Identify incorporated material, dependency or output changes, and any pending
