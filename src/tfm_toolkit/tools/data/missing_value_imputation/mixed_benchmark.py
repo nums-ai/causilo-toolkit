@@ -135,6 +135,7 @@ def run_pair(entry, metadata, X_train, X_test, y_train, y_test, *, pattern, meth
                         torch.cuda.reset_peak_memory_stats()
                     start = time.perf_counter()
                     imputer = make_imputer(method, backend, device, predictor_factory)
+                    record['backend_provenance'] = getattr(imputer, 'provenance_', [])
                     completed_train = imputer.fit_transform(train)
                     completed_test = imputer.transform(test)
                     synchronize()
@@ -244,11 +245,14 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--backend', choices=BACKENDS, required=True)
     parser.add_argument('--device', default='cpu')
+    parser.add_argument('--checkpoint-root',type=Path,help='Explicit approved Causilo checkpoint bundle')
     parser.add_argument('--repeats', type=int, default=20)
     parser.add_argument('--methods', nargs='+', choices=METHODS, default=list(METHODS))
     parser.add_argument('--task-id', type=int, action='append')
     parser.add_argument('--pattern', choices=PATTERNS, action='append', help='Explicit pilot mask selection')
     args = parser.parse_args()
+    if args.checkpoint_root is not None and args.backend!='causilo':
+        parser.error('--checkpoint-root requires --backend causilo')
     if args.repeats < 1:
         parser.error('Repeats must be positive')
     source = Path(__file__).with_name('tabarena_manifest.json')
@@ -266,6 +270,7 @@ def main():
             return None
     run = dict(git_commit=os.getenv('TFM_TOOLKIT_COMMIT') or subprocess.check_output(
                    ['git', 'rev-parse', 'HEAD'], text=True).strip(), job_id=os.getenv('SLURM_JOB_ID'),
+               categorical_vocabulary_policy='observed_masked_training_only',
                base_seed=42, backend=args.backend, operating_point=operating_point(args.backend), device=args.device,
                expected_tasks=34, expected_masks=102, source_manifest_sha256=sha256(source),
                preparation_sha256=sha256(args.data_root / 'prepared.json'),
@@ -273,8 +278,15 @@ def main():
                versions={p: version(p) for p in
                          ['numpy', 'pandas', 'autogluon.core', 'pyarrow'] + PACKAGES[args.backend] +
                          (['tabpfn-extensions', 'tabpfn'] if 'extensions' in args.methods else [])})
+    if args.device.startswith('cuda'):
+        import torch
+        torch.set_num_threads(int(os.getenv('OMP_NUM_THREADS','4')))
+        torch.set_num_interop_threads(1)
+        properties=torch.cuda.get_device_properties(torch.cuda.current_device())
+        run['hardware']=dict(name=properties.name,uuid=str(properties.uuid),total_memory=properties.total_memory,cuda=torch.version.cuda)
+        run['cpu_threads']=dict(intraop=torch.get_num_threads(),interop=torch.get_num_interop_threads())
     (args.output / 'run.json').write_text(json.dumps(run, indent=2) + '\n')
-    predictor_factory = PredictorFactory(args.backend, device=args.device, capture_provenance=True)
+    predictor_factory = PredictorFactory(args.backend, device=args.device, checkpoint_root=args.checkpoint_root,capture_provenance=True)
     with (args.output / 'records.jsonl').open('w') as stream:
         for entry in entries:
             try:

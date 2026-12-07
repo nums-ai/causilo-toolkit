@@ -238,3 +238,38 @@ class TrainingCategorySchemaContracts(unittest.TestCase):
         self.assertEqual(query.iloc[0,0],'query_only')
         self.assertTrue(pd.isna(query.iloc[1,0]))
         self.assertEqual(list(train['cat'].cat.categories),['visible','masked_truth','query_only'])
+
+class MixedReportingContracts(unittest.TestCase):
+    def test_full_sanity_coverage_never_replaces_named_comparators(self):
+        from tfm_toolkit.tools.data.missing_value_imputation.mixed_report import summarize
+        source=Path(__file__).parents[1]/'src/tfm_toolkit/tools/data/missing_value_imputation/tabarena_manifest.json'
+        manifest=json.loads(source.read_text());rows=[]
+        for entry in manifest['tasks']:
+            if not entry['eligible']:
+                continue
+            for pattern in ['mcar10','mcar30','mar30']:
+                for method in ['toolkit','median_mode','native']:
+                    row=dict(task_id=entry['task_id'],pattern=pattern,method=method,backend='demo',status='ok',
+                        reconstruction_status='not_applicable' if method=='native' else 'ok',downstream_status='ok',
+                        mask_sha256='same',train_split_sha256='train',test_split_sha256='test',
+                        observed_preserved=True,all_supported_filled=True,downstream_official_test_loss=1.,
+                        reconstruction={'categorical_macro_f1':.99 if method=='toolkit' else .1,'numeric':{'scorable':False}})
+                    rows.append(row)
+        run=dict(backend='demo',source_manifest_sha256=sha256(source),pilot=False,versions={})
+        result=summarize(run,rows,provenance_validated=True)
+        self.assertTrue(result['full_toolkit_reconstruction'])
+        self.assertTrue(result['full_native_pairing'])
+        self.assertEqual(result['methods']['toolkit']['completed_reconstruction_masks'],102)
+        self.assertIsNone(result['strongest_named_mixed_comparator'])
+        self.assertIsNone(result['diagnostic_categorical_f1_delta_dataset_mean'])
+        self.assertFalse(result['mixed_gate_passed'])
+        with self.assertRaisesRegex(ValueError,'Duplicate'):
+            summarize(run,rows+[rows[0]])
+        rows[-1]['mask_sha256']='different'
+        with self.assertRaisesRegex(ValueError,'different mask/split'):
+            summarize(run,rows)
+
+    def test_zero_native_loss_is_not_hidden_by_division(self):
+        from tfm_toolkit.tools.data.missing_value_imputation.mixed_report import relative_loss
+        self.assertEqual(relative_loss(0.,0.),0.)
+        self.assertIsNone(relative_loss(.01,0.))

@@ -96,6 +96,13 @@ class MedianMode:
 
 class HyperImputeHeldout:
     """The exact 0.1.17 plugin has no frozen held-out transform."""
+    @property
+    def provenance_(self):
+        return [dict(package='hyperimpute',version='0.1.17',runtime_executed=False,
+                     preflight='no_frozen_heldout_transform',
+                     inspected_source_revision='cbc4cc9c5f7ab11eb2596d2e6331a7284dcfbe78',
+                     inspected_wheel_sha256='a856fa2b07592e9edbf69d4370d426b10e75487e2f28923970b6f5bbf391429b')]
+
     def fit(self, X_train):
         raise UnsupportedComparator(
             'HyperImpute 0.1.17 _fit is a no-op and _transform calls fit_transform on its input. '
