@@ -1,0 +1,12 @@
+# CPU-only preflight for the official GIFT-Eval splits.
+version: 2
+environment:
+  name: ts-eval-runtime:v1
+storage:
+  workspace_gib: 12
+command:
+  - timeout
+  - 25m
+  - bash
+  - src/tfm_toolkit/tools/context/time_series_forecasting_context/nums_inventory.sh
+  - "{results}"
