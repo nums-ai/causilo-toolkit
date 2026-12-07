@@ -45,20 +45,38 @@ def fetch_approved(entry, root):
     return path
 
 
-def run_bounded(command, log_path, seconds):
-    with log_path.open('w') as log:
+def _signal_group(pid, signum):
+    try:
+        os.killpg(pid, signum)
+    except ProcessLookupError:
+        pass
+
+
+def run_bounded(command, log_path, seconds, *, append=False):
+    with log_path.open('a' if append else 'w') as log:
         process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
                                    start_new_session=True)
+        timed_out = False
         try:
-            return process.wait(timeout=seconds), False
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGTERM)
             try:
-                process.wait(timeout=10)
+                process.wait(timeout=seconds)
             except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
-            return process.returncode, True
+                timed_out = True
+                _signal_group(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            # A reaped leader does not prove that all workers exited. Clean the
+            # isolated group on success, timeout, and parent interruption alike.
+            _signal_group(process.pid, signal.SIGKILL)
+            process.wait()
+        return process.returncode, timed_out
+
+
+def _shutdown(signum, frame):
+    raise SystemExit(128+signum)
 
 
 def main():
@@ -92,6 +110,7 @@ def main():
     print(f'{len(cases)} cases planned; execute={args.execute}', flush=True)
     if not args.execute:
         return
+    signal.signal(signal.SIGTERM, _shutdown)
     for number, case in enumerate(cases):
         name = f'{number:04d}-{Path(case["dataset_path"]).stem}-{case["seed"]}-{case["route"]}'
         output, log = root/(name+'.json'), root/(name+'.log')
@@ -110,9 +129,21 @@ def main():
         timeout, error, returncode = False, None, None
         try:
             if args.download_approved_data:
-                fetch_approved(case,Path(args.data_root))
-            returncode, timeout = run_bounded(command,log,args.seconds_per_case)
-            if not output.exists():
+                fetch_command = [sys.executable, '-c',
+                    'import json,sys; from pathlib import Path; '
+                    'from tfm_toolkit.tools.decision.tabular_outlier_detection.run_suite import fetch_approved; '
+                    'fetch_approved(json.loads(sys.argv[1]),Path(sys.argv[2]))',
+                    json.dumps(case),args.data_root]
+                returncode, timeout = run_bounded(fetch_command,log,args.seconds_per_case)
+                if returncode != 0 or timeout:
+                    error = f'Data preparation failed; exit={returncode}, timeout={timeout}'
+            remaining = args.seconds_per_case-(time.monotonic()-start)
+            if error is None and remaining <= 0:
+                timeout = True
+                error = 'Data preparation exhausted the complete case budget'
+            if error is None:
+                returncode, timeout = run_bounded(command,log,remaining,append=args.download_approved_data)
+            if not output.exists() and error is None:
                 error = f'Process produced no outcome; exit={returncode}, timeout={timeout}'
         except Exception as failure:
             error = repr(failure)

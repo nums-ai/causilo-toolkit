@@ -158,9 +158,17 @@ def make_scorer(args):
         return PyODScorer(args.route, args.seed)
     if args.route == "tabpfn-density":
         return OfficialDensity(args)
+    package, version = {"causilo-residual":("causilo","1.5.1"),
+                        "kumo-residual":("structured-data-models","0.3.0"),
+                        "tabpfn-residual":("tabpfn","10.3.0")}[args.route]
+    if importlib.metadata.version(package) != version:
+        raise RuntimeError(f"Require {package}=={version}")
+    # Import the framework before evaluate() seeds the first preparation.
+    # Optional model imports otherwise occur lazily inside backend.prepare().
+    import torch
     from tfm_toolkit.backends import Causilo, KumoTabular, TabPFN
     if args.route == "causilo-residual":
-        factory = lambda: Causilo("regression", device=args.device)
+        factory = lambda: Causilo("regression", device=args.device, random_state=args.seed)
     elif args.route == "kumo-residual":
         factory = lambda: KumoTabular(device=args.device, size=args.kumo_size, seed=args.seed)
     else:
@@ -199,6 +207,7 @@ def evaluate(scorer, train, query, y, *, seed, repeats=3, batch_size=256):
     result.update(fit_seconds=fit_seconds, warm_p95_seconds=float(np.percentile(latencies, 95)),
                   batch_seconds=latencies, total_batch_seconds=totals, repeats=repeats,
                   batch_size=batch_size, scored_rows=len(query), train_rows=len(train),
+                  feature_columns=train.shape[1],
                   repeat_max_score_delta=max(float(np.max(np.abs(s-all_scores[0]))) for s in all_scores),
                   peak_rss_platform_units=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     if "torch" in sys.modules:
@@ -236,7 +245,7 @@ def model_assets(args):
 
 def provenance(args):
     packages = {}
-    for p in ["numpy", "pandas", "scikit-learn", "torch", "pyod", "causilo", "structured-data-models",
+    for p in ["numpy", "pandas", "scipy", "scikit-learn", "torch", "safetensors", "huggingface-hub", "pyod", "causilo", "structured-data-models",
               "tabpfn", "tabpfn-extensions"]:
         try:
             packages[p] = importlib.metadata.version(p)

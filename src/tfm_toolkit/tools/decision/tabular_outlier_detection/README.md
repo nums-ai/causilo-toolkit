@@ -142,7 +142,9 @@ outcomes and cannot certify adoption without the remaining audit gates.
 ### Full-suite orchestration
 
 `run_suite.py` enumerates every seed/variant and launches one bounded child
-process per case. Missing data, failures and timeouts produce explicit outcomes;
+process per case. Data preparation and scoring share one complete case deadline;
+all worker descendants are cleaned up on timeout or parent shutdown. Missing
+data, failures and timeouts produce explicit outcomes;
 none disappear from the denominator. It defaults to planning only and refuses
 to overwrite an existing output root. Dataset download is opt-in and checks the
 pinned Git blob; use it only for approved data inside an approved remote job.
@@ -161,7 +163,11 @@ prespecified permutation count. The latency gate is the reduction in the mean
 of per-source p95 values (average seeds/variants within source first), with
 source-paired bootstrap confidence intervals. Saved-prediction hashes, quality,
 split, config, software, commit, machine and accelerator must match controls.
-Keep these checks separate from permission and density-query preflight evidence.
+All successful artifacts have their hashes, quality metrics, split metadata and
+complete 256-row repeated timing counts verified. External quality references
+must share held-out rows and preprocessing; foundation arms must also share exact
+train rows and caps. Keep these checks separate from permission and
+density-query preflight evidence.
 
 ### Studio smoke
 
@@ -191,7 +197,7 @@ login-host checkout. Committed-project submission avoids that assumption.
 
 ## Measured results
 
-Initial CPU contract suite: 22 tests passed, including score parity between reuse
+Initial CPU contract suite: 28 tests passed, including score parity between reuse
 and reprepare, feature withholding, unlabeled fit, order, train-only imputation,
 constant columns, input failures and failed-refit state. This is interface
 evidence only. Nine small parity checks against the unmodified pinned upstream generator pass

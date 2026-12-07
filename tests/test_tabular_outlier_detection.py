@@ -220,5 +220,117 @@ class CheckpointContractTests(unittest.TestCase):
         self.assertIn('pinned standard TabPFN 3.5 checkpoint',record['error'])
 
 
+class ArtifactAuditTests(unittest.TestCase):
+    def fixture(self, folder):
+        import hashlib,json
+        from pathlib import Path
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.benchmark import digest,metrics
+        path=Path(folder)/'scores.npz'
+        y=np.array([0,1,0,1])
+        np.savez(path,y=y,scores=np.array([.1,.9,.2,.8]))
+        split=dict(train_ids=[0,1],test_ids=[2,3,4,5],train_cap=None,
+                   query_scale=[1.],query_offset=[0.],original_rows=6,sampled_rows=6)
+        split['split_sha256']=hashlib.sha256(json.dumps(split,sort_keys=True).encode()).hexdigest()
+        values=metrics(y,np.array([.1,.9,.2,.8]))
+        values.update(batch_seconds=[1.,2.],warm_p95_seconds=1.95,fit_seconds=1.,
+                      batch_size=256,scored_rows=4,repeats=2,total_batch_seconds=[1.,2.])
+        return dict(predictions=str(path),predictions_sha256=digest(path),metrics=values,split=split,
+                    dataset_path='fixture.npz',dataset_sha256='fixture-hash',source='fixture',seed=1)
+
+    def test_recomputes_quality_and_rejects_stale_summaries(self):
+        import tempfile
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.report import verify_artifact
+        with tempfile.TemporaryDirectory() as folder:
+            record=self.fixture(folder)
+            verify_artifact(record)
+            record['metrics']['ap']=.25
+            with self.assertRaisesRegex(ValueError,'Stored quality'):
+                verify_artifact(record)
+
+    def test_rejects_changed_prediction_bytes(self):
+        import tempfile
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.report import verify_artifact
+        with tempfile.TemporaryDirectory() as folder:
+            record=self.fixture(folder)
+            np.savez(record['predictions'],y=[0,1,0,1],scores=[4.,3.,2.,1.])
+            with self.assertRaisesRegex(ValueError,'hash mismatch'):
+                verify_artifact(record)
+
+    def test_foundation_reference_requires_same_train_cap(self):
+        import copy,tempfile
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.report import verify_quality_pair
+        with tempfile.TemporaryDirectory() as folder:
+            left=self.fixture(folder)
+            right=copy.deepcopy(left)
+            right['split']['train_ids']=[0]
+            right['split']['train_cap']=1
+            verify_quality_pair(left,right,same_train=False)
+            with self.assertRaisesRegex(ValueError,'split/budget mismatch'):
+                verify_quality_pair(left,right,same_train=True)
+
+
+class DescendantCleanupTests(unittest.TestCase):
+    def test_timeout_kills_term_resistant_worker_after_leader_exits(self):
+        from pathlib import Path
+        import os,signal,subprocess,sys,tempfile,time
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.run_suite import run_bounded
+        with tempfile.TemporaryDirectory() as folder:
+            pidfile=Path(folder)/'worker.pid'
+            worker=('import os,signal,sys,time; from pathlib import Path; '
+                    'signal.signal(signal.SIGTERM,signal.SIG_IGN); '
+                    'Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(30)')
+            leader=('import subprocess,sys,time; '
+                    'subprocess.Popen([sys.executable,"-c",sys.argv[1],sys.argv[2]]); time.sleep(30)')
+            code,timed_out=run_bounded([sys.executable,'-c',leader,worker,str(pidfile)],
+                                       Path(folder)/'child.log',1.)
+            self.assertTrue(timed_out)
+            pid=int(pidfile.read_text())
+            try:
+                deadline=time.monotonic()+1
+                while True:
+                    status=subprocess.run(['ps','-p',str(pid),'-o','stat='],
+                                          text=True,capture_output=True).stdout.strip()
+                    if not status or status.startswith('Z') or time.monotonic()>deadline:break
+                    time.sleep(.01)
+                self.assertTrue(not status or status.startswith('Z'),status)
+            finally:
+                try:os.kill(pid,signal.SIGKILL)
+                except ProcessLookupError:pass
+
+
+class ReportingFailureTests(unittest.TestCase):
+    fixture=ArtifactAuditTests.fixture
+
+    def test_truncated_timings_cannot_pass_p95(self):
+        import tempfile
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.report import verify_artifact
+        with tempfile.TemporaryDirectory() as folder:
+            record=self.fixture(folder)
+            record['metrics']['batch_seconds']=[1.]
+            record['metrics']['warm_p95_seconds']=1.
+            with self.assertRaisesRegex(ValueError,'observation count'):
+                verify_artifact(record)
+
+    def test_corrupt_zip_is_invalid_outcome_instead_of_aborting_report(self):
+        import json,tempfile
+        from pathlib import Path
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.benchmark import MANIFEST,digest
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.report import summarize
+        with tempfile.TemporaryDirectory() as folder:
+            record=self.fixture(folder)
+            path=Path(record['predictions'])
+            path.write_bytes(path.read_bytes()[:-16])
+            record['predictions_sha256']=digest(path)
+            entry=next(e for e in json.loads(MANIFEST.read_text())['files'] if e['suite']=='classical')
+            record.update(status='ok',source=entry['source'],suite=entry['suite'],dataset_path=entry['path'])
+            record['provenance']=dict(manifest_sha256=digest(MANIFEST),
+                config=dict(route='pyod-knn',disable_reuse=False,seed=1,permutations=10))
+            report=summarize([record])
+        outcome=report['arms']['pyod-knn']['datasets'][entry['source']]
+        self.assertEqual(outcome['successful_runs'],0)
+        self.assertEqual(outcome['observed_runs'],1)
+        self.assertIn('zip',outcome['failures'][0].lower())
+
+
 if __name__ == '__main__':
     unittest.main()

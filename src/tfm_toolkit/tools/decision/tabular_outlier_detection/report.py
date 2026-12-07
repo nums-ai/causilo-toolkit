@@ -1,12 +1,16 @@
 """Audit full coverage and compare saved predictions without model inference."""
 import argparse
 from collections import defaultdict
+from contextlib import contextmanager
 import json
+import hashlib
+import math
+import zipfile
 from pathlib import Path
 
 import numpy as np
 
-from .benchmark import MANIFEST, digest
+from .benchmark import MANIFEST, digest, metrics
 
 ROUTES = ("pyod-knn", "pyod-iforest", "causilo-residual", "kumo-residual",
           "tabpfn-residual", "tabpfn-density")
@@ -32,6 +36,85 @@ def paired_latency_interval(warm, control, seed=2026, draws=10000):
     return [float(v) for v in np.quantile(reduction,[.025,.975])]
 
 
+
+
+@contextmanager
+def prediction_arrays(record):
+    # Own the file handle even when corrupt ZIP construction raises before
+    # numpy's archive context manager has been entered.
+    with open(record["predictions"],"rb") as stream:
+        loaded = np.load(stream,allow_pickle=False)
+        if not hasattr(loaded,"files"):
+            raise ValueError("Predictions must be an NPZ archive")
+        with loaded as arrays:
+            yield arrays
+
+
+def verify_artifact(record):
+    """Recompute quality and p95 rather than accepting stale JSON summaries."""
+    if digest(record["predictions"]) != record["predictions_sha256"]:
+        raise ValueError("Saved prediction hash mismatch")
+    with prediction_arrays(record) as saved:
+        measured = metrics(saved["y"],saved["scores"])
+        if len(saved["y"]) != len(record["split"]["test_ids"]):
+            raise ValueError("Prediction count differs from frozen test split")
+    for key,value in measured.items():
+        if not np.isclose(record["metrics"][key],value,rtol=0,atol=1e-12):
+            raise ValueError("Stored quality differs from saved predictions: " + key)
+    split = dict(record["split"])
+    claimed = split.pop("split_sha256")
+    if hashlib.sha256(json.dumps(split,sort_keys=True).encode()).hexdigest() != claimed:
+        raise ValueError("Split metadata hash mismatch")
+    measurement = record["metrics"]
+    repeats = measurement["repeats"]
+    if measurement["batch_size"] != 256 or not isinstance(repeats,int) or repeats < 1:
+        raise ValueError("Invalid fixed 256-row batch/repeat protocol")
+    count = len(record["split"]["test_ids"])
+    if measurement["scored_rows"] != count:
+        raise ValueError("Scored-row count differs from frozen test split")
+    batches = math.ceil(count/256)
+    timings = np.asarray(measurement["batch_seconds"],dtype=float)
+    if timings.ndim != 1 or len(timings) != batches*repeats:
+        raise ValueError("Batch latency observation count differs from complete repeated scoring")
+    totals = np.asarray(measurement["total_batch_seconds"],dtype=float)
+    if totals.shape != (repeats,) or not np.allclose(
+            totals,timings.reshape(repeats,batches).sum(axis=1),rtol=1e-12,atol=1e-9):
+        raise ValueError("Total batch runtime differs from measured batches")
+    if not len(timings) or not np.isfinite(timings).all() or (timings <= 0).any():
+        raise ValueError("Invalid batch latency observations")
+    if not np.isclose(np.percentile(timings,95),record["metrics"]["warm_p95_seconds"],rtol=0,atol=1e-12):
+        raise ValueError("Stored p95 differs from measured batches")
+
+
+def verify_quality_pair(left,right,*,same_train):
+    for key in ("dataset_path","dataset_sha256","source","seed"):
+        if left[key] != right[key]:
+            raise ValueError("Quality reference data mismatch: " + key)
+    # CPU references may use more training rows; both foundation methods must
+    # use the identical deterministic train cap and exact train row order.
+    fields = ("test_ids","query_scale","query_offset","original_rows","sampled_rows")
+    if same_train:
+        fields += ("train_ids","train_cap")
+    for key in fields:
+        if left["split"][key] != right["split"][key]:
+            raise ValueError("Quality reference split/budget mismatch: " + key)
+    for key in ("batch_size","scored_rows"):
+        if left["metrics"][key] != right["metrics"][key]:
+            raise ValueError("Quality reference batch mismatch: " + key)
+    with prediction_arrays(left) as a, prediction_arrays(right) as b:
+        np.testing.assert_array_equal(a["y"],b["y"])
+
+
+def pairing_problems(left,right,keys,*,same_train):
+    problems = []
+    for key in sorted(keys):
+        try:
+            verify_quality_pair(left[key],right[key],same_train=same_train)
+        except (OSError,ValueError,KeyError,AssertionError,zipfile.BadZipFile) as error:
+            problems.append(dict(key=key,error=str(error)))
+    return problems
+
+
 def summarize(records):
     manifest = json.loads(MANIFEST.read_text())
     expected = defaultdict(set)
@@ -43,7 +126,8 @@ def summarize(records):
     grouped = defaultdict(dict)
     configurations = {}
     excluded = []
-    for record in records:
+    for original in records:
+        record = dict(original)
         if "provenance" not in record:
             excluded.append({"error": record.get("error"), "reason": "missing provenance"})
             continue
@@ -67,6 +151,11 @@ def summarize(records):
         if key not in expected.get(record.get("source"), set()):
             excluded.append(dict(arm=arm, key=key, error=record.get("error")))
         else:
+            if record["status"] == "ok":
+                try:
+                    verify_artifact(record)
+                except (OSError,ValueError,KeyError,AssertionError,zipfile.BadZipFile) as error:
+                    record.update(status="invalid",error=str(error))
             grouped[arm][key] = record
     arms = list(ROUTES[:-1]) + ["tabpfn-density/p1", "tabpfn-density/p3", "tabpfn-density/p10"]
     arms += [r+"/control" for r in ROUTES if r.endswith("residual")]
@@ -105,6 +194,11 @@ def summarize(records):
             ref = result["arms"][best]["datasets"]
             sources = [s for s in expected if suites[s] == "classical"]
             if all(ours[s]["status"] == "ok" for s in sources):
+                keys = set().union(*(expected[s] for s in sources))
+                problems = pairing_problems(grouped[arm],grouped[best],keys,same_train=False)
+                if problems:
+                    result["comparisons"][arm] = dict(pairing_problems=problems)
+                    continue
                 delta = [ours[s]["metrics"]["ap"]-ref[s]["metrics"]["ap"] for s in sources]
                 result["comparisons"][arm] = dict(classical_ap_delta=float(np.mean(delta)),
                     paired_dataset_bootstrap_95pct=paired_interval(delta),
@@ -131,7 +225,8 @@ def audit_thresholds(report, grouped, expected):
                     "tabpfn-density/p10", "pyod-knn", "pyod-iforest"]
         gates["full_coverage"] = all(
             report["arms"][a]["summaries"]["full"]["complete_sources"] == 57 for a in required)
-        if comparison:
+        item["problems"].extend(comparison.get("pairing_problems",[]))
+        if "classical_ap_delta" in comparison:
             precision = comparison["precision_at_1pct_delta"]
             ci = comparison["paired_dataset_bootstrap_95pct"]
             ref = report["arms"][report["fixed_pyod_reference"]]["datasets"]
@@ -141,7 +236,11 @@ def audit_thresholds(report, grouped, expected):
             comparison["precision_delta_bootstrap_95pct"] = pci
             gates["classical_quality"] = bool(comparison["classical_ap_delta"] >= .02 and
                 precision >= 0 and ci and ci[0] >= .02 and pci and pci[0] >= 0)
-        if all(datasets[s]["status"] == density[s]["status"] == "ok" for s in expected):
+        full_ready = all(datasets[s]["status"] == density[s]["status"] == "ok" for s in expected)
+        full_problems = pairing_problems(grouped[arm],grouped["tabpfn-density/p10"],
+            set().union(*expected.values()),same_train=True) if full_ready else []
+        item["problems"].extend(full_problems)
+        if full_ready and not full_problems:
             differences = [datasets[s]["metrics"]["ap"]-density[s]["metrics"]["ap"] for s in expected]
             ci = paired_interval(differences)
             item["full_ap_delta_vs_density"] = float(np.mean(differences))
@@ -159,7 +258,7 @@ def audit_thresholds(report, grouped, expected):
                 for record in (ours, cold):
                     if digest(record["predictions"]) != record["predictions_sha256"]:
                         raise ValueError("Saved prediction hash mismatch")
-                with np.load(ours["predictions"], allow_pickle=False) as a, np.load(cold["predictions"], allow_pickle=False) as b:
+                with prediction_arrays(ours) as a, prediction_arrays(cold) as b:
                     np.testing.assert_array_equal(a["y"], b["y"])
                     np.testing.assert_allclose(a["scores"], b["scores"], rtol=1e-5, atol=1e-6)
                 for record in (ours,cold):
@@ -189,7 +288,7 @@ def audit_thresholds(report, grouped, expected):
                 if om.get("accelerator") != cm.get("accelerator"):
                     raise ValueError("Control accelerator mismatch")
                 matched.append(key)
-            except (OSError, ValueError, KeyError, AssertionError) as error:
+            except (OSError, ValueError, KeyError, AssertionError, zipfile.BadZipFile) as error:
                 item["problems"].append(dict(key=key, error=str(error)))
         item["matched_runs"] = len(matched)
         if len(matched) == len(all_keys):
