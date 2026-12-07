@@ -10,7 +10,7 @@ command:
     python="$($runtime/controller/bin/python -c 'import json,sys; print(json.load(open(sys.argv[1]))["beyondarena"]["python"])' "$runtime/registry.json")"
     export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
     dependency_root="$(mktemp -d /tmp/outlier-cpu-deps.XXXXXX)"
-    "$python" -m pip install --no-input --disable-pip-version-check --target "$dependency_root" 'pyod==3.6.9' 'scikit-learn==1.9.1'
+    timeout --signal=TERM 600s "$python" -m pip install --no-input --disable-pip-version-check --target "$dependency_root" 'pyod==3.6.9' 'scikit-learn==1.9.1' 'pandas>=2.2' 'numpy>=1.26'
     export PYTHONPATH="$PWD/src:$dependency_root${PYTHONPATH:+:$PYTHONPATH}"
     destination="${RESULT_DIR:-/results}"
     data_root="$(mktemp -d /tmp/outlier-adbench.XXXXXX)"
