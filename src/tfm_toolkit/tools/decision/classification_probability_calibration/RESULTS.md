@@ -408,3 +408,22 @@ job **4649**, request `676515e7b04f448a80c55d01758eb460`, frozen source
 node-05, one GPU, six CPUs and 128 GiB; application threads remain capped at
 three. It waits normally under account limits, with no queue changes or
 other outstanding native Studio calibration jobs.
+
+## Studio workspace reservation blocker
+
+Operations read-only diagnosis at 06:51–06:52 KST confirmed request
+`676515e7b04f448a80c55d01758eb460` matches its Hub asset lease, controller
+intake, owner/generation and native job **4649**. It is first of five in the
+common Studio queue. The bound node-05 plan requires **192 GiB scratch**, but
+the quota volume permits only **82,292 MiB** of new reservation. Nine confirmed
+terminal workspaces retain their full 192 GiB quotas (**1,728 GiB total**);
+completed predecessor 4648 is among them despite about 1.55 GiB actual usage.
+Other terminal workspaces have had quotas reduced. GPU, memory, image and
+dataset readiness do not explain this wait.
+
+No supported user recovery command exists. Preserve the accepted job: the
+controller will process it in original order when node-05 reservation headroom
+returns. No release, cancellation, resubmission, accounting or filesystem
+changes were made. This is separate from earlier unbound STAGING requests.
+Full Pool 3323 remains live and normally pending; its source and queue are
+unchanged. No Causilo calibration score or full success is claimed.
