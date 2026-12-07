@@ -519,3 +519,8 @@ and writes separate backend results and journals. Each backend runs in a fresh
 process; failure of one retains the other's evidence. Use a one-GPU 900s job.
 The workload runner's interleaved schedule applies. This mode cannot establish
 full 32-query coverage or p95 acceptance.
+
+Corrected input preflight 4648 completed all 51 official tasks (including all 18
+exact-audit inputs), passed all 166 tests and exited 0:0 in 3m29s. The prior 21
+passing tasks retain identical split/sample/schema metadata. This establishes the
+loader contract only; model/backend and full attribution coverage remain pending.

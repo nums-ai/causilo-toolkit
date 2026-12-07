@@ -13,38 +13,54 @@ The persistent Goal is active. **Full acceptance is not met.**
 
 ## Current execution state
 
-Studio CPU job **4648** is accepted and pending in the protected queue. Request
-`3282ff87f5094bda966f31591b772102`, source
-`c505f5b8437b2fd10e4e60dca9b586a9ab0fa7de`, Python fingerprint
-`3bedf84b000b3694f07ab7a3a53c92d7583cf41b26f9d00d5a1367d245144a69`.
-It reruns all 51 input checks with zero GPUs, six allocated CPUs, four application
-CPU cores, 48GiB address-space bound and 900s external timeout. Monitor to terminal
-before any different Studio submission. No Pool job is outstanding.
+Two accepted jobs are outstanding; do not duplicate their submissions:
 
-1. Official-input validation is corrected; rerun all 51 checks remotely.
-   Preflight 4642 attempted all 51: 21 passed and 30 failed one dimension guard.
-   The pinned TabArena generator stores `N*2/3` and `N/3` for every fold. These
-   fractional averages must not be independently truncated to integer counts:
-   that expects `N-1` rows when N is not divisible by three. Preserve the actual
-   official repeat 0/fold 0/sample 0 indices and all original columns. Validate
-   raw dimensions, three-fold metadata and a complete valid partition with
-   legitimate floor/ceiling fold sizes; never resplit or discard rows.
-2. Timing now uses reproducible interleaved rounds instead of fixed method blocks.
-   Keep budgets, model seeds and the game unchanged. Warmups must exercise the
-   same fresh class-binding path as measured requests. The new schedule is `interleaved_rounds_v1`; prior one-repeat
-   official measurements confound methods with execution order.
-   Twenty-seven focused loader, request, schedule and recovery tests passed
-   together locally; current full-suite and actual-input checks remain remote.
-3. After input verification, submit corrected source for exact-game collection.
-   Pool job 3321 (`78dc5b605d6d4f04b38fdf45d9118a7c`, source `669e656`) was
-   cancelled while queued because its immutable source has the loader defect.
-   Terminal cancellation was confirmed at 2026-12-07T21:20:01Z: 6,674 seconds
-   queued, zero GPU hours, no node assigned. Use a new request for changed source.
+- **Pool 3327**, request `619194dfce074549bf7284d33740c42a`, source
+  `c505f5b8437b2fd10e4e60dca9b586a9ab0fa7de`: corrected Causilo exact-only
+  oracle collection, 18 datasets × 32 queries, no method timings. Eight GPUs,
+  four CPU cores/48GiB RSS watchdog per worker, 3,600s per dataset and 14,400s
+  outer limit. Accepted SUBMITTED; monitor with NUMS and retain failed cells.
+- **Studio 4651**, request `e20ef4a8d674479ab0c89c1bdd709865`, source
+  `5171b65c403387624c1d0ebbc121ccef13abb2e9`: Kumo and TabPFN official two-task
+  pilot, one query/repeat each, fixed native256 and interleaved timing. One GPU,
+  10 allocated CPUs, 176GiB RAM, 900s outer limit. Pending in the protected queue.
+  Submission used node-05 and `/opt/gpu-studio/use.sh`; the managed service
+  assigned node-04 for execution. Record actual hardware and keep timing samples
+  separate from prior H100 runs. This is the only outstanding Studio job here.
+
+Both requests use Python fingerprint
+`3bedf84b000b3694f07ab7a3a53c92d7583cf41b26f9d00d5a1367d245144a69`.
+
+1. Corrected input preflight **4648 completed 0:0** in 3m29s: all 51 official
+   inputs and all 166 tests passed, including all 18 exact-audit inputs. The 21
+   previously passing tasks retain identical split hashes, donor/query samples,
+   original columns and categorical metadata. This is not model coverage.
+   The initial 4642 run had 21 passes/30 failures because it independently
+   truncated fractional manifest fold averages to integers, expecting N-1 rows.
+   Strict raw dimensions, three-fold metadata and complete balanced partition
+   validation fix this while preserving every official index and original column.
+2. The runner now uses `interleaved_rounds_v1`: all fresh-binding warmups first,
+   then reproducible interleaved rounds, unchanged budgets and attribution seeds.
+   The 166-test remote suite includes schedule, request-cost and recovery checks.
+   Historical fixed-block pilot timings remain separate.
+3. Old Pool 3321 (`78dc5b605d6d4f04b38fdf45d9118a7c`, source `669e656`) was
+   cancelled while queued because its immutable source had the loader defect.
+   Terminal cancellation: 2026-12-07T21:20:01Z, 6,674s queued, zero GPU hours.
+   Corrected 3327 is a deliberate new-source run, not a retry under the old ID.
 4. Reuse saved exact tables for remote CPU fidelity analysis, then measure
    qualifying operating points. Full acceptance still needs all 51 datasets per
    backend, all 18 exact datasets × 32 queries, independent full-width references
    with nonconvergence coverage, and the matched-fidelity 30% p95 improvement.
    A passing pilot cannot complete the Goal.
+
+A bounded saved-game experiment compared cyclic balanced paths with random pairs
+on the two official pilot queries, across a frozen 32-seed grid. It improved
+maternal error per unique coalition at some budgets, but the low-cost point's
+mean L1 0.0533 still misses the best-baseline +0.02 guardrail. Airfoil results
+were mixed because random paths reached complete-table exact fallback more often.
+No algorithm change was adopted. The reproducer and complete aggregates are in
+chat outputs `saved-game-balanced-paths/`; no backend calls were made. Broader
+saved-table evidence is needed before choosing a sampling change.
 
 ## Checked evidence
 
