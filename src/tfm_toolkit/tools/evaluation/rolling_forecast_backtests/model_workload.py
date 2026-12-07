@@ -188,7 +188,7 @@ def run_model_workload(window_factory, fev_window_factory, *, forecasts, changed
         sync()
         started = perf_counter()
         try:
-            windows, coverage = _load(window_factory if arm == "toolkit" else fev_window_factory)
+            windows, coverage = _load(fev_window_factory if arm == "stock_fev" else window_factory)
             if windows != reference:
                 raise AssertionError("Window source changed between workload scenarios.")
             cache_directory = root / f"repetition-{repetition}" / arm / cache_name
