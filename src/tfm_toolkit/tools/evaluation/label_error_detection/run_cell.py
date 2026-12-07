@@ -69,6 +69,21 @@ def validate_noise(data, artifact, *, feature_checkpoint=None, inspect_checkpoin
     return pd.Series(observed, index=data.X_train.index, name=data.y_train.name)
 
 
+def _validate_simifeat(data, artifact, observed, sf, checkpoint):
+    noise = artifact['noise_manifest']
+    if (sf.get('aqua_revision') != AQUA_REVISION or sf.get('dataset') != data.manifest['dataset'] or
+            sf.get('seed') != noise['seed'] or sf.get('row_ids') != list(data.train_ids) or
+            sf.get('noise_artifact_sha256') != _digest(artifact) or
+            sf.get('includes_feature_model_training') is not True):
+        raise ValueError('SimiFeat artifact source/row/noise/timing provenance differs.')
+    mask, seconds = np.asarray(sf.get('flagged_mask')), sf.get('pipeline_seconds')
+    if (mask.shape != (len(observed),) or mask.dtype.kind != 'b' or
+            not isinstance(seconds, (int, float)) or not np.isfinite(seconds) or seconds < 0):
+        raise ValueError('SimiFeat needs an all-row Boolean mask and finite full pipeline time.')
+    validate_reference(data, sf, checkpoint_path=checkpoint, simifeat=True, inspect_checkpoint=True)
+    return mask, seconds
+
+
 def _cached_oof(data, observed, folds, factory, identity, path, execution_metadata):
     if path.exists():
         payload = json.loads(path.read_text())
@@ -105,7 +120,7 @@ def _cached_oof(data, observed, folds, factory, identity, path, execution_metada
 def execute_cell(data, artifact, *, output_directory, estimator_factory,
                  baseline_factory, downstream_factory, model_metadata,
                  simifeat_artifact=None, source_receipt=None, preparation_seconds=0.,
-                 feature_checkpoint=None, simifeat_checkpoint=None):
+                 feature_checkpoint=None, simifeat_checkpoint=None, persist_result=True):
     """Generate/reuse exact same-backend scores, then correct equal-budget queues.
 
     Original labels remain inside this evaluator. User-provided metadata and
@@ -116,6 +131,8 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
     directory = Path(output_directory)
     observed = validate_noise(data, artifact, feature_checkpoint=feature_checkpoint, inspect_checkpoint=True)
     noise = artifact['noise_manifest']
+    checked_sf = (_validate_simifeat(data, artifact, observed, simifeat_artifact, simifeat_checkpoint)
+                  if simifeat_artifact is not None else None)
     fold_start = time.perf_counter()
     folds = grouped_oof_folds(data.X_train, observed, n_splits=5, seed=noise['seed'])
     fold_seconds = time.perf_counter() - fold_start
@@ -135,7 +152,8 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
                 'versions': {p: version(p) for p in ('numpy', 'pandas', 'scikit-learn')}}
     cache_path = directory / 'backend-oof.json'
     cache_reused = cache_path.exists()
-    payload = _cached_oof(data, observed, folds, estimator_factory, identity, cache_path, model_metadata)
+    inference_metadata = dict(model_metadata, pipeline_preparation_seconds=preparation_seconds + fold_seconds)
+    payload = _cached_oof(data, observed, folds, estimator_factory, identity, cache_path, inference_metadata)
     result = evaluate_cache(cache_path, include_full_rankings=True)
     for arm in result['arms'].values():
         arm['pipeline_seconds'] = preparation_seconds + fold_seconds + payload['metadata']['oof_seconds'] + arm['ranking_seconds']
@@ -152,7 +170,8 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
     del baseline_probe
     baseline = _cached_oof(data, observed, folds, baseline_factory, baseline_identity, baseline_path,
                            {'backend': 'catboost', 'device': 'cpu', 'cpus': model_metadata.get('cpus'),
-                            'job_id': model_metadata.get('job_id'), 'request_id': model_metadata.get('request_id')})
+                            'job_id': model_metadata.get('job_id'), 'request_id': model_metadata.get('request_id'),
+                            'pipeline_preparation_seconds': preparation_seconds + fold_seconds})
     comparison = evaluate_cache(baseline_path, include_full_rankings=True)
     independent = comparison['arms']['cleanlab_confident_learning_self_confidence']
     independent['pipeline_seconds'] = preparation_seconds + fold_seconds + baseline['metadata']['oof_seconds'] + independent['ranking_seconds']
@@ -161,17 +180,7 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
     if simifeat_artifact is not None:
         from sklearn.metrics import average_precision_score
         sf = simifeat_artifact
-        if (sf.get('aqua_revision') != AQUA_REVISION or sf.get('dataset') != data.manifest['dataset'] or
-                sf.get('seed') != noise['seed'] or sf.get('row_ids') != list(data.train_ids) or
-                sf.get('noise_artifact_sha256') != _digest(artifact) or
-                sf.get('includes_feature_model_training') is not True):
-            raise ValueError('SimiFeat artifact source/row/noise/timing provenance differs.')
-        mask = np.asarray(sf.get('flagged_mask'))
-        seconds = sf.get('pipeline_seconds')
-        if (mask.shape != (len(observed),) or mask.dtype.kind != 'b' or
-                not isinstance(seconds, (int, float)) or not np.isfinite(seconds) or seconds < 0):
-            raise ValueError('SimiFeat needs an all-row Boolean mask and finite full pipeline time.')
-        validate_reference(data, sf, checkpoint_path=simifeat_checkpoint, simifeat=True, inspect_checkpoint=True)
+        mask, seconds = checked_sf
         scores = mask.astype(float)
         result['arms']['aqua_simifeat'] = _metrics(
             observed.to_numpy() != data.y_train.to_numpy(), scores, review_budget(len(observed)),
@@ -216,7 +225,8 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
     result['metadata']['inference_environment'] = original_environment
     result['metadata']['job_id'] = payload['metadata'].get('inference_job_id') or original_environment.get('job_id')
     result['metadata']['hardware_device'] = original_environment.get('hardware_device')
-    _write(directory / 'result.json', result)
+    if persist_result:
+        _write(directory / 'result.json', result)
     return result
 
 

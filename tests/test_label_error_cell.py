@@ -46,6 +46,16 @@ class CellContracts(unittest.TestCase):
         artifact['integrity'] = seal_noise_artifact(artifact, producer='prepare_noise', replay_verified=True)
         return data, artifact
 
+    def test_invalid_reference_is_rejected_before_any_model_fit(self):
+        CountingPrior.fits = 0
+        with tempfile.TemporaryDirectory() as temp:
+            data, artifact = self.fixture(temp)
+            with self.assertRaisesRegex(ValueError, 'SimiFeat artifact'):
+                execute_cell(data, artifact, output_directory=Path(temp) / 'cell',
+                             estimator_factory=CountingPrior, baseline_factory=CountingPrior,
+                             downstream_factory=CountingPrior, model_metadata={}, simifeat_artifact={})
+            self.assertEqual(CountingPrior.fits, 0)
+
     def test_cached_inference_reused_but_downstream_refits_and_full_scope_stays_unproven(self):
         CountingPrior.fits = 0
         with tempfile.TemporaryDirectory() as temp:
@@ -110,6 +120,10 @@ class CellContracts(unittest.TestCase):
                             device='cpu', job_id='123', versions=frozen['reference_runtime_versions'],
                             reference_checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest())
             validate_reference(data, evidence, checkpoint_path=checkpoint, simifeat=False)
+            rounded = copy.deepcopy(evidence)
+            rounded['preprocessing']['scaler_scale'][0] = float(np.nextafter(
+                rounded['preprocessing']['scaler_scale'][0], np.inf))
+            validate_reference(data, rounded, checkpoint_path=checkpoint, simifeat=False)
             for key, value in [('features_sha256', '0' * 64), ('category_scope', 'all labels'),
                                ('scaler_mean', [0.] * 6)]:
                 changed = copy.deepcopy(evidence)

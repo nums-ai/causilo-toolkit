@@ -22,6 +22,15 @@ def records(candidate=60, comparator=50):
 
 
 class AggregateTests(unittest.TestCase):
+    def test_recovered_quality_with_incomplete_cold_timing_cannot_pass(self):
+        runs = records()
+        runs[0]['cold_pipeline_timing_verified'] = False
+        result = aggregate(runs)
+        self.assertEqual(result['synthetic_status'], 'not_passed')
+        self.assertEqual(result['backends']['causilo']['status'], 'incomplete')
+        self.assertTrue(any(e['reason'] == 'original cold pipeline timing incomplete'
+                            for e in result['backends']['causilo']['invalid_measurements']))
+
     def test_missing_coverage_is_incomplete(self):
         result = aggregate(records()[:-1])
         self.assertEqual(result['synthetic_status'], 'not_passed')

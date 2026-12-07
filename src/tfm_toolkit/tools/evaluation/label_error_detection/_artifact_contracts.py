@@ -49,7 +49,21 @@ def validate_reference(data, evidence, *, checkpoint_path, simifeat, inspect_che
         raise ValueError('AQuA reference model/preprocessing recipe or data identity is incomplete.')
     from ._reference_preprocessing import preprocess_upstream
     _, expected_preprocessing = preprocess_upstream(data)
-    if prep != expected_preprocessing:
+    # Float64 fit statistics can differ by a few ulps between the pinned
+    # reference and evaluation NumPy/sklearn runtimes. The transformed float32
+    # feature digest and every other preparation field must still match exactly.
+    statistic_keys = ('scaler_mean', 'scaler_scale')
+    same_statistics = True
+    tolerance = 64 * np.finfo(np.float64).eps
+    for key in statistic_keys:
+        actual, expected_statistic = np.asarray(prep.get(key)), np.asarray(expected_preprocessing[key])
+        if (actual.dtype.kind not in 'fiu' or actual.shape != expected_statistic.shape or
+                not np.isfinite(actual).all() or
+                not np.allclose(actual, expected_statistic, rtol=tolerance, atol=tolerance)):
+            same_statistics = False
+    if (not same_statistics or
+            {k: v for k, v in prep.items() if k not in statistic_keys} !=
+            {k: v for k, v in expected_preprocessing.items() if k not in statistic_keys}):
         raise ValueError('AQuA reference transformed features, categories or scaler differ from the frozen preparation.')
     if (not _hex(evidence.get('git_commit'), 40) or evidence.get('device') not in ('cpu', 'cuda:0') or
             evidence.get('versions') != frozen['reference_runtime_versions'] or

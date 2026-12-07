@@ -23,6 +23,8 @@ def main():
     parser.add_argument('--source-receipt', type=Path, required=True)
     parser.add_argument('--cell-directory', type=Path, required=True)
     parser.add_argument('--cpus', type=int, required=True)
+    parser.add_argument('--allow-incomplete-cold-timing', action='store_true',
+                        help='Recover quality after a failed run, retaining an explicit partial timing status.')
     args = parser.parse_args()
     context = worker_context(args.cpus)
     import torch
@@ -37,8 +39,10 @@ def main():
         payloads[name] = json.loads(path.read_text())
     original = payloads['backend-oof.json']['metadata']['inference_environment']
     retained_path = args.cell_directory / 'result.json'
-    retained = json.loads(retained_path.read_text())
-    if retained['cache_sha256'] != hashlib.sha256((args.cell_directory / 'backend-oof.json').read_bytes()).hexdigest():
+    retained = json.loads(retained_path.read_text()) if retained_path.exists() else None
+    if retained is None and not args.allow_incomplete_cold_timing:
+        parser.error('Original cold-run result is missing; explicitly allow partial timing recovery or provide it.')
+    if retained is not None and retained['cache_sha256'] != hashlib.sha256((args.cell_directory / 'backend-oof.json').read_bytes()).hexdigest():
         parser.error('Retained cold-run result is not bound to this exact OOF cache.')
     metadata = dict(original, device='cpu', cpus=args.cpus, job_id=context['job_id'],
                     request_id=context.get('request_id'), execution_context=context,
@@ -65,12 +69,20 @@ def main():
                           simifeat_artifact=json.loads(args.simifeat_artifact.read_text()),
                           feature_checkpoint=args.noise_artifact.with_suffix('.model.pt'),
                           simifeat_checkpoint=args.simifeat_artifact.with_suffix('.model.pt'),
-                          source_receipt=json.loads(args.source_receipt.read_text()))
-    for name, arm in retained['arms'].items():
-        result['arms'][name]['pipeline_seconds'] = arm['pipeline_seconds']
-        result['arms'][name]['pipeline_timing_source_job'] = retained['metadata']['job_id']
-    result['pipeline_timing_definition'] = ('original retained cold-run pipeline times for backend/CatBoost arms; '
-                                           'SimiFeat retained reference pipeline; downstream corrections measured in replay job')
+                          source_receipt=json.loads(args.source_receipt.read_text()), persist_result=False)
+    if retained is not None:
+        for name, arm in retained['arms'].items():
+            result['arms'][name]['pipeline_seconds'] = arm['pipeline_seconds']
+            result['arms'][name]['pipeline_timing_source_job'] = retained['metadata']['job_id']
+        result['cold_pipeline_timing_verified'] = True
+        result['pipeline_timing_definition'] = ('original retained cold-run pipeline times for backend/CatBoost arms; '
+                                               'SimiFeat retained reference pipeline; downstream corrections measured in replay job')
+    else:
+        result['cell_status'] = 'partial'
+        result['cold_pipeline_timing_verified'] = False
+        result['missing'].append('original cold source/fold preparation timing')
+        result['pipeline_timing_definition'] = ('partial reconstruction: original OOF time plus replay fold preparation/ranking; '
+                                               'original source preparation time was not retained; not full cold pipeline latency')
     _write(retained_path, result)
     print(json.dumps({'cell_status': result['cell_status'], 'missing': result['missing'],
                       'original_inference_job': result['metadata']['job_id'], 'evaluation_job': context['job_id']}))
