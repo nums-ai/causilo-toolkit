@@ -40,10 +40,12 @@ claim.
 | 4551 | `47e3453879584667b78f97566fc45464` | Failed after 49 seconds: bare worker Python has no pip; H100 detected but no model inference. |
 | 4558 | `9e2062a4125146b4950e53dba8571abc` | Failed after 82 seconds: registered runtime has no installed Causilo distribution metadata. |
 | 4564 | `745768a12d4248699ee4567fc9688cb5` | Failed during SDK setup: registered inference Python also has no pip. |
-| pending assignment | `b873bb196e43459e942580a324f082b4` | Unconfirmed / UNKNOWN, no scheduler job ID after repeated status reads and one same-ID retry. Operator diagnosis requested; do not create a new request. |
+| pending assignment | `b873bb196e43459e942580a324f082b4` | Structured status: phase STAGING, scheduler state UNKNOWN, job_id null. One same-ID retry already occurred. Preserve the existing request; operator diagnosis requested. |
 
-Direct `sbatch` is rejected by current Studio policy. The actual supported path
-is `source /opt/gpu-studio/use.sh` followed by `studio submit`. Before each
+Direct `sbatch` is rejected by current Studio policy. Supported entry points are
+`studio submit` for batch scripts and `nums submit --target studio` for committed
+registered-runtime projects, after sourcing `/opt/gpu-studio/use.sh`. The current
+request uses the registered project path. Before each
 submission, `squeue --me` was checked. No unrelated job was changed or released.
 
 Job 4541 retained output:
@@ -62,10 +64,11 @@ Job 4551 was self-contained and used the approved read-only
 manifest SHA256
 `0567d163fdc27061924126ab94e3ca2ae6c90abe2cca78bdf01ae1278db47a91`.
 It requested one GPU, three CPU threads and a 15-minute runtime limit; managed
-placement can allocate more CPUs under the account policy. It fetches toolkit
-commit `cff4c5bb289b7575669393ddcf422782e1662b94`, installs Causilo 1.5.1 and
-the pinned calibration dependencies, verifies published source receipts, then
-captures the complete official `churn/r0f0` test partition. The planned model
+placement can allocate more CPUs under the account policy. Its script was configured to fetch toolkit
+commit `cff4c5bb289b7575669393ddcf422782e1662b94`, install Causilo 1.5.1 and
+the pinned calibration dependencies, verify published source receipts, then
+capture the complete official `churn/r0f0` test partition. It stopped before
+SDK installation and produced no predictions. The planned model
 mode is local `light`, one estimator, seed 19, KV cache disabled; checkpoint
 revision is `4ca2275bae85014a19422e8c18fcf8f24c5c14e1`. Fit and calibration
 remain disjoint; nested budgets are 128, 512 and the full 25% IID pool. Package
