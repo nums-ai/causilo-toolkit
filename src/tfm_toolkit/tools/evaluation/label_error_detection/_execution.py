@@ -35,7 +35,7 @@ def worker_context(cpus, *, request_id=None, memory_mib=None):
             if ('/studiojobs.slice/slurmstepd.scope/' not in group or '/step_batch/' not in group or
                     not re.fullmatch(scratch_pattern, scratch) or not Path(scratch).is_dir() or
                     results != '/results/output' or not Path(results).is_dir() or not 1 <= affinity <= cpus):
-                raise RuntimeError('Managed batch worker cgroup, protected scratch and CPU affinity evidence is missing.')
+                raise RuntimeError('Managed batch worker context lacks cgroup, protected scratch or CPU affinity evidence.')
             evidence = {'worker_verification': 'observed managed Slurm batch cgroup and protected job scratch',
                         'observed_cgroup': group, 'observed_cpu_affinity': affinity}
         if not allocated.isdigit() or int(allocated) != cpus:
