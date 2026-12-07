@@ -20,6 +20,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--backend', choices=['demo', 'causilo'], default='demo')
     parser.add_argument('--device', default='cpu')
+    parser.add_argument('--checkpoint-root', type=Path)
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
@@ -33,7 +34,11 @@ def main():
     query_mask = rng.random(query.shape) < .3
     masked_train, masked_query = train.mask(train_mask), query.mask(query_mask)
     def factory(task):
-        backend = DemoBackend(task) if args.backend == 'demo' else Causilo(task, device=args.device)
+        options = dict(device=args.device, model_version='1.5', n_estimators=1, random_state=42)
+        if args.checkpoint_root:
+            folder = 'classifier' if task == 'classification' else 'regressor'
+            options['checkpoint_path'] = str(args.checkpoint_root / folder / 'model.safetensors')
+        backend = DemoBackend(task) if args.backend == 'demo' else Causilo(task, **options)
         return Predictor(backend=backend)
     times, outputs = [], []
     for _ in range(args.repeats + 1):
@@ -52,6 +57,8 @@ def main():
         raise RuntimeError('Preservation/completion contract failed')
     result = dict(track='synthetic_smoke_only', seed=42, backend=args.backend,
                   device=args.device, job_id=os.getenv('SLURM_JOB_ID'),
+                  nums_job_id=os.getenv('NUMS_JOB_ID'), checkpoint_root=str(args.checkpoint_root),
+                  model_options=dict(model_version='1.5', n_estimators=1, random_state=42),
                   git_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
                   python=platform.python_version(), versions={p: importlib.metadata.version(p)
                   for p in ['numpy', 'pandas'] + (['causilo', 'torch'] if args.backend == 'causilo' else [])},
