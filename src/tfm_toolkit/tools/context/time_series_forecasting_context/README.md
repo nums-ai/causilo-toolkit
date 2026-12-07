@@ -146,3 +146,10 @@ aggregates are geometric means of configuration scores normalized by Seasonal
 Naive. The gate reports paired quality changes with dataset-cluster bootstrap
 intervals and latency reduction with matched replay-block intervals. Partial
 scores and timings are diagnostic and the gate refuses incomplete coverage.
+
+For Pool runs, shard by assigning distinct configurations through repeated
+`--configuration` arguments. Score each finished shard on CPU. Combine one
+arm's scored shards with `python -m "$module.results" --gift-repo "$GIFT_REPO"
+--merge shard-a.json shard-b.json`. Use the merged report in the gate command.
+Shard merging rejects duplicate configurations or changes to the recorded
+execution settings and retains the job IDs.

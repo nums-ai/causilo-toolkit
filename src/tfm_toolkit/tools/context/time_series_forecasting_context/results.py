@@ -117,6 +117,37 @@ def qualify(candidate, specialist, control, configurations, *, expected_configur
     }
 
 
+
+def merge_reports(repository, reports):
+    """Merge disjoint configuration shards from an arm with the same settings."""
+    from .gift_eval import manifest, official_aggregate
+
+    if not reports:
+        raise ValueError("Supply at least one scored shard")
+    first = reports[0]["run"]
+    ignored = {"job_id", "initialization_seconds"}
+    settings = {k: v for k, v in first.items() if k not in ignored}
+    rows, execution = {}, []
+    for report in reports:
+        metadata = report["run"]
+        if {k: v for k, v in metadata.items() if k not in ignored} != settings:
+            raise ValueError("Shards differ in forecast or execution settings")
+        configurations = report["configurations"]
+        if set(rows).intersection(configurations):
+            raise ValueError("Configuration appears in multiple shards")
+        rows.update(configurations)
+        execution.append({
+            "job_id": metadata["job_id"], "initialization_seconds": metadata["initialization_seconds"],
+            "configurations": list(configurations),
+        })
+    expected = set(manifest(repository))
+    if not set(rows).issubset(expected):
+        raise ValueError("A shard contains a configuration outside the official manifest")
+    merged = {"run": settings, "configurations": rows, "coverage": len(rows), "execution": execution}
+    if set(rows) == expected:
+        merged["official_aggregate"] = official_aggregate(repository, rows)
+    return merged
+
 def main():
     import argparse
     import json
@@ -126,10 +157,19 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gift-repo", required=True, type=Path)
-    parser.add_argument("--reuse", required=True, type=Path)
-    parser.add_argument("--control", required=True, type=Path)
-    parser.add_argument("--specialist", required=True, type=Path)
+    parser.add_argument("--reuse", type=Path)
+    parser.add_argument("--control", type=Path)
+    parser.add_argument("--specialist", type=Path)
+    parser.add_argument("--merge", type=Path, nargs="+", help="Merge disjoint shards for a single arm")
     args = parser.parse_args()
+    if args.merge:
+        if args.reuse or args.control or args.specialist:
+            parser.error("Use --merge separately from the recommendation gate")
+        reports = [json.loads(path.read_text()) for path in args.merge]
+        print(json.dumps(merge_reports(args.gift_repo, reports), indent=2, allow_nan=False))
+        return
+    if not (args.reuse and args.control and args.specialist):
+        parser.error("Supply --reuse, --control and --specialist")
     candidate, control, specialist = (
         json.loads(path.read_text()) for path in (args.reuse, args.control, args.specialist)
     )
