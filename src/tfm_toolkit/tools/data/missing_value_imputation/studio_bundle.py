@@ -77,7 +77,8 @@ WORKLOAD
         checkpoint = """WEIGHTS=$(find /inputs/checkpoints/data -type f -path '*/regressor/model.safetensors' -print -quit)
 test -n "$WEIGHTS"
 CHECKPOINT_ROOT=$(dirname "$(dirname "$WEIGHTS")")
-find "$CHECKPOINT_ROOT" -type f -name '*.safetensors' -exec sha256sum {} + > "$NUMS_RESULT_DIR/checkpoint-sha256.txt"""
+find "$CHECKPOINT_ROOT" -type f -name '*.safetensors' -exec sha256sum {} + > "$NUMS_RESULT_DIR/checkpoint-sha256.txt"
+"""
     else:
         cache = 'export HF_HUB_CACHE="$HF_HOME/hub"'
         checkpoint = ''
@@ -89,7 +90,6 @@ find "$CHECKPOINT_ROOT" -type f -name '*.safetensors' -exec sha256sum {} + > "$N
     script = script.replace('WORKLOAD', workload)
     script = script.replace('TRACK', args.track).replace('SOURCE_URL', shlex.quote(args.source_url))
     script = script.replace('=COMMIT', '=' + commit).replace('checkout --quiet COMMIT', 'checkout --quiet ' + commit)
-    script = script.replace('WORKLOAD', workload)
     args.output.write_text(script)
     print(dict(commit=commit, source_url=args.source_url, track=args.track, backend=args.backend, script_bytes=len(script.encode())))
 

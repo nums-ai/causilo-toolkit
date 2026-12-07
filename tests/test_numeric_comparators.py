@@ -36,3 +36,18 @@ class NumericComparatorContracts(unittest.TestCase):
             path.write_bytes(b'wrong')
             with self.assertRaisesRegex(ValueError, 'digest differs'):
                 comparator._verified_file(path, 'tabimpute')
+
+    def test_both_studio_backend_scripts_have_valid_shell_syntax(self):
+        import contextlib
+        import io
+        from pathlib import Path
+        import subprocess
+        import tempfile
+        from tfm_toolkit.tools.data.missing_value_imputation.studio_bundle import main
+        for backend in ('causilo', 'kumo'):
+            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as temp:
+                output = Path(temp) / 'job.sh'
+                with patch.object(sys, 'argv', ['studio_bundle', '--backend', backend, '--output', str(output)]), patch('subprocess.check_output', side_effect=['', 'a'*40]), contextlib.redirect_stdout(io.StringIO()):
+                    main()
+                checked = subprocess.run(['bash', '-n', str(output)], capture_output=True, text=True)
+                self.assertEqual(checked.returncode, 0, checked.stderr)

@@ -88,7 +88,7 @@ synthetic smoke predictions contain no user data.
 ## Evaluation
 
 [Contract tests](../../../../../tests/test_missing_value_imputation.py):
-`python -m unittest discover -s tests` (39 offline tests passed, including optional adapter and bounded-residency contracts).
+`python -m unittest discover -s tests` (40 offline tests passed, including optional adapter and bounded-residency contracts).
 [Smoke benchmark](benchmark.py):
 
 ```sh
@@ -236,12 +236,12 @@ the adapter does not bypass that gate. No provider source was copied into toolki
 
 ### Current evidence checkpoint
 
-CPU suite: 39 tests pass, including preservation, training-only context, masks,
+CPU suite: 40 tests pass, including preservation, training-only context, masks,
 categorical round trips, model sessions, official scoring and data/split integrity.
 A synthetic runner fixture and installed-wheel imports/manifests were also checked.
 
 Numeric coverage is **0/462 per backend**. Causilo has **1/102 mixed masks**
-(task 363612, MCAR10); Kumo and TabPFN have zero. Studio job 4575 completed at
+(task 363612, MCAR10); Kumo also has 1/102; TabPFN has zero. Studio job 4575 completed at
 `c0c4c21`. CPU reevaluation of saved predictions independently reproduced
 categorical macro-F1 0.824444 versus median/mode 0.018182 and official downstream
 RMSE 2.444367 versus native-missing 2.378362. Observed values are preserved and
@@ -249,8 +249,8 @@ supported masked cells are filled. The 2.78% relative downstream loss increase
 exceeds the 1% guard on this pilot. Strongest pinned mixed comparators have not
 run. No full quality or comparative latency gate has been verified.
 
-Jobs 4549 and 4575 completed; failed setup attempts 4560 and 4563 are terminal.
-None of those jobs remains outstanding. Kumo and TabPFN real-model preflight,
+Jobs 4549, 4575, 4580 and 4585 completed; failed setup attempts 4560 and 4563 are terminal.
+None of those jobs remains outstanding. TabPFN real-model preflight,
 full comparator execution, matched-device latency and paired uncertainty remain
 open. TabPFN requires accepted model terms and authentication; no TabPFN runtime
 credential was registered in NUMS at the current preflight.
@@ -426,4 +426,9 @@ large model v1.0.1. All four saved prediction batches independently preserve eve
 observed query scalar and fill every supported masked cell. Masked RMSE 0.503742
 versus train median/mode 1.557434 (67.66% lower). Cold 9.570 s, warm p95 0.504 s
 across three calls. This is synthetic evidence only; no comparative latency or
-full benchmark success is claimed. The official Kumo mixed pilot is job 4585.
+full benchmark success is claimed. Official Kumo mixed pilot job 4585 completed on the same bound airfoil split and
+MCAR10 mask as the Causilo pilot. Independent CPU reevaluation verifies observed
+preservation and completion, categorical macro-F1 0.827302 versus median/mode
+0.018182, downstream RMSE 2.498086 versus native 2.620610 (-4.6754%). This passes
+the downstream guard for one pilot mask only. Strongest named mixed comparators
+and the remaining 101 masks have not been evaluated.
