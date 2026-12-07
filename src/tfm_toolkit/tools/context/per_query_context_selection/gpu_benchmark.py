@@ -22,7 +22,7 @@ import pandas as pd
 
 from tfm_toolkit import Predictor
 from tfm_toolkit.backends import Causilo, Kumo, TabPFN
-from . import BankPredictor, ContextBank, FixedContext, HybridContext, LeafContext, MixedFeatureContext, NearestContext, ProbabilityPredictor
+from . import BankPredictor, ContextBank, PreparedBackendCache, FixedContext, HybridContext, LeafContext, MixedFeatureContext, NearestContext, ProbabilityPredictor
 from .example import ContextMean
 from .metrics import score_predictions
 from .inner_validation import choose_baseline, validate_folds
@@ -77,8 +77,14 @@ def load_split(args):
             raise ValueError(f"Split metadata lacks {field}.")
     metadata["file_sha256"] = {p: digest(root / p) for p in ("train.csv", "test.csv", "metadata.json")}
     metadata["official_gate_eligible"] = False  # Requires manifest verification by full-suite runner.
-    return (pd.read_csv(root / "train.csv", float_precision="round_trip"),
-            pd.read_csv(root / "test.csv", float_precision="round_trip"), metadata)
+    frames = [pd.read_csv(root / name, float_precision="round_trip") for name in ("train.csv", "test.csv")]
+    if metadata.get("feature_schema"):
+        from .feature_io import decode_features
+        for i, frame in enumerate(frames):
+            labels = frame.pop(args.target)
+            frames[i] = decode_features(frame, metadata["feature_schema"], training=i == 0)
+            frames[i][args.target] = labels
+    return *frames, metadata
 
 
 def synchronize(device):
@@ -150,7 +156,8 @@ def run(args, *, backend_override=None, backend_factory_override=None):
         policies["bank"] = ContextBank(HybridContext(args.k, classification=classification,
             seed=args.seed, fusion_weight=args.fusion_weight, thread_count=1,
             embedding_columns=getattr(args, "embedding_columns", ())),
-            bank_size=args.bank_size, seed=args.seed)
+            bank_size=args.bank_size, seed=args.seed,
+            global_fraction=getattr(args, "bank_global_fraction", 0.0))
     candidate_arm = getattr(args, "candidate_arm", "mixed")
     if candidate_arm not in policies:
         raise ValueError("Requested candidate arm is not enabled.")
@@ -158,20 +165,28 @@ def run(args, *, backend_override=None, backend_factory_override=None):
     output.mkdir(parents=True, exist_ok=False)
     records, predictions = {}, []
     retrieval_checks = {}
+    def independent_backend():
+        if backend_override is not None:
+            if backend_factory_override is None:
+                raise ValueError("Resident fixture requires an independent backend factory.")
+            return backend_factory_override()
+        options = argparse.Namespace(**{**vars(args), "reuse_model": False})
+        return make_backend(options, classification)
+
     def make_predictor(policy=None):
         # The pilot has no per-query eligibility restrictions. If every source
         # row fits, use the resident full-context path for every arm.
         if args.k >= len(train):
             policy = None
         if isinstance(policy, ContextBank):
-            if backend_override is not None and backend_factory_override is None:
-                raise ValueError("Bank fixture requires an independent backend factory.")
-            options = argparse.Namespace(**{**vars(args), "reuse_model": False})
-            factory = backend_factory_override or (lambda: make_backend(options, classification))
-            return BankPredictor(backend_factory=factory, context_policy=policy, classes=classes)
+            return BankPredictor(backend_factory=independent_backend, context_policy=policy, classes=classes)
+        # Fixed source sampling must retain its prepared model on inner queries,
+        # just as the explicit fixed arm does during outer evaluation.
+        active_backend = (PreparedBackendCache(independent_backend, max_contexts=1)
+            if isinstance(policy, FixedContext) and policy.eligibility is None else backend)
         if classification:
-            return ProbabilityPredictor(backend=backend, classes=classes, context_policy=policy)
-        return Predictor(backend=backend, context_policy=policy)
+            return ProbabilityPredictor(backend=active_backend, classes=classes, context_policy=policy)
+        return Predictor(backend=active_backend, context_policy=policy)
 
     def predict(predictor, queries):
         return predictor.predict_proba(queries) if classification else predictor.predict(queries)
@@ -231,11 +246,14 @@ def run(args, *, backend_override=None, backend_factory_override=None):
                     ("numeric_weight", "categorical_weight", "text_weight", "embedding_columns")}
                 tuning["bank"] = tune_fusion_weights(train, y_train, n_neighbors=args.k,
                     classification=classification,
-                    predictor_factory=lambda base: make_predictor(ContextBank(base, bank_size=args.bank_size, seed=args.seed)),
+                    predictor_factory=lambda base: make_predictor(ContextBank(base, bank_size=args.bank_size, seed=args.seed,
+                        global_fraction=getattr(args, "bank_global_fraction", 0.0))),
                     policy_options={**modality_options, "seed": args.seed, "thread_count": 1}, **inner_options)
                 tuning["bank"]["bank_size"] = args.bank_size
+                tuning["bank"]["global_fraction"] = getattr(args, "bank_global_fraction", 0.0)
                 policies["bank"] = ContextBank(HybridContext(**tuning["bank"]["selected_configuration"]),
-                    bank_size=args.bank_size, seed=args.seed)
+                    bank_size=args.bank_size, seed=args.seed,
+                    global_fraction=getattr(args, "bank_global_fraction", 0.0))
             (output / "inner-tuning.json").write_text(json.dumps(tuning, indent=2) + "\n")
         candidates = {
             "fixed": lambda: make_predictor(FixedContext(args.k, seed=args.seed, classification=classification)),
@@ -410,6 +428,7 @@ def main():
     parser.add_argument("--amortized-requests", type=int, choices=(0, 1000), default=0, help="Measure a separate actual 1000-request amortization run (use Pool for long runs)")
     parser.add_argument("--embedding-columns", nargs="*", default=[], help="Provided numeric embedding feature columns, compared by cosine distance")
     parser.add_argument("--include-bank", action="store_true", help="Measure the unverified finite cached hybrid-context bank")
+    parser.add_argument("--bank-global-fraction", type=float, default=0.0, help="Prespecified seeded global row reserve within each K-row bank context")
     parser.add_argument("--bank-size", type=int, default=8, help="Prespecified maximum resident contexts, trained from source rows")
     parser.add_argument("--candidate-arm", choices=("mixed", "hybrid", "bank"), default="mixed", help="Prespecified candidate; never choose on outer scores")
     parser.add_argument("--include-hybrid", action="store_true", help="Measure the unverified geometry/leaf RRF candidate")

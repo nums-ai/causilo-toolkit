@@ -26,11 +26,14 @@ def main():
     source.add_argument("--dataset")
     source.add_argument("--smoke", action="store_true")
     parser.add_argument("--license")
+    parser.add_argument("--benchmark-timeout", type=int, default=42000)
     parser.add_argument("--repeat", type=int, default=0)
     parser.add_argument("--fold", type=int, default=0)
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.code_revision):
         parser.error("Expected frozen 40-character source commit")
+    if not 1 <= args.benchmark_timeout <= 42000:
+        parser.error("Benchmark timeout must be within 1..42000 seconds")
     if args.dataset and not args.license:
         parser.error("An official dataset requires its reviewed license URL")
     workspace = Path(__file__).resolve().parents[5]
@@ -112,8 +115,8 @@ def main():
         "--backend", "causilo", "--device", "cuda", "--code-revision", args.code_revision,
         "--checkpoint", str(checkpoints[0]), "--checkpoint-sha256", expected,
         "--k", "1024", "--reuse-model", "--skip-numeric", "--include-leaf", "--include-hybrid",
-        "--include-bank", "--bank-size", "8", "--candidate-arm", "bank",
-        "--output", str(output / "benchmark")], 600 if args.smoke else 13200)
+        "--include-bank", "--bank-size", "8", "--bank-global-fraction", "0.5", "--candidate-arm", "bank",
+        "--output", str(output / "benchmark")], 600 if args.smoke else args.benchmark_timeout)
     receipt["complete"] = True
     save()
 

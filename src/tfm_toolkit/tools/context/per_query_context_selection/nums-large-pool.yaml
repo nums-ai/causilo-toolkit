@@ -8,7 +8,7 @@ caches:
 command:
   - /usr/bin/timeout
   - --kill-after=30
-  - '14400'
+  - '43200'
   - /opt/tabular-eval/runtime/controller/bin/python
   - -I
   - /workspace/src/tfm_toolkit/tools/context/per_query_context_selection/portable_large_pool.py

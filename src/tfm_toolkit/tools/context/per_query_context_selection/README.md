@@ -689,3 +689,51 @@ scalars before CSV serialization. Numeric-looking categories, literal `N/A`,
 empty strings and missing values remain distinct; numeric columns use floating
 point round-trip reading. Encoding uses no learned test statistics. Legacy
 pilot artifacts retain their original numeric-only inputs and scoring.
+
+The first real bank diagnostic, job **4604**
+(`b0b84ec397634f5aa28bacc4c742c151`, source `6350f58`), completed 0:0 in
+130 seconds on H100 80GB. It used generated 8,192-row / K1,024 / 32-query
+regression, Causilo Light E1, and the pinned CatBoost 1.2.10 runtime. Saved
+errors and p95 replay exactly on CPU. These are negative candidate results:
+
+| Arm | RMSE | p95 ms | Setup ms | Peak allocated bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Cached global | 0.0467259 | 37.04 | 12,570 | 2,346,132,480 |
+| Fixed | 0.0483278 | 43.46 | 186 | 2,027,236,352 |
+| Mixed | 0.0474094 | 104.96 | 3 | 1,367,627,264 |
+| Leaf | 0.0475311 | 119.70 | 152 | 1,367,627,264 |
+| Hybrid | 0.0472201 | 106.03 | 86 | 1,367,627,264 |
+| Pure bank, 8 contexts | 0.8384747 | 61.77 | 26,573 | 11,948,719,616 |
+
+The pure local bank fails quality badly and establishes no adoption threshold.
+`--bank-global-fraction` is an explicit new candidate parameter: reserve
+`floor(K*fraction)` seeded global rows, then fill from the anchor-local context;
+class coverage takes precedence and duplicate rows never consume budget.
+Zero reproduces the pure bank algorithm, while one yields one fixed context.
+The next diagnostic prespecifies 0.5 to test broader training support. This
+method choice uses generated development data, never official outer labels.
+It remains unverified. Actual index/model preparation and memory costs must
+accompany any later latency claim.
+
+The full-manifest planner/executor is `python -m
+ tfm_toolkit.tools.context.per_query_context_selection.suite plan --help` (join
+that module name without whitespace after `-m`). It freezes backend versions,
+checkpoints, candidate configuration, approved bundle hashes, budgets, shards
+and optional pilot limits. `execute` is serial and time bounded; repeated
+invocation resumes only complete matching receipts, actual full test-row
+counts, saved prediction/1,000-request timing artifacts and CPU-rescored
+measurements. Missing bundles, failed/timeout attempts and unconfirmed attempts
+remain explicit. No scheduler submission or provenance/license approval is
+inferred. The planner always reports `full_success_verified=False`; external
+protocol audit and numerical gates remain separate.
+
+Before official Pool measurement, pinned Diamonds metadata and ordered split
+positions were inspected without loading its data on the control machine:
+r0/f0 has 35,960 training and 17,980 test rows, nine features (three categorical),
+and both ordered hashes match the pinned manifest. The pinned metadata declares
+MIT and cites Wickham (2016), *ggplot2: Elegant Graphics for Data Analysis*;
+[upstream license](https://github.com/tidyverse/ggplot2/blob/main/LICENSE.md).
+BeyondArena log-scales price; use its curated target unchanged. The alternative
+Houses task labels its license only “Public”; its exact source terms remain
+unresolved and it is not selected for the next run. These inspections establish
+input/setup readiness, not measured official large-pool quality.

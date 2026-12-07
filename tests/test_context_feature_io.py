@@ -1,7 +1,7 @@
 import io
 import unittest
 import pandas as pd
-from tfm_toolkit.tools.context.per_query_context_selection.feature_io import feature_schema, encode_features
+from tfm_toolkit.tools.context.per_query_context_selection.feature_io import feature_schema, encode_features, decode_features
 
 
 class FeatureIOTests(unittest.TestCase):
@@ -35,3 +35,14 @@ class FeatureIOTests(unittest.TestCase):
             encode_features(pd.DataFrame({'category': ['a'], 'number': ['1']}), schema)
         with self.assertRaises(ValueError):
             encode_features(training.drop(columns='number'), schema)
+
+    def test_restores_source_categories_and_keeps_unseen_query_distinct_from_missing(self):
+        training = pd.DataFrame({'category': pd.Categorical(['b', 'a', None], categories=['a', 'b', 'unseen'])})
+        schema = feature_schema(training)
+        self.assertEqual(len(schema['training_category_orders']['category']), 2)
+        restored = decode_features(encode_features(training, schema), schema, training=True)
+        self.assertEqual(restored.category.cat.categories.tolist(), ['a', 'b'])
+        query = pd.DataFrame({'category': ['unseen', 'N/A', '', None]})
+        decoded = decode_features(encode_features(query, schema), schema)
+        self.assertEqual(decoded.category.iloc[:3].tolist(), ['unseen', 'N/A', ''])
+        self.assertTrue(pd.isna(decoded.category.iloc[3]))
