@@ -11,7 +11,7 @@ from tfm_toolkit.tools.evaluation.rolling_forecast_backtests import (
 )
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.fev_workflow import WindowCoverage
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.model_workload import (
-    forecast_id, run_model_workload, serialize_forecast,
+    _load, forecast_id, run_model_workload, serialize_forecast,
 )
 
 
@@ -77,6 +77,10 @@ class ModelWorkloadTests(unittest.TestCase):
                 self.assertEqual(model["tensors"], rescored["tensors"])
                 self.assertNotEqual(model["scores"], rescored["scores"])
             self.assertTrue((Path(directory)/"report.json").exists())
+            evidence = json.loads(Path(report["evidence_checkpoint"]).read_text())
+            self.assertEqual(evidence["status"], "complete")
+            self.assertEqual(evidence["measurements"], report["measurements"])
+            self.assertIn("diagnostic", report["interruption"]["timing_boundary_limitation"])
             def forbidden(inputs):
                 self.fail("Persistent cache attempted unchanged forecast recomputation")
             reopened = backtest(windows(), spec=specs[1][0], forecast=forbidden,
@@ -85,6 +89,52 @@ class ModelWorkloadTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"empty"):
                 run_model_workload(official,native,forecasts=specs,changed_forecast=changed,
                                    output_root=directory,repetitions=1)
+
+    def test_two_window_tuple_remains_a_plain_window_iterable(self):
+        expected = windows()[:2]
+        actual, coverage = _load(lambda: tuple(reversed(expected)))
+        self.assertEqual(actual, expected)
+        self.assertEqual(coverage, {"status": "unreported"})
+
+    def test_completed_warmup_evidence_survives_later_warmup_failure(self):
+        specs, changed = configurations()
+        def failed(inputs):
+            raise RuntimeError("later warmup failed")
+        specs[1] = (specs[1][0], failed)
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, "later warmup"):
+                run_model_workload(windows, windows, forecasts=specs, changed_forecast=changed,
+                                   output_root=directory, repetitions=1)
+            evidence = json.loads((Path(directory) / "evidence.json").read_text())
+            self.assertEqual(evidence["warmup"]["forecast_calls"], 1)
+            self.assertEqual(evidence["warmup"]["measurements"][0]["forecast_id"], forecast_id(specs[0][0]))
+            self.assertEqual(evidence["active_stage"], {"phase": "warmup", "forecast_id": forecast_id(specs[1][0])})
+            self.assertEqual(len(evidence["original_forecasts"]), 3)
+            self.assertFalse((Path(directory) / "report.json").exists())
+
+    def test_completed_measurement_evidence_survives_next_scenario_failure(self):
+        specs, changed = configurations()
+        calls = 0
+        def native():
+            nonlocal calls
+            calls += 1
+            if calls == 3:  # preflight, completed cold, then failed warm
+                raise RuntimeError("later source generation failed")
+            return windows()
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, "later source"):
+                run_model_workload(windows, native, forecasts=specs, changed_forecast=changed,
+                    output_root=directory, repetitions=1, warmup=False)
+            evidence = json.loads((Path(directory) / "evidence.json").read_text())
+            self.assertEqual(len(evidence["measurements"]), 1)
+            completed = evidence["measurements"][0]
+            self.assertEqual((completed["arm"], completed["scenario"], completed["forecast_calls"]),
+                             ("stock_fev", "cold", 15))
+            self.assertTrue(Path(completed["output_artifact"]).exists())
+            self.assertEqual(evidence["active_stage"], {"phase": "workflow", "repetition": 0,
+                                                       "arm": "stock_fev", "scenario": "warm"})
+            self.assertIn("diagnostic", evidence["interruption"]["timing_boundary_limitation"])
+            self.assertFalse((Path(directory) / "report.json").exists())
 
     def test_source_history_parity_is_checked_before_model_calls(self):
         specs, changed = configurations()

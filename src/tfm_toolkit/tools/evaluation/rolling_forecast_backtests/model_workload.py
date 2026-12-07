@@ -17,11 +17,15 @@ import statistics
 import tempfile
 from time import perf_counter
 
-from .replay import ArtifactCache, Forecast, backtest
+from .replay import ArtifactCache, Forecast, Window, backtest
 from .fev_workflow import run_cached_workflow
 
 
 ARMS = ("stock_fev", "toolkit", "artifact_cache")
+INTERRUPTION_TIMING_LIMITATION = (
+    "Exception preemption stops toolkit after row construction, whereas stock/control serialize only fully returned "
+    "specification blocks; interrupted and interruption_total timings are diagnostic, not comparable performance gates."
+)
 
 
 def _json(value):
@@ -66,6 +70,7 @@ def _load(factory):
     supplied = factory()
     coverage = None
     if (isinstance(supplied, tuple) and len(supplied) == 2
+            and not isinstance(supplied[1], Window)
             and (isinstance(supplied[1], Mapping) or is_dataclass(supplied[1]))):
         supplied, coverage = supplied
     windows = sorted(supplied, key=lambda w: w.inputs.key)
@@ -138,6 +143,8 @@ def run_model_workload(window_factory, fev_window_factory, *, forecasts, changed
     subsequent clean-process replay. Runtime warmup is explicit, outside measured
     workflows: each of the four forecast callables runs once on the first window.
     Set warmup=False only when caller-controlled warmup is recorded elsewhere.
+    evidence.json checkpoints completed measurements outside timers and identifies
+    the active stage if a later failure prevents report.json.
     """
     forecasts = list(forecasts)
     if len(forecasts) != 3 or not isinstance(repetitions, int) or repetitions < 1:
@@ -167,9 +174,29 @@ def run_model_workload(window_factory, fev_window_factory, *, forecasts, changed
         raise ValueError("Workload is too small for a meaningful 40% interruption.")
     original = sorted(forecasts, key=lambda pair: forecast_id(pair[0]))
     changed = sorted([changed_forecast, *forecasts[1:]], key=lambda pair: forecast_id(pair[0]))
-    warmups = []
+    warmups, measurements = [], []
+    evidence_path = root / "evidence.json"
+
+    def checkpoint(*, status="running", active_stage=None):
+        # Keep completed timing evidence durable even if a later forecast or
+        # scheduler termination prevents the final report. This write is always
+        # outside both warmup and measured workflow timing intervals.
+        evidence = dict(scope="bounded model workflow pilot; full97 adoption unverified",
+            status=status, active_stage=active_stage, setup_seconds=setup_seconds,
+            backend=backend, repetitions=repetitions,
+            original_forecasts=[asdict(spec) for spec, _ in forecasts], changed_forecast=asdict(changed_spec),
+            interruption=dict(stop_after=stop_at, stable_combinations=combinations,
+                              timing_boundary_limitation=INTERRUPTION_TIMING_LIMITATION),
+            source_coverage=source_coverage, fev_coverage=native_coverage,
+            warmup=dict(enabled=warmup, measurements=warmups,
+                        forecast_calls=sum(item["forecast_calls"] for item in warmups)),
+            measurements=measurements)
+        _write(evidence_path, json.dumps(_safe(evidence), indent=2, allow_nan=False) + "\n")
+
+    checkpoint()
     if warmup:
         for spec, fn in [*forecasts, changed_forecast]:
+            checkpoint(active_stage=dict(phase="warmup", forecast_id=forecast_id(spec)))
             sync()
             started = perf_counter()
             prediction = fn(reference[0].inputs)
@@ -177,7 +204,7 @@ def run_model_workload(window_factory, fev_window_factory, *, forecasts, changed
             sync()
             warmups.append(dict(forecast_id=forecast_id(spec), forecast_calls=1,
                                 seconds=perf_counter() - started))
-    measurements = []
+            checkpoint()
     parity = {}
 
     def measure(repetition, arm, scenario, current, score, cache_name="cache", stop=None):
@@ -185,6 +212,7 @@ def run_model_workload(window_factory, fev_window_factory, *, forecasts, changed
         rows, scores, tensors = [], [], []
         coverage = None
         interrupted = False
+        checkpoint(active_stage=dict(phase="workflow", repetition=repetition, arm=arm, scenario=scenario))
         sync()
         started = perf_counter()
         try:
@@ -259,6 +287,7 @@ def run_model_workload(window_factory, fev_window_factory, *, forecasts, changed
             output_rows=len(rows) if encoded is not None else None,
             cache_directory=str(cache_directory))
         measurements.append(record)
+        checkpoint()
         if not interrupted:
             key = (repetition, scenario)
             if key in parity:
@@ -308,6 +337,7 @@ def run_model_workload(window_factory, fev_window_factory, *, forecasts, changed
                 forecast_calls=interrupted["forecast_calls"] + resumed["forecast_calls"],
                 cache_hits=interrupted["cache_hits"] + resumed["cache_hits"],
                 completed_combinations=stop_at + combinations, interrupted=True))
+            checkpoint()
     scenarios = ("cold", "warm", "model_change", "scorer_only", "interrupted", "restart", "interruption_total")
     medians = {arm: {scenario: statistics.median(m["seconds"] for m in measurements
         if m["arm"] == arm and m["scenario"] == scenario) for scenario in scenarios} for arm in ARMS}
@@ -322,11 +352,14 @@ def run_model_workload(window_factory, fev_window_factory, *, forecasts, changed
         arm_contracts=dict(stock_fev="supplied native FEV window factory, no forecast cache, common scorer and output serializer; not FEV metric aggregation",
             toolkit="toolkit backtest and ArtifactCache",
             artifact_cache="independent run_cached_workflow and PerWindowCache"),
-        interruption=dict(fraction=.4, stable_combinations=combinations, stop_after=stop_at),
+        interruption=dict(fraction=.4, stable_combinations=combinations, stop_after=stop_at,
+            timing_boundary_limitation=INTERRUPTION_TIMING_LIMITATION),
+        evidence_checkpoint=str(evidence_path),
         boundaries="preloaded sources; window generation/preparation, prediction, common scoring, cache I/O, canonical rows/tensors/scores and durable JSON writes; GPU sync before/after",
         arm_order=[list(ARMS[r % 3:] + ARMS[:r % 3]) for r in range(repetitions)],
         measurements=measurements, median_seconds=medians,
         model_change_speedup_vs_fev=1 - medians["toolkit"]["model_change"] / medians["stock_fev"]["model_change"],
         model_change_slowdown_vs_cache=medians["toolkit"]["model_change"] / medians["artifact_cache"]["model_change"] - 1)
     _write(root / "report.json", json.dumps(_safe(report), indent=2, allow_nan=False) + "\n")
+    checkpoint(status="complete")
     return report
