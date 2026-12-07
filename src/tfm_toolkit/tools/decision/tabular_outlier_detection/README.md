@@ -185,7 +185,10 @@ nums submit --target studio --gpus 1 --name outlier-causilo-smoke \
 The manifest stages committed source, uses the registered
 `tabular-eval-runtime:v1` environment and read-only
 `causilo-1-5-checkpoints:v1` asset, saves to `RESULT_DIR`, and limits each smoke
-process to 600 seconds. The managed profile reserves one GPU and ten CPUs
+process to 600 seconds. It installs optional packages in a per-job scratch
+virtual environment, keeping the registered runtime unchanged. Job 4550
+verified worker staging but failed before inference because the base image had
+no installed Causilo distribution; the scratch installation addresses that gap. The managed profile reserves one GPU and ten CPUs
 (with a fixed memory bound); the workload limits its math threads to four.
 Monitor `nums status`, `nums logs`, `nums results`, and `nums fetch` through
 completion. Keep at most one outstanding Studio job from this chat.

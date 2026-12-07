@@ -13,10 +13,18 @@ command:
   - |
     runtime=/opt/tabular-eval/runtime
     python="$($runtime/controller/bin/python -c 'import json,sys; print(json.load(open(sys.argv[1]))["beyondarena"]["python"])' "$runtime/registry.json")"
+    # The prepared image provides the base interpreter; it does not include
+    # this tool's optional model packages. Install only in per-job scratch.
+    scratch="$(mktemp -d /tmp/outlier-studio-runtime.XXXXXX)"
+    "$python" -m venv --system-site-packages "$scratch/venv"
+    python="$scratch/venv/bin/python"
+    timeout --signal=TERM 600s "$python" -m pip install --no-input --disable-pip-version-check 'causilo==1.5.1' 'pyod==3.6.9' 'scikit-learn==1.9.1' 'pandas>=2.2' 'numpy>=1.26'
     export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
     export HF_HUB_CACHE=/inputs/causilo-weights/data/hub HF_HUB_OFFLINE=1
     export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
     destination="${RESULT_DIR:-/results}"
-    "$python" -c 'import importlib.metadata as m; print({p:m.version(p) for p in ["causilo","torch","numpy","pandas"]})'
+    "$python" -c 'import importlib.metadata as m; import torch; print({p:m.version(p) for p in ["causilo","torch","numpy","pandas","pyod","scikit-learn"]}); print("GPU:",torch.cuda.get_device_name())'
     timeout --signal=TERM 600s "$python" -u -m tfm_toolkit.tools.decision.tabular_outlier_detection.benchmark --synthetic --route causilo-residual --device cuda --preflight --output "$destination/causilo-smoke.json"
     timeout --signal=TERM 600s "$python" -u -m tfm_toolkit.tools.decision.tabular_outlier_detection.benchmark --synthetic --route causilo-residual --device cuda --disable-reuse --preflight --output "$destination/causilo-smoke-control.json"
+    timeout --signal=TERM 120s "$python" -u -m tfm_toolkit.tools.decision.tabular_outlier_detection.benchmark --synthetic --route pyod-knn --output "$destination/pyod-knn-smoke.json"
+    timeout --signal=TERM 120s "$python" -u -m tfm_toolkit.tools.decision.tabular_outlier_detection.benchmark --synthetic --route pyod-iforest --output "$destination/pyod-iforest-smoke.json"
