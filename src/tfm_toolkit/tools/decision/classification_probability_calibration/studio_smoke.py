@@ -23,6 +23,8 @@ METADATA_SHA256 = "5158cfa427771ee76302e764aafc649aabdc675aabc21dd65a93dafb265c1
 CHECKPOINT_REVISION = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
 CHECKPOINT_SHA256 = "b378d856b0d4cf894426b5d2023db186c44b5e0d1b9261046ccb1f433bc99bf2"
 CHECKPOINT_URL = f"https://huggingface.co/nums-ai/causilo-1.5/resolve/{CHECKPOINT_REVISION}/classifier/model.safetensors"
+CHECKPOINT_CONFIG_URL = f"https://huggingface.co/nums-ai/causilo-1.5/resolve/{CHECKPOINT_REVISION}/classifier/config.json"
+CHECKPOINT_CONFIG_SHA256 = "900b2bbbab73ae8e681bab2e418ce8a38143785706e092505b691544cea68764"
 
 
 def reference_checkpoint(download_weights=False, *, deadline=None):
@@ -35,6 +37,8 @@ def reference_checkpoint(download_weights=False, *, deadline=None):
     target = Path(tempfile.mkdtemp(prefix="tfm-calibration-causilo-")) / "model.safetensors"
     download(CHECKPOINT_URL, target, CHECKPOINT_SHA256, deadline=deadline,
              max_bytes=1_200_000_000)
+    download(CHECKPOINT_CONFIG_URL, target.with_name("config.json"), CHECKPOINT_CONFIG_SHA256,
+             deadline=deadline, max_bytes=64_000)
     return target
 
 
@@ -76,6 +80,7 @@ def main():
                   "dataset_revision": "beyondarena-inputs:v1",
                   "checkpoint_revision": CHECKPOINT_REVISION,
                   "checkpoint_origin": CHECKPOINT_URL if args.download_checkpoint else "approved mounted asset",
+                  "checkpoint_config_sha256": file_hash(checkpoint.with_name("config.json")),
                   "provider_wheel_sha256": "9d4c82528162404d77612ea5fde71978417ae708e1c278e2723ae499d7f27e77",
                   "checkpoint_sha256": file_hash(checkpoint), "python": platform.python_version(),
                   "packages": {name: importlib.metadata.version(name) for name in

@@ -385,3 +385,19 @@ measurement is claimed yet. Prior unbound requests remain preserved.
 Full Pool job **3323** remains pending for its round-robin user turn, with
 zero allocated GPUs and zero GPU-hours at the latest check. The full success
 criterion remains unverified.
+
+TabPFN report retrieval subsequently succeeded (nine small files, 70,427 bytes).
+All eight audit checks pass: source commit, provider pin, replay index checksum,
+official partitions, calibration boundaries, all methods, no failures, and
+three budgets with seven methods each. Detailed outputs and the numerical audit
+remain private under the pinned model's permitted research mode. Full coverage
+and success remain unverified.
+
+Causilo job **4646** failed `1:0` after 95 seconds: the downloaded weights were
+verified, but the SDK also requires `config.json` beside `model.safetensors`.
+The private-download bundle now includes that 220-byte companion from the same
+immutable snapshot, SHA256
+`900b2bbbab73ae8e681bab2e418ce8a38143785706e092505b691544cea68764`.
+The model configuration hash is recorded in provenance. Two targeted mode
+fixtures pass, including the exact weights/config download pairing and shared
+deadline. No successful Causilo calibration measurement is claimed.
