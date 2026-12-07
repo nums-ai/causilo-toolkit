@@ -1,0 +1,12 @@
+# Portable Studio CUDA pilot using a committed checkout and registered runtime.
+version: 2
+environment:
+  name: ts-eval-runtime:v1
+storage:
+  workspace_gib: 12
+command:
+  - timeout
+  - 10m
+  - bash
+  - src/tfm_toolkit/tools/context/time_series_forecasting_context/nums_native_causilo.sh
+  - "{results}"
