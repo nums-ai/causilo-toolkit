@@ -114,6 +114,32 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(receipt["results"]["matched_neighbor_knn"]["requests"], 32)
             self.assertTrue(receipt["retrieval_checks"]["mixed"]["peer_and_order_independent"])
 
+    def test_small_fold_quality_is_unique_and_timing_is_repeated_separately(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "small-fold"
+            args = argparse.Namespace(smoke=True, bundle=None, backend="contract-fixture", device="cpu",
+                task="binary", reuse_model=False, checkpoint=None, include_leaf=False, model_mode="light",
+                seed=42, k=8, pool_rows=64, queries=17, target="target", output=str(output), batch32_batches=1)
+            with redirect_stdout(StringIO()):
+                run(args, backend_override=FrequencyFixture())
+            receipt = json.loads((output / "result.json").read_text())
+            replay = rescore(output / "predictions.csv")["scores"]
+            quality = pd.read_csv(output / "predictions.csv")
+            timing = pd.read_csv(output / "latency-requests.csv")
+            for arm, measured in receipt["results"].items():
+                if not isinstance(measured, dict):
+                    continue
+                self.assertEqual(measured["requests"], 17)
+                self.assertEqual(measured["timing_requests"], 30)
+                self.assertEqual(len(quality[quality.arm.eq(arm)]), 17)
+                self.assertEqual(timing[timing.arm.eq(arm)].query_position.tolist(), [i % 17 for i in range(30)])
+                self.assertAlmostEqual(replay[arm]["error"], measured["error"])
+                self.assertAlmostEqual(replay[arm]["p95_single_query_ms"], measured["p95_single_query_ms"])
+            # Truncated extra timings must not silently produce a new p95.
+            timing.iloc[:-1].to_csv(output / "latency-requests.csv", index=False)
+            with self.assertRaisesRegex(ValueError, "Timing artifact"):
+                rescore(output / "predictions.csv")
+
 
 if __name__ == "__main__":
     unittest.main()

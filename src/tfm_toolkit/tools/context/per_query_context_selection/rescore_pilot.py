@@ -17,6 +17,11 @@ def rescore(path):
         raise ValueError("Duplicate arm/query requests in prediction artifact.")
     if frame.target.isna().any():
         raise ValueError("Prediction artifact contains missing targets.")
+    timing_path = Path(path).with_name("latency-requests.csv")
+    timing = pd.read_csv(timing_path) if timing_path.exists() else None
+    if timing is not None and (set(timing.arm) != set(frame.arm)
+            or timing.duplicated(["arm", "request_position"]).any()):
+        raise ValueError("Timing artifact arm set or request identities differ from predictions.")
     reference = None
     scores = {}
     for arm, rows in frame.groupby("arm"):
@@ -31,6 +36,16 @@ def rescore(path):
         latency = rows.latency_ms
         if latency.notna().any() and (not np.isfinite(latency).all() or (latency <= 0).any()):
             raise ValueError("Timed arms require a positive finite latency for every query.")
+        if timing is not None:
+            timed = timing[timing.arm.eq(arm)].sort_values("request_position")
+            expected_count = max(30, len(rows))
+            if (len(timed) != expected_count
+                    or not np.array_equal(timed.request_position, np.arange(expected_count))
+                    or not np.array_equal(timed.query_position, np.arange(expected_count) % len(rows))
+                    or not np.isfinite(timed.latency_ms).all() or (timed.latency_ms <= 0).any()
+                    or not np.array_equal(timed.latency_ms.iloc[:len(rows)].to_numpy(), latency.to_numpy())):
+                raise ValueError("Timing artifact must preserve quality requests and complete cyclic latency samples.")
+            latency = timed.latency_ms
         tasks = rows.task_type.unique().tolist() if "task_type" in rows else ["regression"]
         if len(tasks) != 1:
             raise ValueError("An arm must declare a single task type.")
@@ -52,8 +67,9 @@ def rescore(path):
         if task == "regression":
             result["rmse"] = result["error"]
         scores[arm] = {**result,
-                       "queries": len(rows), "p95_single_query_ms": float(np.quantile(latency, .95)) if latency.notna().all() else None}
-    return {"prediction_file_sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(), "scores": scores}
+                       "queries": len(rows), "timing_requests": len(latency), "p95_single_query_ms": float(np.quantile(latency, .95)) if latency.notna().all() else None}
+    return {"latency_file_sha256": hashlib.sha256(timing_path.read_bytes()).hexdigest() if timing is not None else None,
+            "prediction_file_sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(), "scores": scores}
 
 
 def main():

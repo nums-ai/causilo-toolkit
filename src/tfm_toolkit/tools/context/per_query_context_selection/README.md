@@ -813,3 +813,23 @@ suite verifier rejects it as a complete split. It is used to check the revised
 source/native-control path on Studio before the long Pool allocation. Pool
 scratch uses a unique session outside results; model downloads and source
 bundles are not uploaded with score artifacts.
+
+
+Small official folds retain every held-out row exactly once for quality scoring.
+If a fold has fewer than 30 queries, the benchmark cycles its official query
+order for additional timing requests only. `latency-requests.csv` records the
+complete timing sequence; CPU replay verifies its first requests match the
+quality artifact and recomputes p95 from all timed requests. Quality weights and
+outer partitions are unchanged. This covers the 30 official garments-worker
+folds with 17–24 test rows identified in the pinned source-plan audit.
+
+The optional tool-local `external_tabdpt.TabDPTReference` and
+`external_benchmark` measure TabDPT 1.3 as a separate external model. SDK 1.3.2
+and the Apache-2.0 `Layer6/TabDPT` 1.3 checkpoint are pinned in the provider.
+Native retrieval is explicitly enabled (`context_reduction="retrieval"`, L2);
+its default subsampling mode is not used. The provider fits the full source
+pool and accepts K at prediction, with training-only categorical encoding and
+native scaling/PCA/large-class behavior. Native source-ID ties, class coverage
+reservation and dynamic eligibility masks are unsupported and disclosed. This
+path has CPU contracts only; dependency bootstrap and a real allocated GPU smoke
+remain required before claiming an external reference result.

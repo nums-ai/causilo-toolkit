@@ -345,7 +345,8 @@ def _verify_result(case, artifacts):
         error = record.get("error")
         if (not isinstance(error, (int, float)) or isinstance(error, bool) or not math.isfinite(error) or error < 0
                 or not _positive(record.get("p95_single_query_ms")) or not isinstance(record.get("requests"), int)
-                or record["requests"] < 30 or record["requests"] != case["bundle"]["test_rows"]):
+                or record["requests"] < 1 or record["requests"] != case["bundle"]["test_rows"]
+                or record.get("timing_requests", record["requests"]) < 30):
             raise ValueError(f"Incomplete/invalid outer measurements for {arm}.")
         if arm != "matched_neighbor_knn":
             amortization = record.get("actual_amortization", {})
@@ -361,12 +362,18 @@ def _verify_result(case, artifacts):
     from .rescore_pilot import rescore
     rescored = rescore(artifacts / "predictions.csv")["scores"]
     for arm in _arms(case["candidate_arm"], config["backend"]):
+        timing_count = rescored[arm]["timing_requests"]
+        if timing_count < 30 or timing_count != result["results"][arm].get("timing_requests", result["results"][arm]["requests"]):
+            raise ValueError("Latency sample counts differ from replay or have fewer than 30 requests.")
         for field in ("error", "p95_single_query_ms"):
             if not math.isclose(rescored[arm][field], result["results"][arm][field], rel_tol=1e-6, abs_tol=1e-12):
                 raise ValueError(f"CPU-rescored {arm} {field} differs from its measurement receipt.")
     if any((artifacts / name).stat().st_size == 0 for name in ARTIFACTS):
         raise ValueError("A required artifact is empty.")
-    return {name: file_sha256(artifacts / name) for name in ARTIFACTS}
+    names = list(ARTIFACTS)
+    if (artifacts / "latency-requests.csv").exists():
+        names.append("latency-requests.csv")
+    return {name: file_sha256(artifacts / name) for name in names}
 
 
 def _arms(candidate, backend=None):

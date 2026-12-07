@@ -164,8 +164,8 @@ def run(args, *, backend_override=None, backend_factory_override=None):
     classification = task != "regression"
     classes = metadata.get("classes") if classification else None
     y_train, y_test = train.pop(args.target), test.pop(args.target)
-    if len(test) < 30 or len(train) < 2:
-        raise ValueError("At least 30 held-out queries and two training rows are required.")
+    if len(test) < 1 or len(train) < 2:
+        raise ValueError("At least one held-out query and two training rows are required.")
     if classification and (not isinstance(classes, list) or len(classes) < 2):
         raise ValueError("Classification bundles must declare at least two class codes.")
     if not np.isfinite(y_train).all() or not np.isfinite(y_test).all():
@@ -204,6 +204,26 @@ def run(args, *, backend_override=None, backend_factory_override=None):
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
     records, predictions = {}, []
+    latency_requests = []
+
+    def complete_latency_samples(name, latencies, predict_query, *, device=None):
+        # Small official folds retain one quality prediction per row. Additional
+        # cyclic timing requests contribute only to latency, never quality weight.
+        for request, latency in enumerate(latencies):
+            latency_requests.append({"arm": name, "request_position": request,
+                "query_position": request, "latency_ms": latency})
+        active_device = args.device if device is None else device
+        for request in range(len(latencies), 30):
+            position = request % len(test)
+            synchronize(active_device)
+            started = perf_counter()
+            predict_query(test.iloc[position:position + 1])
+            synchronize(active_device)
+            latency = (perf_counter() - started) * 1000
+            latencies.append(latency)
+            latency_requests.append({"arm": name, "request_position": request,
+                "query_position": position, "latency_ms": latency})
+        pd.DataFrame(latency_requests).to_csv(output / "latency-requests.csv", index=False)
     retrieval_checks = {}
     def independent_backend():
         if backend_override is not None:
@@ -372,6 +392,7 @@ def run(args, *, backend_override=None, backend_factory_override=None):
                 raise ValueError(f"{name} returned nonfinite prediction at query {i}.")
             values.append(value)
             predictions.append(request_record(name, i, value, latencies[-1]))
+        complete_latency_samples(name, latencies, lambda queries: predict(predictor, queries))
         batch_times = []
         for positions in batch_positions:
             synchronize(args.device)
@@ -386,7 +407,7 @@ def run(args, *, backend_override=None, backend_factory_override=None):
                          "setup_ms": setup_ms, "p95_single_query_ms": float(np.quantile(latencies, .95)),
                          "warmup_ms": warmup_ms,
                          "peak_allocated_bytes": torch.cuda.max_memory_allocated(torch.device(args.device)) if args.device.startswith("cuda") else None,
-                         "batch32_ms": batch_times, "requests": len(test),
+                         "batch32_ms": batch_times, "requests": len(test), "timing_requests": len(latencies),
                          "context_rows": len(train) if name == "global" else min(args.k, len(train)),
                          "backend_input_rows": len(train) if policy is None else min(args.k, len(train)),
                          "context_rows_semantics": "SDK per-member cap" if name == "native_fixed" else "rows passed to each prepared context",
@@ -434,13 +455,14 @@ def run(args, *, backend_override=None, backend_factory_override=None):
         knn_latencies.append((perf_counter() - start) * 1000)
         matched.append(value)
         predictions.append(request_record("matched_neighbor_knn", i, value, knn_latencies[-1]))
+    complete_latency_samples("matched_neighbor_knn", knn_latencies, knn, device="cpu")
     for positions in batch_positions:
         start = perf_counter()
         knn(test.iloc[positions])
         knn_batches.append((perf_counter() - start) * 1000)
     records["matched_neighbor_knn"] = {**measurements(matched), "setup_ms": knn_setup_ms,
         "warmup_ms": knn_warmup_ms, "p95_single_query_ms": float(np.quantile(knn_latencies, .95)),
-        "batch32_ms": knn_batches, "requests": len(test), "context_rows": min(args.k, len(train)),
+        "batch32_ms": knn_batches, "requests": len(test), "timing_requests": len(knn_latencies), "context_rows": min(args.k, len(train)),
         "execution_device": "cpu", "peak_allocated_bytes": None}
     pd.DataFrame(predictions).to_csv(output / "predictions.csv", index=False)
     versions = {p: version(p) for p in ("numpy", "pandas")}
@@ -522,8 +544,8 @@ def main():
     args = parser.parse_args()
     if args.batch32_batches < 1:
         parser.error("Measure at least one batch32 request")
-    if args.queries < 30 or args.k < 1:
-        parser.error("Use at least 30 queries and a positive k.")
+    if args.queries < 1 or args.k < 1:
+        parser.error("Use at least one query and a positive k.")
     run(args)
 
 
