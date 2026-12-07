@@ -72,7 +72,7 @@ expected outputs, and verified results.
 
 | Tool | Use it when | Status |
 | --- | --- | --- |
-| [Per-Prediction Feature Attribution](src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/README.md) | You want signed feature contributions for one existing prediction. | Exact implementation; full acceptance benchmark pending. |
+| [Per-Prediction Feature Attribution](src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/README.md) | You want signed feature contributions for one existing prediction. | Implemented APIs; full acceptance benchmark pending. |
 
 ### Make decisions
 

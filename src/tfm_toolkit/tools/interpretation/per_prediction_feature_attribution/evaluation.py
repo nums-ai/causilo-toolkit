@@ -47,23 +47,34 @@ def operating_points(records):
                        and r.get("reference_converged", True)]
         for dataset in datasets:
             selected = [r for r in scored_rows if r["dataset"] == dataset]
+            raw = [r for r in rows if r["dataset"] == dataset]
             material = [r for r in selected if not r["near_zero"]]
             zero = [r for r in selected if r["near_zero"]]
+            directions = [r["direction_agreement"] for r in material if r.get("direction_agreement") is not None]
             dataset_scores.append({"dataset": dataset,
                                    "scored_requests": len(selected),
                                    "unscored_requests": sum(r["dataset"] == dataset for r in rows) - len(selected),
                                    "normalized_l1": median(r["normalized_l1"] for r in material) if material else (0. if zero else None),
                                    "top3_ndcg": median(r["top3_ndcg"] for r in material) if material else (1. if zero else None),
+                                   "direction_agreement": median(directions) if directions else None,
+                                   "warm_single_row_p95_ms": float(np.percentile([r["elapsed_ms"] for r in raw], 95)),
+                                   "requests": sum(r["requests"] for r in raw),
+                                   "scored_rows": sum(r["scored_rows"] for r in raw),
+                                   "max_abs_residual": max((abs(r["residual"]) for r in raw if "residual" in r), default=None),
+                                   "near_zero_requests": len(zero),
+                                   "near_zero_median_absolute_l1": median(r["absolute_l1"] for r in zero) if zero else None,
                                    "near_zero_absolute_l1": max((r["absolute_l1"] for r in zero), default=0.)})
         scored_datasets = [r for r in dataset_scores if r["scored_requests"]]
         l1 = median(r["normalized_l1"] for r in scored_datasets) if scored_datasets else None
         ndcg = median(r["top3_ndcg"] for r in scored_datasets) if scored_datasets else None
         zeros_ok = all(r["near_zero_absolute_l1"] <= NORMALIZATION_FLOOR for r in scored_datasets)
+        directions = [r["direction_agreement"] for r in scored_datasets if r["direction_agreement"] is not None]
         complete = len(scored_rows) == len(rows)
         result.append({"backend": backend, "audit": audit, "method": method, "budget": budget,
                        "coverage": sorted({(r["dataset"], r["query"], r["repeat"]) for r in rows}),
                        "datasets": dataset_scores, "median_normalized_l1": l1,
                        "median_top3_ndcg": ndcg,
+                       "median_direction_agreement": median(directions) if directions else None,
                        "qualifying": complete and l1 is not None and l1 <= .10 and ndcg >= .95 and zeros_ok,
                        "complete_fidelity": complete,
                        "scored_requests": len(scored_rows),

@@ -165,6 +165,13 @@ def build_report(runs, manifest_path=None):
             if evidence.get("reference_attempted"):
                 cell["reference_attempted_queries"].append(position)
             cell.setdefault("oracle_evidence", []).append({"query": position, **evidence})
+            for cost_name, cost in (("oracle_cost", query.get("oracle_cost")),
+                                    ("parity_cost", query.get("game_parity"))):
+                if cost:
+                    totals = cell.setdefault(cost_name, {})
+                    for field in ("requests", "scored_rows", "elapsed_seconds"):
+                        if field in cost:
+                            totals[field] = totals.get(field, 0) + cost[field]
         for failure in run.get("method_failures", []):
             cells[backend, failure["dataset"]]["method_failures"].append(failure)
         for record in run.get("records", []):
