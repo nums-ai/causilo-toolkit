@@ -151,3 +151,20 @@ traffic; fit-internal passes are excluded. Current focused report19, runner9,
 syntheticmetadata6 and core19 checks passed locally; current fullsuite/model
 verification still required. Pooljob3321 is still an accepted queued request,
 never resubmit it to bypass queueing or API limits.
+
+## Completed all-backend fixed-mode pilot
+
+Job4633 /df3050a457ff4ce6adad180b33bbc7d0 completed0:0 in1m36s, sourceacaa4dd.
+139remote tests passed; Kumo+TabPFN four exact games/80 timed requests allpassed
+onH10080GB. Bothtasks/backend candidate medianL1=0/nDCG=1. Same-mode fastest
+shapiq p95 reductions: Kumo5.77%reg/-3.72%class, TabPFN5.81%reg/1.22%class.
+None meets30%. TabPFNcheckpointstaging andKumopassivecallback now GPUverified;
+allthree requestedbackends have realmodel workflowproof atfixednative256.
+
+Journal/recovery is integrated;17focused tests pass. Currentcode still needs
+remotefullsuite verification afterjournal addition. Nextofficialdatapilot:
+Causilo airfoil_self_noise+maternal_health_risk, officialfulltraincontext,32fixed
+donors,1query/1repeat, unchangedbudgetgrid, fixednative256. Scopeexplicitpilot,
+notfullcoverage. ThischecksOpenML loader andactual taskworkflow while Pool3321
+waitsforroundrobin. Retainfulltablesremotely andonlysmallreceipts/aggregatessent
+toMac. Do notresubmitacceptedPoolrequest.

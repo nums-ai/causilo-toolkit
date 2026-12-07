@@ -458,3 +458,28 @@ wide timing per query cannot pass. Nonconverged references remain unscored
 coverage, without invented full-width accuracy targets. Declared oracle-only
 shards cannot contain timed records. Native parity padding costs, initial
 prediction, warmups and post-fit endpoint totals are reported separately.
+
+Long timing runs also append fsynced events to `<output>.journal.jsonl`,
+including fitted state, exact query evidence, warmups and completed requests.
+This retains finished work if a dataset deadline interrupts a query, without
+rewriting the full accumulated JSON after every timing. Recover to a new file:
+
+```sh
+python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.journal \
+  --journal run.json.journal.jsonl --output recovered.json
+```
+
+Recovery does no inference and does not invent completion. It rejects duplicate
+or conflicting events, tolerates only a truncated final line, and marks unclosed
+datasets interrupted. Original and recovered evidence still require full report
+coverage and external receipt verification. The `tabarena-pilot` launcher mode
+checks two official tasks with one query/repeat before larger runs; it cannot
+pass adoption gates.
+
+Job4633 completed Kumo and TabPFN fixed-native256 pilots on H10080GB in1m36s:139
+remote tests, four exact games,80 timed requests, no failures. Both tasks on each
+backend had candidate median L1=0/nDCG=1. The approved TabPFN3.5 base loaded via
+verified hardlinks; Kumo captured one preprocessing footprint per fit. Against
+fastest qualifying shapiq, five-repeat p95 reductions were5.77%/-3.72% for
+Kumo regression/classification and5.81%/1.22% for TabPFN. These pilots do not meet
+the30% target or full51-dataset criterion.

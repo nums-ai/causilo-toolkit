@@ -27,7 +27,7 @@ case "$ATTRIBUTION_RUN_MODE" in
   fast-backends) ATTRIBUTION_SDK=(structured-data-models==0.3.0 tabpfn==10.3.0)
     ATTRIBUTION_REQUIREMENTS=src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-tabpfn.lock ;;
   synthetic) ATTRIBUTION_SDK=() ;;
-  pilot|precision|fixed32|fixed256|pool-causilo|pool-causilo-exact) ;;
+  pilot|precision|fixed32|fixed256|pool-causilo|pool-causilo-exact|tabarena-pilot) ;;
   *) echo "Unknown attribution run mode" >&2; exit 2 ;;
 esac
 uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" \
@@ -69,6 +69,11 @@ case "$ATTRIBUTION_RUN_MODE" in
   tabpfn) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--backend tabpfn --batch-size 1 --budget 16 --repeats 1) ;;
   kumo-fixed256) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--backend kumo --batch-size 256 --native-batch-rows 256) ;;
   tabpfn-fixed256) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--backend tabpfn --batch-size 256 --native-batch-rows 256) ;;
+  tabarena-pilot) ATTRIBUTION_ENTRY=tabarena_benchmark
+    ATTRIBUTION_ARGS=(--backend causilo --dataset airfoil_self_noise --dataset maternal_health_risk
+      --queries 1 --repeats 1 --batch-size 256
+      --backend-options '{"n_estimators":1,"model_version":"1.5","use_kv_cache":true,"retain_preprocessing":true,"native_batch_rows":256}')
+    ATTRIBUTION_OUTPUT_ARGS=(--output "$OUTPUT_DIR/tabarena-pilot.json") ;;
   synthetic) ATTRIBUTION_ENTRY=benchmark
     ATTRIBUTION_ARGS=(--queries 4 --repeats 3 --execution-target studio)
     ATTRIBUTION_OUTPUT_ARGS=(--output "$OUTPUT_DIR/synthetic-audit.json") ;;
