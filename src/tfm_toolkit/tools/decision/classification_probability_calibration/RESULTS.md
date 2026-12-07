@@ -79,7 +79,12 @@ retained if the job executes successfully.
 
 The context-selection owner supplies additive Causilo.prepare_proba and has accepted ownership of analogous Kumo/TabPFN providers. The calibration wrapper and capture runner accept their class-aligned DataFrame callback contract directly. These CPU contracts are not executed model support.
 
-1. Monitor request `b873bb196e43459e942580a324f082b4` to a terminal state. Do not submit a second outstanding
+1. Monitor request `b873bb196e43459e942580a324f082b4` to a terminal state.
+   Use `nums status <request> --json` to retain its pre-scheduler phase. The
+   current STAGING phase is nonterminal and binds the frozen inputs, even while
+   the scheduler state is UNKNOWN and job_id is null. Do not infer rejection or
+   start a new request from this display. Back off at least 60 seconds after
+   rate-limited reads; prefer Slurm reads once a job ID exists. Do not submit a second outstanding
    Studio job from this chat. Recover its retained log and predictions, diagnose
    any failure, and safely retry only after the old job is terminal.
 2. Replay the saved pilot probabilities with the latest implementation; report
