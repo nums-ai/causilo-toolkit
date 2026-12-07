@@ -40,12 +40,12 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def download(url, target, expected):
+def download(url, target, expected, max_bytes=20 * 1024 * 1024):
     with urllib.request.urlopen(url, timeout=60) as source, target.open("xb") as output:
         size = 0
         while block := source.read(1024 * 1024):
             size += len(block)
-            if size > 20 * 1024 * 1024:
+            if size > max_bytes:
                 raise ValueError("Unexpectedly large SDK/manifest download.")
             output.write(block)
     if sha256(target) != expected:

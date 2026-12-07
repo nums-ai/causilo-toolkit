@@ -540,3 +540,25 @@ Default sensitivity, 1,000-query amortization and per-regime memory/throughput,
 and separately verified Kumo/TabPFN workflows and external references. The
 current reference retrieval has not demonstrated any adoption threshold.
 The Goal must remain active until the full criterion is supported by evidence.
+
+### Hybrid candidate and portable Kumo pilot
+
+`HybridContext` combines mixed-feature and supervised-leaf rankings using
+reciprocal ranks `w/(60+rank_mixed) + (1-w)/(60+rank_leaf)`, with deterministic
+source-row ties and the same eligible pool and class-coverage rules. Each
+preparation owns a fresh training snapshot. `--include-hybrid --fusion-weight
+0.5` measures this prespecified candidate separately from the required baseline
+set. The default weight is not an outer-test-selected result; quality and
+latency are unverified. Future tuning must use only source-derived inner folds.
+
+`nums-kumo.yaml` runs a 900-second, one-GPU generated-data diagnostic through
+`portable_kumo.py`: SDK 0.3.0 (wheel SHA256
+`f7e397fd312be980dfcd4a6c7b30bd99ab588171e1f0b0bd4c7d74b5645e291c`),
+small v1.0.1 classifier/regressor, eight cached estimators, batch size one,
+seed 42, 128 training rows, K64 and 32 held-out single queries. It checks SDK
+imports before downloading checksum-pinned weights into allocation scratch.
+Weights use NVIDIA's OpenMDW-1.1 license at the pinned model revision; no
+checkpoint redistribution or public input asset is performed. Pass the frozen
+source commit with `--code-revision`; retain `portable-kumo.json`, phase logs,
+result JSON and prediction CSV. This diagnostic supplies no official-split or
+large-pool evidence and cannot satisfy the adoption gate.

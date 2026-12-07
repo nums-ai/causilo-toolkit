@@ -8,10 +8,10 @@ import pandas as pd
 
 from ....prediction import SelectContext
 
-from .selectors import FixedContext, LeafContext, MixedFeatureContext, cover_classes
+from .selectors import FixedContext, HybridContext, LeafContext, MixedFeatureContext, cover_classes
 from .probability import ProbabilityPredictor
 
-__all__ = ["NearestContext", "FixedContext", "MixedFeatureContext", "LeafContext", "ProbabilityPredictor"]
+__all__ = ["NearestContext", "FixedContext", "MixedFeatureContext", "LeafContext", "HybridContext", "ProbabilityPredictor"]
 
 
 class NearestContext:

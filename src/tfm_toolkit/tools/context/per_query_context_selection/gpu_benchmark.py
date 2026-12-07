@@ -22,7 +22,7 @@ import pandas as pd
 
 from tfm_toolkit import Predictor
 from tfm_toolkit.backends import Causilo, Kumo, TabPFN
-from . import FixedContext, LeafContext, MixedFeatureContext, NearestContext, ProbabilityPredictor
+from . import FixedContext, HybridContext, LeafContext, MixedFeatureContext, NearestContext, ProbabilityPredictor
 from .example import ContextMean
 from .metrics import score_predictions
 from .inner_validation import choose_baseline, validate_folds
@@ -135,6 +135,9 @@ def run(args, *, backend_override=None):
         del policies["numeric"]
     if args.include_leaf:
         policies["leaf"] = LeafContext(args.k, seed=args.seed, thread_count=1, classification=classification)
+    if getattr(args, "include_hybrid", False):
+        policies["hybrid"] = HybridContext(args.k, classification=classification, seed=args.seed,
+            fusion_weight=args.fusion_weight, thread_count=1)
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
     records, predictions = {}, []
@@ -303,6 +306,8 @@ def main():
     parser.add_argument("--kumo-size", choices=("small", "medium", "large"), default="small")
     parser.add_argument("--regression-summary", choices=("mean", "median"), default="mean", help="Kumo quantile reduction")
     parser.add_argument("--tabpfn-fit-mode", choices=("fit_with_cache", "fit_preprocessors"), default="fit_with_cache")
+    parser.add_argument("--include-hybrid", action="store_true", help="Measure the unverified geometry/leaf RRF candidate")
+    parser.add_argument("--fusion-weight", type=float, default=0.5, help="Prespecified mixed-rank weight; never tune on outer labels")
     parser.add_argument("--include-leaf", action="store_true", help="Also measure the pinned CatBoost leaf selector")
     parser.add_argument("--select-baseline", action="store_true", help="Fresh-fit fixed/mixed/leaf on source-derived inner validation")
     parser.add_argument("--skip-numeric", action="store_true", help="Omit the optional numeric-only reference arm")
