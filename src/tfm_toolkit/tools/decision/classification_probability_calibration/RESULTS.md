@@ -40,7 +40,7 @@ claim.
 | 4551 | `47e3453879584667b78f97566fc45464` | Failed after 49 seconds: bare worker Python has no pip; H100 detected but no model inference. |
 | 4558 | `9e2062a4125146b4950e53dba8571abc` | Failed after 82 seconds: registered runtime has no installed Causilo distribution metadata. |
 | 4564 | `745768a12d4248699ee4567fc9688cb5` | Failed during SDK setup: registered inference Python also has no pip. |
-| pending assignment | `b873bb196e43459e942580a324f082b4` | Structured status: phase STAGING, scheduler state UNKNOWN, job_id null. One same-ID retry already occurred. Preserve the existing request; operator diagnosis requested. |
+| stalled before native submission | `b873bb196e43459e942580a324f082b4` | Operations verified no native job, asset lease or staged source archive. The same-ID call cannot resume this general Studio intake. Preserve its record and use supported replacement recovery. |
 
 Direct `sbatch` is rejected by current Studio policy. Supported entry points are
 `studio submit` for batch scripts and `nums submit --target studio` for committed
@@ -79,14 +79,13 @@ retained if the job executes successfully.
 
 The context-selection owner supplies additive Causilo.prepare_proba and has accepted ownership of analogous Kumo/TabPFN providers. The calibration wrapper and capture runner accept their class-aligned DataFrame callback contract directly. These CPU contracts are not executed model support.
 
-1. Monitor request `b873bb196e43459e942580a324f082b4` to a terminal state.
-   Use `nums status <request> --json` to retain its pre-scheduler phase. The
-   current STAGING phase is nonterminal and binds the frozen inputs, even while
-   the scheduler state is UNKNOWN and job_id is null. Do not infer rejection or
-   start a new request from this display. Back off at least 60 seconds after
-   rate-limited reads; prefer Slurm reads once a job ID exists. Do not submit a second outstanding
-   Studio job from this chat. Recover its retained log and predictions, diagnose
-   any failure, and safely retry only after the old job is terminal.
+1. Recover the verified stalled intake through supported own-request operations,
+   preserving its record. Operations confirmed that another same-ID call only
+   returns STAGING and cannot resume this general Studio request. Preview one
+   replacement and verify that the old intake cannot dispatch before submitting.
+   Back off at least 60 seconds after rate-limited reads; prefer Slurm reads once
+   a job ID exists. Keep at most one outstanding native job from this chat.
+   Monitor the replacement through completion and retain its evidence.
 2. Replay the saved pilot probabilities with the latest implementation; report
    raw and every baseline, observed deltas and label efficiency. Keep pilot
    status explicit. The current request uses the canonical source-derived
@@ -143,12 +142,26 @@ model capture and all calibration methods complete.
 The persistent Goal remains active. Neither pending scheduling nor this record
 changes the success definition.
 
-The latest admission checks still return `job_id: null`, `phase: STAGING`,
+Admission checks return `job_id: null`, `phase: STAGING`,
 `state: UNKNOWN`. The logs endpoint returns `The hub rejected the request.
 Check its state before retrying.` Newer peer jobs have scheduler IDs, so the
 operations owner has been asked to distinguish a live staging wait from an
 orphaned admission and identify supported recovery. These observations do not
-prove that this request is terminal. Its frozen inputs and single outstanding
-request are preserved; no model or calibration deltas are available.
+prove that this request is terminal. Operations subsequently confirmed the
+intake stalled before native submission: no asset lease, NFS request directory,
+committed source, allocation/release receipt, or Slurm/current accounting job
+exists for this ID. The Hub created its route at 02:43:49 KST and project index
+at 02:43:54 KST. The first exception is unavailable. A same-ID call cannot resume
+general Studio intake, and no self-service same-ID recovery exists. Operations
+also verified that ordinary `nums cancel` rejects this unbound STAGING route
+before changing any request or scheduler state. No cancel was attempted. The
+request record is preserved; a fresh dry-run and one replacement are authorized
+by the original safe-retry instruction. No model or calibration deltas are available.
 `nums doctor --json` passes installation, Python, Git, destination and authenticated
 hub checks (client 0.20.12, API 1); this does not validate request materialization.
+
+The shared Kumo owner observed a real CUDA generator mismatch in job 4579 and
+corrected it in `c7e13d1a5b49a29f49842e6db61e91891ec7d50d`. The one-line provider
+change uses `torch.Generator(device=self.device)`. Its retry is separate backend
+validation, not calibration evidence. Use this corrected provider rather than
+the earlier reviewed Kumo implementation for future CUDA capture.
