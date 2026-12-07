@@ -150,21 +150,35 @@ class GiftSourceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"source pin"):
                     GiftWindowSource.from_pinned(root/"gift",root/"data",configuration,"rev",staged)
 
-    def build_scoring(self,root,*,missing_quantile=False,wrong_key=False):
+    def build_scoring(self,root,*,missing_quantile=False,wrong_key=False,point_statistic="median",wrong_point=False):
         source=GiftWindowSource(TinyDataset(),"tiny/D/short",{"data":"tiny"})
         source.export_fev(root/"source.parquet",batch_series=1)
         official=list(source.official_windows())
         path=root/"windows.sqlite"
         SQLiteWindowManifest.build(path,iter(official),source.provenance).close()
-        specifications=[ForecastSpec("fixture:native","1","1",'{"point_statistic":"median","setting":'+str(i)+'}') for i in range(3)]
+        specifications=[ForecastSpec("fixture:native","1","1",json.dumps(dict(point_statistic=point_statistic,setting=i))) for i in range(3)]
         output=root/"output"
         with StreamingOutputSink(output,batch_rows=7) as sink:
             for offset,spec in enumerate(specifications):
                 for index,window in enumerate(source.native_fev_windows()):
                     if wrong_key and index==0:
                         window=replace(window,inputs=replace(window.inputs,series_id="unknown"))
-                    sink.append(window,spec,prediction(window,offset,not missing_quantile),{"fixture":0.})
+                    forecast=prediction(window,offset,not missing_quantile)
+                    if wrong_point:
+                        forecast=replace(forecast,point=tuple(v+1. for v in forecast.point))
+                    sink.append(window,spec,forecast,{"fixture":0.})
         return source,official,path,specifications,output
+
+    def test_both_native_median_declarations_enforce_point_quantile_equality(self):
+        for declaration in ("median", "native median"):
+            for wrong_point in (False, True):
+                with self.subTest(declaration=declaration,wrong_point=wrong_point), tempfile.TemporaryDirectory() as directory:
+                    source,_,path,specifications,output=self.build_scoring(Path(directory),point_statistic=declaration,wrong_point=wrong_point)
+                    if wrong_point:
+                        with self.assertRaisesRegex(ValueError,"native median differs"):
+                            score_gift_output(source,output,specifications,path)
+                    else:
+                        self.assertEqual(score_gift_output(source,output,specifications,path)["forecast_calls"],0)
 
     def test_saved_native_order_is_scored_in_upstream_order_with_exact_populations(self):
         with tempfile.TemporaryDirectory() as directory:

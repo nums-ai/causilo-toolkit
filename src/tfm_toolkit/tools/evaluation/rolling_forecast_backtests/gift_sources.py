@@ -266,7 +266,7 @@ def score_gift_output(source, output_dir, specifications, window_manifest_path, 
                 raise TypeError("Specifications must be ForecastSpec objects.")
             counters = dict(windows=0, valid_targets=0, missing_targets=0)
             settings = json.loads(spec.settings_json)
-            median_declared = isinstance(settings, dict) and settings.get("point_statistic") == "median"
+            median_declared = isinstance(settings, dict) and settings.get("point_statistic") in ("median", "native median")
             test_data = source.dataset.test_data
             missing = object()
             def forecasts():
