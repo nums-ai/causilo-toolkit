@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import RegressionIntervals
+from . import RegressionIntervals, conformal_radius
 
 
 def metrics(y, bands, scale):
@@ -34,6 +34,16 @@ def evaluate(frame):
 
     if version("MAPIE") != "1.6.0":
         raise ValueError("The baseline requires MAPIE 1.6.0.")
+    required = {"partition", "y", "prediction"}
+    if not required <= set(frame.columns) or frame.partition.isna().any():
+        raise ValueError("Saved outputs require partition, y, and prediction.")
+    numeric = ["y", "prediction"] + [c for c in ("lower", "upper") if c in frame]
+    if not np.isfinite(frame[numeric].to_numpy(dtype=float)).all():
+        raise ValueError("Saved labels and predictions must be finite numeric values.")
+    if ("lower" in frame) != ("upper" in frame):
+        raise ValueError("Both native quantile columns are required together.")
+    if "lower" in frame and (frame.lower > frame.upper).any():
+        raise ValueError("Saved native quantiles must not cross.")
     if not set(frame.partition) <= {"proper_train", "calibration", "test"}:
         raise ValueError("Unexpected partition.")
     parts = {p: frame[frame.partition == p] for p in ("proper_train", "calibration", "test")}
@@ -69,8 +79,12 @@ def evaluate(frame):
         if route == "cqr" and not {"lower", "upper"} <= set(frame.columns):
             continue
         quantiles = None if route == "point" else lambda X: X[["lower", "upper"]]
-        tool = RegressionIntervals(Points(), quantiles=quantiles).calibrate(cal, cal.y)
-        bands = tool.predict(test).to_numpy()
+        try:
+            tool = RegressionIntervals(Points(), quantiles=quantiles).calibrate(cal, cal.y)
+            bands = tool.predict(test).to_numpy()
+        except ValueError as error:
+            results[route] = {"rejected": str(error)}
+            continue
         if route == "point":
             baseline = SplitConformalRegressor(Frozen(), confidence_level=0.9, prefit=True)
         else:
@@ -95,10 +109,57 @@ def evaluate(frame):
         width_scale = lambda X: (X.upper - X.lower).clip(lower=scale * 1e-6)
         for route, quantiles in (("native_scaled_point", None),
                                   ("native_scaled_cqr", lambda X: X[["lower", "upper"]])):
-            tool = RegressionIntervals(Points(), quantiles=quantiles, scale=width_scale).calibrate(cal, cal.y)
-            results[route] = {"uncertainty_source": "native_quantiles",
-                              "tool": metrics(y, tool.predict(test).to_numpy(), scale)}
-    return {"scale": scale, "scale_policy": "proper-train IQR; if <1e-12 std; if <1e-12 one", "results": results}
+            try:
+                tool = RegressionIntervals(Points(), quantiles=quantiles, scale=width_scale).calibrate(cal, cal.y)
+                results[route] = {"uncertainty_source": "native_quantiles",
+                                  "tool": metrics(y, tool.predict(test).to_numpy(), scale)}
+            except ValueError as error:
+                results[route] = {"rejected": str(error)}
+    # Fixed operating grid; outcomes only score each frozen operating point.
+    # It is diagnostic and never chooses the deployed nominal 90% correction.
+    grid = {}
+    routes = {"point": (False, False)}
+    if "lower" in frame:
+        routes.update({"cqr": (True, False), "native_scaled_point": (False, True),
+                       "native_scaled_cqr": (True, True)})
+    slice_reports = {}
+    for route, (native, scaled) in routes.items():
+        low_cal = cal.lower.to_numpy() if native else cal.prediction.to_numpy()
+        high_cal = cal.upper.to_numpy() if native else cal.prediction.to_numpy()
+        low_test = test.lower.to_numpy() if native else test.prediction.to_numpy()
+        high_test = test.upper.to_numpy() if native else test.prediction.to_numpy()
+        cal_scale = np.maximum(cal.upper-cal.lower, scale*1e-6) if scaled else 1.
+        test_scale = np.maximum(test.upper-test.lower, scale*1e-6) if scaled else 1.
+        scores = np.maximum(low_cal-cal.y.to_numpy(), cal.y.to_numpy()-high_cal) / cal_scale
+        grid[route] = []
+        nominal_bands = None
+        for coverage in (.8, .85, .875, .9, .925, .95):
+            correction = conformal_radius(scores, coverage) * test_scale
+            bands = np.column_stack((low_test-correction, high_test+correction))
+            if np.any(bands[:, 0] > bands[:, 1]):
+                grid[route].append({"nominal": coverage, "rejected": "empty interval"})
+                continue
+            grid[route].append({"nominal": coverage, **metrics(y, bands, scale)})
+            if coverage == .9:
+                nominal_bands = bands
+        slices = {}
+        if nominal_bands is not None:
+            variables = {"predicted_range": (parts["proper_train"].prediction, test.prediction)}
+            if "lower" in frame:
+                variables["native_scale"] = (parts["proper_train"].upper-parts["proper_train"].lower,
+                                               test.upper-test.lower)
+            for name, (proper_values, query_values) in variables.items():
+                cutpoints = np.quantile(proper_values, [.25,.5,.75])
+                bins = np.searchsorted(cutpoints, query_values, side="right")
+                slices[name] = {"proper_train_cutpoints": cutpoints.tolist(), "quartiles": []}
+                for quartile in range(4):
+                    mask = bins == quartile
+                    slices[name]["quartiles"].append({"quartile": quartile+1, **(metrics(y[mask], nominal_bands[mask], scale) if mask.any() else {"rows": 0}),
+                        "gate_status": "not_audited: independent-unit metadata required"})
+        slice_reports[route] = slices
+    return {"scale": scale, "scale_policy": "proper-train IQR; if <1e-12 std; if <1e-12 one", "results": results,
+            "diagnostic_operating_grid": grid, "slices": slice_reports,
+            "gate_status": "not evaluated; requires dataset/regime aggregation and independent-unit support"}
 
 
 def main():

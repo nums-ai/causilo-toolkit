@@ -102,6 +102,21 @@ class IntervalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "positive"):
             RegressionIntervals(Zero(), scale=lambda rows: rows.scale*0).calibrate(X, X.scale)
 
+    def test_scaled_fixture_coverage_with_heterogeneous_noise(self):
+        rng = np.random.default_rng(123)
+        X = pd.DataFrame({"scale": np.tile([1.,5.], 1500)})
+        y = pd.Series(rng.normal(size=3000) * X.scale)
+        class Zero:
+            def predict(self, rows):
+                return pd.Series(0., index=rows.index)
+        tool = RegressionIntervals(Zero(), scale=lambda rows: rows.scale)
+        tool.calibrate(X.iloc[:1000], y.iloc[:1000])
+        bands = tool.predict(X.iloc[1000:])
+        for scale in (1.,5.):
+            rows = X.iloc[1000:].scale == scale
+            covered = (y.iloc[1000:][rows] >= bands.lower[rows]) & (y.iloc[1000:][rows] <= bands.upper[rows])
+            self.assertTrue(.87 <= covered.mean() <= .93)
+
 
 if __name__ == "__main__":
     unittest.main()

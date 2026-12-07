@@ -111,3 +111,15 @@ Research pilots may report aggregate metrics and provenance, excluding model
 weights and raw source datasets. Dataset and model permissions must be verified
 for each pilot and for the full inventory. The shared model registry above does
 not grant a blanket license for all datasets or execution modes.
+
+### Locally scaled research candidates
+
+An optional `scale=callable` returns a strictly positive, finite, aligned Series.
+The callable must be fixed using proper train or frozen model outputs before
+calibration labels are examined. Scores divide by scale and query corrections
+multiply by scale. The replay benchmark prespecifies native P95-minus-P05 width
+as this scale, floored at 1e-6 times proper-train target scale, for point and CQR
+candidates. These are native uncertainty routes, separately labeled from plain
+point conformal. They remain experimental and have no measured adoption claim.
+Serving measurements must include any inference needed to compute scale; a
+callable that predicts native bands again can exceed the overhead budget.

@@ -95,6 +95,8 @@ class RegressionIntervals:
         lower, upper = self._bands(X_query)
         correction = self._radius * self._scales(X_query)
         lower, upper = lower - correction, upper + correction
+        if not np.isfinite(lower).all() or not np.isfinite(upper).all():
+            raise ValueError("Interval bounds must remain finite.")
         if np.any(lower > upper):
             raise ValueError("CQR correction produced an empty interval.")
         return pd.DataFrame({"lower": lower, "upper": upper}, index=X_query.index)
