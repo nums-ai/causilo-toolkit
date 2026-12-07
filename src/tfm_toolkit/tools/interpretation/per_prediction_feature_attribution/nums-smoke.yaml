@@ -1,0 +1,5 @@
+version: 2
+workspace: /workspace
+results: /results
+environment: ts-eval-runtime:v1
+command: [timeout, '900', bash, src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/studio_smoke.sh]

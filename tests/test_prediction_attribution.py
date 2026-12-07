@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution import ExactShapley, ReplacementGame
+from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution import ExactShapley, PermutationShapley, ReplacementGame
 
 
 class AttributionTest(unittest.TestCase):
@@ -50,6 +50,17 @@ class AttributionTest(unittest.TestCase):
             ReplacementGame(lambda x: x.a, self.background, self.query.iloc[:0])
         with self.assertRaises(ValueError):
             ExactShapley(lambda x: x.a, self.background, max_features=2)
+
+    def test_permutation_reuse_preserves_game(self):
+        def predict(x):
+            return x.a * x.b + x.a
+        cached = PermutationShapley(predict, self.background, permutations=8).explain(self.query)
+        control = PermutationShapley(predict, self.background, permutations=8, reuse=False).explain(self.query)
+        oracle = ExactShapley(predict, self.background).explain(self.query)
+        np.testing.assert_allclose(cached.values, control.values, atol=1e-12)
+        np.testing.assert_allclose(cached.values, oracle.values, atol=1e-12)
+        self.assertLess(cached.scored_rows, control.scored_rows)
+        self.assertAlmostEqual(cached.residual, 0.)
 
     def test_background_snapshot_and_no_cross_query_cache(self):
         background = self.background.copy()

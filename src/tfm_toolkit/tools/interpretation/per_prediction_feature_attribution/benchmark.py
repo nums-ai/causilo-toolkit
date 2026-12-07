@@ -11,7 +11,7 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 
-from . import ExactShapley, ReplacementGame
+from . import ExactShapley, PermutationShapley, ReplacementGame
 
 SEED = 42
 FLOOR = 1e-8
@@ -51,6 +51,12 @@ def run_method(predict, background, query, method, budget, batch_size, seed):
     if method == "exact":
         result = ExactShapley(predict, background, batch_size=batch_size).explain(query)
         return result.values.to_numpy(), result.baseline, result.requests, result.scored_rows, perf_counter() - start
+    if method in ("permutation", "no_reuse"):
+        pairs = max(1, budget // (2 * (len(background.columns) + 1)))
+        result = PermutationShapley(predict, background, permutations=pairs,
+                                    seed=seed, batch_size=batch_size,
+                                    reuse=method == "permutation").explain(query)
+        return result.values.to_numpy(), result.baseline, result.requests, result.scored_rows, perf_counter() - start
     game = ReplacementGame(predict, background, query, batch_size=batch_size)
     evaluate = boolean_game(game)
     n = game.n_features
@@ -78,7 +84,7 @@ def fixtures():
                          "dummy": rng.normal(size=64)})
     return data.iloc[:32], data.iloc[32:], {
         "linear": lambda z: 2 * z.x - z.correlated + 3 * (z.category == "high").astype(float),
-        "interaction": lambda z: z.x * z.correlated + (z.category == "high").astype(float) * z.x,
+        "interaction": lambda z: z.x * z.correlated * (z.category == "high").astype(float),
         "near_zero": lambda z: pd.Series(1., index=z.index),
     }
 
@@ -101,7 +107,7 @@ def main():
         for position in range(args.queries):
             query = queries.iloc[[position]]
             oracle = ExactShapley(predict, background).explain(query)
-            for method, budget in [("exact", 16)] + [(m, b) for m in ("shap", "shapiq") for b in BUDGETS]:
+            for method, budget in [("exact", 16)] + [(m, b) for m in ("permutation", "no_reuse", "shap", "shapiq") for b in BUDGETS]:
                 # One warmup followed by fresh request state every timed repeat.
                 run_method(predict, background, query, method, budget, args.batch_size, SEED)
                 latencies = []

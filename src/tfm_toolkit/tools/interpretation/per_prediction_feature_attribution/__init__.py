@@ -110,4 +110,59 @@ class ExactShapley:
                            game.requests, game.scored_rows, len(values))
 
 
-__all__ = ["ExactShapley", "Explanation", "ReplacementGame"]
+class PermutationShapley:
+    """Average forward/reverse paths, reusing coalitions within one request.
+
+    Unlike exact enumeration this supports wide tables. The number of paired
+    permutations is explicit; accuracy and reference convergence must be measured.
+    No values are reused across query requests or fitted predictors.
+    """
+
+    def __init__(self, predict: ScalarPredict, background: pd.DataFrame, *,
+                 permutations: int = 32, seed: int = 42, batch_size: int = 1024,
+                 reuse: bool = True):
+        if not isinstance(permutations, int) or permutations < 1:
+            raise ValueError("permutations must be a positive integer.")
+        self.predict = predict
+        self.background = background.copy(deep=True)
+        self.permutations = permutations
+        self.seed = seed
+        self.batch_size = batch_size
+        self.reuse = reuse
+
+    def explain(self, query: pd.DataFrame) -> Explanation:
+        game = ReplacementGame(self.predict, self.background, query, batch_size=self.batch_size)
+        n = game.n_features
+        rng = np.random.default_rng(self.seed)
+        paths = []
+        orders = []
+        for _ in range(self.permutations):
+            order = rng.permutation(n)
+            for sequence in (order, order[::-1]):
+                mask = 0
+                path = [mask]
+                for j in sequence:
+                    mask |= 1 << int(j)
+                    path.append(mask)
+                orders.append(sequence)
+                paths.extend(path)
+        if self.reuse:
+            unique = list(dict.fromkeys(paths))
+            scored = dict(zip(unique, game(unique)))
+            path_values = np.array([scored[m] for m in paths]).reshape(-1, n + 1)
+            coalitions = len(unique)
+        else:
+            path_values = game(paths).reshape(-1, n + 1)
+            coalitions = len(paths)
+        phi = np.zeros(n)
+        for order, values in zip(orders, path_values):
+            phi[order] += np.diff(values)
+        phi /= len(orders)
+        baseline = float(path_values[0, 0])
+        prediction = float(path_values[0, -1])
+        return Explanation(pd.Series(phi, index=self.background.columns, name="attribution"),
+                           baseline, prediction, prediction - baseline - float(phi.sum()),
+                           game.requests, game.scored_rows, coalitions)
+
+
+__all__ = ["ExactShapley", "PermutationShapley", "Explanation", "ReplacementGame"]

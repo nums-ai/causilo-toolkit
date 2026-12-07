@@ -19,6 +19,7 @@ from . import ExactShapley
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--commit")
     args = parser.parse_args()
     if not os.environ.get("SLURM_JOB_ID") or not torch.cuda.is_available():
         raise RuntimeError("This smoke requires an allocated CUDA Slurm job.")
@@ -41,7 +42,7 @@ def main():
         raise RuntimeError("Full-coalition game differs from the returned prediction.")
     output = {"scope": "Causilo synthetic regression smoke only", "seed": 42,
               "job_id": os.environ["SLURM_JOB_ID"],
-              "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "commit": args.commit or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
               "versions": {p: version(p) for p in ("causilo", "torch", "numpy", "pandas")},
               "device": torch.cuda.get_device_name(), "setup_seconds": setup_seconds,
               "batch_parity_max_error": parity_error,
