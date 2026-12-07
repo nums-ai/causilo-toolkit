@@ -222,12 +222,13 @@ three, and captures/replays one official `churn` split. Submit from node-05:
 source /opt/gpu-studio/use.sh
 calibration_project=/path/to/isolated/tfm-toolkit
 calibration_revision="$(git -C "$calibration_project" rev-parse HEAD)"
+calibration_request="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
 nums submit --project "$calibration_project" --target studio \
   --manifest src/tfm_toolkit/tools/decision/classification_probability_calibration/studio_smoke.yaml \
-  --gpus 1 --name tfm-calibration-smoke --dry-run -- \
+  --gpus 1 --name tfm-calibration-smoke --request-id "$calibration_request" --dry-run -- \
   timeout --signal=TERM --kill-after=30s 15m bash \
   src/tfm_toolkit/tools/decision/classification_probability_calibration/studio_smoke.sh \
-  --source-commit "$calibration_revision"
+  --source-commit "$calibration_revision" --request-id "$calibration_request"
 squeue --me
 # Repeat the same submission without --dry-run only after reviewing its pins/resources.
 ```
@@ -239,6 +240,10 @@ See [checked results and outstanding evidence](RESULTS.md).
 
 The manifest uploads a source archive, so the command explicitly passes its
 submitted Git revision; capture rejects a mismatched revision in a checkout.
+Managed containers may omit Slurm environment variables. Pass the same explicit
+request ID to submission and the smoke command. Provenance then records
+`request:<id>` as its job identity and preserves the request ID separately;
+retain the CLI receipt mapping that request to its numeric scheduler job ID.
 The SDK wheel is installed in a temporary directory with a fixed SHA256, without
 replacing the registered runtime's inference stack. Host-global Python is not
 the registered runtime and need not contain pip or the provider SDK.

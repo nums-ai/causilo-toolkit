@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import sys
 import urllib.request
@@ -20,18 +21,35 @@ METADATA_SHA256 = "5158cfa427771ee76302e764aafc649aabdc675aabc21dd65a93dafb265c1
 CHECKPOINT_REVISION = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
 
 
+def job_identity(request_id=None, environ=None):
+    """Record managed-container identity without assuming Slurm env forwarding."""
+    environ = os.environ if environ is None else environ
+    inherited = environ.get("NUMS_REQUEST_ID")
+    for value in (request_id, inherited):
+        if value is not None and not re.fullmatch(r"[0-9a-f]{32}", value):
+            raise ValueError("Expected the exact 32-character Studio request ID.")
+    if request_id and inherited and request_id != inherited:
+        raise ValueError("Explicit and inherited Studio request IDs disagree.")
+    request_id = request_id or inherited
+    scheduler_id = environ.get("SLURM_JOB_ID")
+    if not scheduler_id and not request_id:
+        raise RuntimeError("Supply --request-id when the managed job omits scheduler identity.")
+    return {"job_id": scheduler_id or f"request:{request_id}",
+            "request_id": request_id,
+            "job_identity_source": "SLURM_JOB_ID" if scheduler_id else "Studio request ID"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-commit")
+    parser.add_argument("--request-id", help="Exact submission ID when managed containers omit Slurm env")
     args = parser.parse_args()
     commit = resolve_source_commit(args.source_commit)
     import torch
     from .benchmark import PINNED_REVISION, PINNED_SPLIT_SHA256
     if importlib.metadata.version("causilo") != "1.5.1":
         raise RuntimeError("Reference smoke requires Causilo 1.5.1 in the registered runtime.")
-    job_id = os.environ.get("SLURM_JOB_ID") or os.environ.get("NUMS_REQUEST_ID")
-    if not job_id:
-        raise RuntimeError("Run this concrete model smoke inside the approved compute job.")
+    identity = job_identity(args.request_id)
     output = Path(os.environ.get("NUMS_RESULT_DIR", "/results")) / "calibration-smoke"
     output.mkdir(parents=True, exist_ok=True)
     metadata = output / "BeyondArena_tasks_metadata.csv"
@@ -55,7 +73,7 @@ def main():
     options_file.write_text(json.dumps(model_options, indent=2))
     provenance = {"model_version": "causilo==1.5.1; tabular-eval-runtime:v1", "git_commit": commit,
                   "execution_mode": "local light n_estimators=1 use_kv_cache=False",
-                  "device": torch.cuda.get_device_name(0), "job_id": job_id, "seed": 19,
+                  "device": torch.cuda.get_device_name(0), **identity, "seed": 19,
                   "dataset_revision": "beyondarena-inputs:v1",
                   "checkpoint_revision": CHECKPOINT_REVISION,
                   "provider_wheel_sha256": "9d4c82528162404d77612ea5fde71978417ae708e1c278e2723ae499d7f27e77",
