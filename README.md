@@ -1,6 +1,13 @@
 # Causilo Toolkit
 
-Forecast the next steps of a single regularly spaced numeric series with Causilo.
+Causilo Toolkit is an open-source collection of tools built on Causilo for
+time-series forecasting, anomaly detection, and model interpretability. Its
+Python and command-line interfaces are designed for both direct use and agent workflows.
+
+The first available tool is forecasting for a single regularly spaced numeric
+series. Anomaly detection and interpretability are planned.
+
+## Installation
 
 Clone the repository and install it into your Python environment:
 
@@ -9,6 +16,8 @@ git clone https://github.com/nums-ai/causilo-toolkit.git
 cd causilo-toolkit
 python -m pip install -e .
 ```
+
+## Forecasting
 
 ```sh
 causilo-toolkit forecast --help
