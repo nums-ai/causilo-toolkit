@@ -68,6 +68,26 @@ def dataset_identity(root):
     return dict(files=records, manifest_sha256=sha256(json.dumps(records, sort_keys=True).encode()).hexdigest())
 
 
+def verify_data_manifest(path, observed, *, revision, configurations, manifest_digest, sources):
+    """Bind actual consumed Arrow bytes to the pinned upstream staging evidence."""
+    data = json.loads(path.read_text())
+    if (data.get("state") != "verified" or data.get("dataset") != "Salesforce/GiftEval"
+            or data.get("data_revision") != revision or data.get("manifest_sha256") != manifest_digest
+            or not set(configurations) <= set(data.get("configurations", ()))):
+        raise ValueError("Dataset staging evidence does not cover this pinned evaluation.")
+    records = data["files"]
+    if sha256(json.dumps(records, sort_keys=True).encode()).hexdigest() != data["verified_manifest_sha256"]:
+        raise ValueError("Dataset staging manifest checksum differs.")
+    expected = {r["path"]: r["sha256"] for r in records if any(
+        r["path"].startswith(source + "/") for source in sources) and
+        (r["path"].endswith(".arrow") or Path(r["path"]).name in ("state.json", "dataset_info.json"))}
+    actual = {r["path"]: r["sha256"] for r in observed["files"] if any(
+        r["path"].startswith(source + "/") for source in sources)}
+    if not expected or actual != expected:
+        raise ValueError("Consumed Arrow files differ from the verified upstream snapshot.")
+    return sha256(path.read_bytes()).hexdigest()
+
+
 def source_names(root):
     names = {}
     for info in root.glob("**/dataset_info.json"):
@@ -78,13 +98,19 @@ def source_names(root):
 
 def source_name(configuration, names):
     dataset, freq, _ = configuration.split("/")
-    dataset = {"saugeen": "saugeenday", "temperature_rain": "temperature_rain_with_missing",
+    # The pinned official notebook lists frequency-qualified sources except
+    # these fixed-frequency IDs and M4. Some Hub roots (notably Jena) coexist
+    # with their qualified copies, so discovering a unique directory is unsafe.
+    plain = dataset.startswith("m4_") or dataset in (
+        "hospital", "covid_deaths", "temperature_rain", "car_parts", "restaurant",
+        "bizitobs_application", "bizitobs_service")
+    directory = {"saugeen": "saugeenday", "temperature_rain": "temperature_rain_with_missing",
                "kdd_cup_2018": "kdd_cup_2018_with_missing",
                "car_parts": "car_parts_with_missing"}.get(dataset, dataset)
-    candidates = [names[k.lower()] for k in (dataset, dataset + "/" + freq) if k.lower() in names]
-    if len(candidates) != 1:
-        raise ValueError(f"Expected one original Arrow dataset for {configuration}, found {candidates}.")
-    return candidates[0]
+    key = directory if plain else directory + "/" + freq
+    if key.lower() not in names:
+        raise ValueError(f"Missing official Arrow source {key} for {configuration}.")
+    return names[key.lower()]
 
 
 def run_configuration(configuration, dataset, *, spec, reference, replay, index):
@@ -106,6 +132,8 @@ def run_configuration(configuration, dataset, *, spec, reference, replay, index)
                 prediction.validate(len(window.inputs.timestamps))
                 reference.put(key, prediction)
                 calls += 1
+            if tuple(q for q, _ in prediction.quantiles) != tuple(i / 10 for i in range(1, 10)):
+                raise ValueError("The official workload requires all nine frozen decile forecasts.")
             yield quantile_forecast(window, prediction, frequency=dataset.freq)
 
     baseline = official_metrics(test_data, frozen_forecasts(), frequency=dataset.freq)
@@ -157,6 +185,7 @@ def main():
     parser.add_argument("--gift-checkout", type=Path, required=True)
     parser.add_argument("--data-root", type=Path, required=True)
     parser.add_argument("--data-revision", required=True)
+    parser.add_argument("--data-manifest", type=Path, help="Verified stage_data report; required for full data identity evidence")
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--configuration", action="append")
@@ -176,6 +205,10 @@ def main():
     os.environ["GIFT_EVAL"] = str(args.data_root)
     names = source_names(args.data_root)
     observed_data = dataset_identity(args.data_root)
+    sources = {source_name(configuration, names) for configuration in configurations}
+    staged_digest = verify_data_manifest(args.data_manifest, observed_data,
+        revision=args.data_revision, configurations=configurations, manifest_digest=digest,
+        sources=sources) if args.data_manifest else None
     spec = ForecastSpec(**json.loads(args.spec.read_text())) if args.spec else ForecastSpec(
         "fixture:deterministic", "last-value-quantile-fixture-v1", "1", '{"seed":0}')
     if args.spec and not args.saved_forecast_cache:
@@ -192,6 +225,9 @@ def main():
         report = dict(scope="GIFT saved-forecast correctness only; workflow speed unmeasured",
             gift_revision=GIFT_REVISION, data_revision=args.data_revision, manifest_sha256=digest,
             observed_data=observed_data,
+            staged_manifest_sha256=staged_digest,
+            data_identity_evidence="upstream_file_digests_verified" if staged_digest else "local_content_hashed_only",
+            requested_configurations=configurations,
             dependency_versions={name: importlib.metadata.version(name) for name in ("numpy", "pandas", "gluonts", "datasets")},
             toolkit_commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
             job_id=os.environ.get("SLURM_JOB_ID"),
