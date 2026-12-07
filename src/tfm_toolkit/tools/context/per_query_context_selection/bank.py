@@ -12,7 +12,7 @@ from numbers import Real
 import numpy as np
 import pandas as pd
 
-from .selectors import FixedContext, HybridContext, MixedFeatureContext, _budget, cover_classes
+from .selectors import FixedContext, HybridContext, MixedFeatureContext, _budget, _tie_keys, cover_classes
 
 
 class ContextBank:
@@ -52,6 +52,7 @@ class ContextBank:
         if set(overrides) - set(self.routing_options):
             raise ValueError('Routing options may only set modality weights and embedding columns.')
         self.routing_options.update(overrides)
+        self.routing_options['tie_by_index'] = base_policy.tie_by_index
         # Validate routing options before any training.
         MixedFeatureContext(1, **self.routing_options)
         self.prepared_contexts_ = ()
@@ -66,6 +67,7 @@ class ContextBank:
             raise ValueError('Training labels must be a Series aligned with feature rows.')
         if y_context.isna().any():
             raise ValueError('Training labels must be nonmissing.')
+        _tie_keys(X_context, self.base_policy.tie_by_index)
         X, y = X_context.copy(deep=True), y_context.copy(deep=True)
         if self.base_policy.n_neighbors >= len(X):
             rows = tuple(range(len(X)))

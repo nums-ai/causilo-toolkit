@@ -1,7 +1,8 @@
 """Train-only mixed-feature retrieval and matched fixed selection.
 
 These policies are independent implementations. No test labels or peer queries
-are used. Row position breaks distance ties; callers must preserve manifest order.
+are used. Row position breaks ties by default; source protocols can explicitly
+require original nonnegative integer row IDs via tie_by_index=True.
 """
 
 from numbers import Integral, Real
@@ -14,6 +15,18 @@ def _budget(value):
     if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
         raise ValueError("n_neighbors must be a positive integer.")
     return int(value)
+
+
+def _tie_keys(frame, tie_by_index):
+    """Snapshot source row IDs, validating even policies that need no ranking."""
+    if not tie_by_index:
+        return np.arange(len(frame))
+    ids = frame.index.to_numpy(copy=True)
+    if (not frame.index.is_unique
+            or any(isinstance(value, (bool, np.bool_)) or not isinstance(value, Integral)
+                   or value < 0 for value in ids)):
+        raise ValueError('tie_by_index requires unique nonnegative integer source row IDs.')
+    return ids
 
 
 def cover_classes(ranking, labels, size, classification):
@@ -107,8 +120,10 @@ class MixedFeatureContext:
 
     def __init__(self, n_neighbors, *, classification=False,
                  numeric_weight=1.0, categorical_weight=1.0,
-                 text_weight=1.0, embedding_columns=(), eligibility=None):
+                 text_weight=1.0, embedding_columns=(), eligibility=None,
+                 tie_by_index=False):
         self.n_neighbors = _budget(n_neighbors)
+        self.tie_by_index = tie_by_index
         weights = np.array([numeric_weight, categorical_weight, text_weight], dtype=float)
         if not np.isfinite(weights).all() or (weights < 0).any() or weights.sum() == 0:
             raise ValueError("Weights must be finite, nonnegative, and not all zero.")
@@ -119,6 +134,7 @@ class MixedFeatureContext:
 
     def prepare(self, X_context, y_context):
         n_rows = len(X_context)
+        _tie_keys(X_context, self.tie_by_index)
         if self.n_neighbors >= n_rows and self.eligibility is None:
             rows = tuple(range(n_rows))
             return lambda queries: (rows for _ in range(len(queries)))
@@ -131,6 +147,7 @@ class MixedFeatureContext:
     def prepare_ranker(self, X_context, y_context):
         """Prepare train-only geometry; yield full eligible rankings per query."""
         n_rows = len(X_context)
+        row_ids = _tie_keys(X_context, self.tie_by_index)
         embeddings = list(self.embedding_columns)
         if len(set(embeddings)) != len(embeddings) or not set(embeddings).issubset(X_context):
             raise ValueError("Embedding columns must be unique context column names.")
@@ -180,7 +197,8 @@ class MixedFeatureContext:
                     text_distance = 1 - np.clip(cosine, -1, 1)
                     text_distance[(vector_norms == 0) & (norm == 0)] = 0
                     distances += self.text_weight * text_distance
-                ranking = np.argsort(distances, kind="stable")
+                ranking = (np.lexsort((row_ids, distances)) if self.tie_by_index
+                           else np.argsort(distances, kind="stable"))
                 ranking = eligible_ranking(ranking, query, self.eligibility, n_rows)
                 yield ranking
 
@@ -195,8 +213,10 @@ class LeafContext:
     """
 
     def __init__(self, n_neighbors, *, classification=False, seed=42,
-                 iterations=64, depth=6, thread_count=1, eligibility=None):
+                 iterations=64, depth=6, thread_count=1, eligibility=None,
+                 tie_by_index=False):
         self.n_neighbors = _budget(n_neighbors)
+        self.tie_by_index = tie_by_index
         self.classification = classification
         self.eligibility = eligibility
         self.options = dict(iterations=iterations, depth=depth, random_seed=seed,
@@ -204,6 +224,7 @@ class LeafContext:
                             allow_writing_files=False, task_type="CPU")
 
     def prepare(self, X_context, y_context):
+        _tie_keys(X_context, self.tie_by_index)
         if self.n_neighbors >= len(X_context) and self.eligibility is None:
             rows = tuple(range(len(X_context)))
             return lambda queries: (rows for _ in range(len(queries)))
@@ -215,6 +236,7 @@ class LeafContext:
 
     def prepare_ranker(self, X_context, y_context):
         """Fit one fresh train-only model; yield full eligible leaf rankings."""
+        row_ids = _tie_keys(X_context, self.tie_by_index)
         from importlib.metadata import version
         if version("catboost") != "1.2.10":
             raise RuntimeError("LeafContext requires catboost==1.2.10.")
@@ -243,7 +265,8 @@ class LeafContext:
         def select(queries):
             for (_, query), leaf in zip(queries.iterrows(), model.calc_leaf_indexes(encode(queries))):
                 matches = np.sum(leaves == leaf, axis=1)
-                ranking = np.argsort(-matches, kind="stable")
+                ranking = (np.lexsort((row_ids, -matches)) if self.tie_by_index
+                           else np.argsort(-matches, kind="stable"))
                 ranking = eligible_ranking(ranking, query, self.eligibility, len(leaves))
                 yield ranking
 
@@ -263,8 +286,9 @@ class HybridContext:
                  numeric_weight=1.0, categorical_weight=1.0,
                  text_weight=1.0, embedding_columns=(), eligibility=None,
                  seed=42, iterations=64, depth=6, thread_count=1,
-                 fusion_weight=0.5):
+                 fusion_weight=0.5, tie_by_index=False):
         self.n_neighbors = _budget(n_neighbors)
+        self.tie_by_index = tie_by_index
         if (isinstance(fusion_weight, bool) or not isinstance(fusion_weight, Real)
                 or not np.isfinite(fusion_weight) or not 0 <= fusion_weight <= 1):
             raise ValueError("fusion_weight must be finite and between zero and one.")
@@ -274,10 +298,12 @@ class HybridContext:
         self.mixed = MixedFeatureContext(
             n_neighbors, classification=classification, numeric_weight=numeric_weight,
             categorical_weight=categorical_weight, text_weight=text_weight,
-            embedding_columns=embedding_columns, eligibility=eligibility)
+            embedding_columns=embedding_columns, eligibility=eligibility,
+            tie_by_index=tie_by_index)
         self.leaf = LeafContext(n_neighbors, classification=classification, seed=seed,
                                 iterations=iterations, depth=depth,
-                                thread_count=thread_count, eligibility=eligibility)
+                                thread_count=thread_count, eligibility=eligibility,
+                                tie_by_index=tie_by_index)
 
     def prepare(self, X_context, y_context):
         # Snapshot training input before lazy fitting, including when the first
@@ -286,6 +312,7 @@ class HybridContext:
         targets = y_context.copy(deep=True)
         labels = targets.reset_index(drop=True)
         positions = np.arange(len(training))
+        row_ids = _tie_keys(training, self.tie_by_index)
         # Static full pools can build their index during preparation, so setup
         # costs are comparable to LeafContext. Dynamic eligibility stays lazy.
         rankers = ((self.mixed.prepare_ranker(training, targets),
@@ -313,7 +340,7 @@ class HybridContext:
                 ranks = np.arange(1, len(eligible) + 1)
                 scores[mixed] += self.fusion_weight / (60 + ranks)
                 scores[leaf] += (1 - self.fusion_weight) / (60 + ranks)
-                ranking = eligible[np.lexsort((eligible, -scores[eligible]))]
+                ranking = eligible[np.lexsort((row_ids[eligible], -scores[eligible]))]
                 yield cover_classes(ranking, labels, self.n_neighbors, self.classification)
 
         return select
