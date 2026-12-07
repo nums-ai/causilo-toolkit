@@ -1,0 +1,171 @@
+# Label Error Detection
+
+Status: Implemented probability contract and planted fixtures. Full adoption
+benchmark and independent real-error audit pending. No improvement claim.
+
+## User workflow
+
+- **When to use** — You have a single-label classification table, stable source
+  row IDs, and a classifier returning all class probabilities. Prepare OOF
+  folds that keep identical feature rows together. Use the ranked queue to
+  decide which labels deserve human review.
+- **Why use it** — Class-calibrated alternative-label evidence may prioritize
+  more incorrect labels than raw self-confidence at the same review budget.
+  This is a proposed benefit requiring the full evaluation below.
+- **What to expect** — One row per input row, sorted by review priority, with
+  source ID, input position, observed label, alternative label, score, and
+  observed-label probability. Difficult correct rows may rank highly. Suggested
+  labels are unverified; do not automatically overwrite them.
+
+Run the [example](example.py) after `python -m pip install -e .`:
+
+```sh
+python -m tfm_toolkit.tools.evaluation.label_error_detection.example
+```
+
+The fixture ranks planted row `r2` first. It illustrates the API, not model quality.
+
+### Public Python API
+
+```python
+from tfm_toolkit.tools.evaluation.label_error_detection import (
+    collect_oof, rank_label_errors, review_budget,
+)
+
+# X: nonempty DataFrame, y: Series with exactly the same index/order.
+# source_ids: unique nonmissing original IDs, independent of pandas index.
+# fold_ids: one fold per row, with exact duplicate features in one fold.
+# factory: a callable returning a fresh probability classifier each time.
+oof = collect_oof(X, y, row_ids=source_ids, fold_ids=fold_ids,
+                  estimator_factory=factory, classes=class_labels)
+queue = rank_label_errors(y, oof, row_ids=source_ids)
+review = queue.head(review_budget(len(X)))
+```
+
+The classifier contract is `fit(X, y)`, `classes_`, `predict_proba(X)`.
+An ndarray output must preserve query order and have columns in `classes_`
+order. A DataFrame must additionally preserve query index and class columns.
+The collector checks dimensions, finite normalized probabilities, class sets,
+fold coverage, label/index alignment, fresh estimators, and duplicate leakage.
+It scatters results by integer input position, including duplicate pandas indices.
+Each training fold must contain every class; unsupported folds fail explicitly.
+
+Preprocessing must be fitted inside each estimator's fold, never on all labels.
+The factory owns model preparation and execution. The starting shared Predictor
+returns labels only; this tool introduces no breaking Predictor or adapter change.
+Causilo local classification has a GPU smoke recipe; Kumo Tabular and TabPFN
+remain unverified until their actual pinned probability modes are exercised.
+Probability compatibility alone is not evidence of model integration.
+
+## TFM mechanism
+
+A fresh TFM conditions on every fold's training context and scores only its
+held-out rows. The detector never sees original labels, planted indices, test
+labels or features. For class k it estimates mean OOF probability on rows
+observed as k. It divides each class probability by that threshold and ranks
+maximum alternative evidence minus observed-label evidence. Stable input order
+breaks ties. This independently implemented candidate is frozen before quality
+measurements; it may fail the target.
+
+`OOFProbabilities` caches source IDs, class order, probabilities and held-out
+fold IDs. Preserve observed labels, model version, options, exact data and split
+hashes and timing alongside it. Cached data from external callers are a trust
+boundary: shape validation cannot establish that an alleged OOF cache was
+actually produced without leakage. Prefer `collect_oof` and retain provenance.
+
+## Evaluation
+
+Source of truth: [Notion #6](https://app.notion.com/p/42f90e8b99738143ba4fde59070dd10a).
+The [manifest](protocol.json) records the frozen scope. A single cache or
+passing contract smoke cannot satisfy adoption.
+
+- All six AQuA tables, four pinned mechanisms (uniform, class-dependent,
+  asymmetric, instance-dependent), nominal rates 5% and 15%, shared seeds.
+  Keep original tests untouched and source IDs stable. Record realized rates;
+  fail if corruption changes any row outside train. Ground truth belongs only
+  to the evaluator. Average repetitions within datasets before aggregation.
+- Review ceil(1%) with minimum 20, maximum 200, capped by available rows.
+  Report errors per 100 reviews, AP, coverage, full pipeline time and resource
+  use per backend and dataset/mechanism/rate. Also report downstream held-out
+  log loss after correcting verified planted labels at equal budget; include
+  noisy and original-label reference predictors.
+- Cleanlab 2.9.0 receives the exact same OOF probability array and observed
+  labels as the candidate. Report self-confidence and normalized-margin
+  sensitivity. Independent comparators are CatBoost + Cleanlab with identical
+  folds and pinned AQuA SimiFeat. Select one fixed strongest comparator by pooled
+  precision, retaining results for every arm. Report dataset-paired uncertainty.
+- Adoption requires at least 5 additional planted errors per 100 reviews over
+  that fixed comparator across all six tables, positive paired gain, improvement
+  on at least 4/6 datasets, and no greater than 1% relative downstream loss
+  degradation at equal review budget. Evaluate Causilo, Kumo Tabular and TabPFN
+  separately in pinned applicable modes; report exclusions rather than silently
+  reducing coverage.
+- Real-error claims additionally require at least 5 additional confirmed errors
+  per 100 reviews in a separately adjudicated audit. Source and permissions are
+  not selected in Notion. Two blinded reviewers adjudicate the union of queues
+  and random control rows; a third resolves disagreement. Ambiguous rows count
+  conservatively as unconfirmed. Synthetic recovery cannot establish this claim.
+
+### Reproduce a cache evaluation
+
+Install `cleanlab==2.9.0 scikit-learn==1.7.2`, then:
+
+```sh
+python -m tfm_toolkit.tools.evaluation.label_error_detection.benchmark cache.json --output result.json
+```
+
+The JSON input contains `row_ids`, `classes`, `fold_ids`, `probabilities`,
+`observed_labels`, `original_labels`, and `metadata`. All arrays share row order.
+The evaluator reports all-row Cleanlab quality rankings and the confident-learning
+flagged count. Full baseline arbitration and downstream evaluation remain pending.
+The output explicitly lists missing adoption evidence and cannot pass the gate.
+
+### GPU Studio smoke
+
+[smoke.py](smoke.py) makes a generated 120-row planted fixture and collects
+three-fold GPU Causilo probabilities with one estimator, seed 42, version 1.5.
+This checks a concrete probability execution mode, not AQuA performance.
+On node-05 read `/home/dooho/AGENTS.md`, activate `/opt/gpu-studio/use.sh`, check
+`squeue --me`, and submit [studio.sbatch](studio.sbatch) with worker-accessible
+`TFM_CHECKOUT`, prepared `TFM_PYTHON`, and `TFM_OUTPUT` paths. The current Studio
+workspace root is `/home`; `/studio/dooho` is absent. Request one GPU, 4 CPUs,
+24 GB and 15 minutes. Keep at most one outstanding job from this chat, monitor
+through terminal state, and reuse saved probabilities for CPU evaluation.
+
+## Sources & license
+
+- Candidate, collector, fixture and evaluator are independently implemented.
+  Cleanlab confident learning and class-normalized probability evidence inform
+  the design. Cleanlab 2.9.0 is an external AGPL-3.0 benchmark dependency;
+  no Cleanlab code is copied into the toolkit. The candidate has no Cleanlab
+  runtime dependency. Toolkit source licensing remains the shared project decision.
+- [AQuA pinned revision](https://github.com/autonlab/aqua/tree/84d3abd1c6e64b09057de854c4f908e733598457)
+  is an external MIT benchmark dependency, not vendored. Preserve its notices
+  if later incorporating code. Its exact noise implementations and SimiFeat
+  must be run rather than silently replaced with proxies.
+- Runtime model terms use shared registry `causilo-code`, `causilo-1.5-weights`,
+  `kumo-code`, `kumo-weights`, `tabpfn-code`, and `tabpfn-3.5-weights`.
+  Causilo weights permit noncommercial benchmarking and scholarly results;
+  commercial/product use needs separate permission. No weights are distributed.
+- Official UCI Adult, Mushroom, Dry Bean and Car sources state CC BY 4.0.
+  Credit Fraud's original Kaggle source is database ODbL/contents DbCL, version 3.
+  COMPAS uses fairml's processed table: its software MIT license does not settle
+  third-party data rights. Dataset hashes/split reconstruction and approved
+  publication scope must be pinned before full evaluation. Tool maintainer owns
+  the remaining data-permission and audit-source decisions. Planned outputs are
+  source/config hashes and aggregate research scores; no public data or model
+  redistribution is implied.
+
+### Protocol issues discovered before full runs
+
+AQuA loaders use 85/15 stratified random_state=1 except Adult, which uses
+provided files and a header behavior that drops its first actual test row.
+COMPAS requires the processed fairml table; Credit Fraud drops Time. Keep these
+choices explicit. Class-dependent noise accepts a transition matrix rather
+than a nominal rate; its rate-calibrated matrix must be frozen. Instance noise
+uses model features and upstream truncated-normal parameters yielding [p,p+.1]
+flip probabilities; record realized rates. SimiFeat returns a Boolean mask,
+requiring an explicit stable tie policy for all-row ranking/AP. Its full pairwise
+half-dataset matrix is about 58 GB float32 on Credit Fraud, requiring suitable
+bounded remote CPU memory. AQuA's pinned environment uses Cleanlab 2.3.1 and
+must be isolated from the required 2.9.0 comparison environment.
