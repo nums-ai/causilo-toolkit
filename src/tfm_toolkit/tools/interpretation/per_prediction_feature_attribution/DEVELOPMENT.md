@@ -61,8 +61,8 @@ games and eight timings; its single repeat supports no p95 claim.
 Official Causilo pilot 4640 (`b308d875170e4af2ba5e80725c7d1413`, source `d623a8c`)
 completed 0:0 in 4m25s, passed 147 tests and produced 52 timings. Airfoil Self Noise
 and Maternal Health Risk used full official train context and 32 donors, but only
-one query and one timed repeat each. At exact fidelity, observed candidate versus
-fastest qualifying baseline latency was 227.75 versus 318.37ms on Airfoil and
+one query and one timed repeat each. Under the common fidelity bar and candidate +0.02 guardrail, observed candidate
+versus fastest qualifying baseline latency was 227.75 versus 210.60ms (SHAP) on Airfoil and
 678.09 versus 460.79ms on Maternal Health. These are diagnostic observations,
 not p95 results. Both methods used the same native-call and padded-row counts;
 the maternal difference also appears in identical class-binding work. Preserve
