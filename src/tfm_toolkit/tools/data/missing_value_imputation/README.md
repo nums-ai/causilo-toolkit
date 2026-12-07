@@ -11,8 +11,10 @@ Status: Implemented first pass. Full benchmark and backend coverage pending.
   missing column while retaining observed cells and training-only context.
 - **What to expect** — A completed DataFrame in original row/index/column order.
   Observed scalars survive unchanged; categorical domains and categorical dtype
-  survive. Missing integer columns can become floating point. Unknown query
-  categories, nonfinite numbers, unsupported outputs, and lossy conversions fail.
+  survive; a query categorical dtype gains training categories when needed for
+  predicted labels. Missing integer columns can become floating point. Nonfinite
+  numbers, unsupported outputs, and lossy numeric conversions fail. Observed
+  query-only categories are preserved and are never added to training labels.
   Quality and latency adoption targets remain unverified.
 
 ```python
@@ -78,7 +80,7 @@ synthetic smoke predictions contain no user data.
 ## Evaluation
 
 [Contract tests](../../../../../tests/test_missing_value_imputation.py):
-`python -m unittest discover -s tests` (13 tests passed at first implementation).
+`python -m unittest discover -s tests` (16 offline tests passed after metric and masking checks).
 [Smoke benchmark](benchmark.py):
 
 ```sh
@@ -115,3 +117,52 @@ Tabular and TabPFN modes; no pooled result substitutes for backend evidence.
 
 No full MissBench pairs or TabArena tasks have been scored yet. Baseline quality,
 latency deltas, mixed eligibility and success remain unverified.
+
+### Managed Studio setup
+
+The current node-05 scheduler rejects direct sbatch and requires managed submission.
+Project previews using `nums-smoke.yaml` returned HTTP 422 `runtime_failed` in this
+session. Treat that manifest route as unverified. The working submission interface
+is the [source bundle builder](studio_bundle.py), which packages committed Python
+source into a bounded batch; it uses worker scratch and retained NUMS output.
+From a clean committed repository root:
+
+```sh
+python -m tfm_toolkit.tools.data.missing_value_imputation.studio_bundle --output /tmp/imputation.sbatch
+# On node-05, after copying that file:
+source /opt/gpu-studio/use.sh
+studio submit --dry-run --input checkpoints=causilo-1-5-checkpoints:v1 /tmp/imputation.sbatch
+squeue --me
+studio submit --input checkpoints=causilo-1-5-checkpoints:v1 /tmp/imputation.sbatch
+```
+
+Check the exact ready/read-only asset hash before submission. This checkpoint
+asset's manifest hash is `6aa9de3565cba6370c451a27c3f4ad3168e3b2f954ca66059d6f53c57be6e4d1`.
+The preview currently selects node-05, 6 CPUs; the batch requests one GPU, 24 GiB,
+and a 15-minute limit. It reads the existing node-05 Causilo environment without
+changing it; records dependency versions and weight hashes, and falls back to an
+isolated scratch environment if absent. Full adoption runs must freeze that
+runtime's source revision as well as its distribution version.
+
+Initial setup failures: job 4525 used a node-local checkout and failed on node-03
+before loading a model; job 4538 reached node-05 but failed while recording package
+versions because the read-only environment has no pip module. Both failures were
+terminal before retrying. They provide no model quality or latency measurement.
+
+### Mixed mask operating point
+
+`AuditMasker` in [masking.py](masking.py) independently implements MCAR 10/30%
+and MAR 30%. MAR uses the first nonconstant numeric observed training predictor
+as an anchor, leaves it synthetically unmasked, and calibrates a logistic intercept
+on training observed-cell counts for an expected 30% overall mask rate. Freeze
+mean/std/median/intercept before held-out masking. Originally missing cells are
+never scored or remasked. A task without a usable numeric anchor fails explicitly;
+record it in the audit denominator rather than substituting MCAR. Seeds for train
+and test must be declared separately in the eventual audit runner. This operating
+point is implemented and tested; full task scoring remains pending.
+
+Studio retry reservation `b3247ef8b9e94c278f185d62f9937ff0` was rejected with
+"needs reconciliation at begin" after its read-only dataset dry-run passed.
+No new Slurm ID was returned; `nums status` rejected this lease and its retained
+output directory was absent. Do not assume a model ran or create duplicate work
+until the scheduler/reservation state is rechecked.

@@ -65,8 +65,10 @@ class ImputationTests(unittest.TestCase):
         fitted = MissingValueImputer(self.factory).fit(self.train)
         with self.assertRaisesRegex(ValueError, 'columns'):
             fitted.transform(self.train[['kind', 'x']])
-        with self.assertRaisesRegex(ValueError, 'unseen'):
-            fitted.transform(pd.DataFrame({'x': [np.nan], 'kind': ['new']}))
+        unseen = pd.DataFrame({'x': [np.nan, 1.], 'kind': pd.Categorical(['new', None])})
+        completed = fitted.transform(unseen)
+        self.assertEqual(completed.iloc[0]['kind'], 'new')
+        self.assertFalse(completed.isna().any().any())
         with self.assertRaisesRegex(ValueError, 'positive integer'):
             MissingValueImputer(self.factory, n_iter=True)
 
@@ -103,6 +105,27 @@ class MetricTests(unittest.TestCase):
         skipped = columnwise_nrmse(truth, truth + 1., mask)
         self.assertEqual(skipped['nrmse'], 0.)
         self.assertFalse(skipped['scorable'])
+
+
+class MaskingTests(unittest.TestCase):
+    def test_masks_only_observed_predictors_with_frozen_train_state(self):
+        from tfm_toolkit.tools.data.missing_value_imputation.masking import AuditMasker
+        train = pd.DataFrame({'anchor': np.arange(100.), 'a': np.arange(100.), 'b': ['x'] * 100})
+        train.loc[2, 'a'] = np.nan
+        for pattern in ['mcar10', 'mcar30', 'mar30']:
+            masker = AuditMasker(pattern).fit(train)
+            mask = masker.mask(train, seed=42)
+            self.assertFalse((mask & train.isna()).any().any())
+            pd.testing.assert_frame_equal(mask, masker.mask(train, seed=42))
+            if pattern == 'mar30':
+                self.assertFalse(mask.anchor.any())
+                state = masker._state[1]
+                query = train.copy()
+                query['anchor'] += 1000
+                masker.mask(query, seed=1)
+                self.assertEqual(state, masker._state[1])
+                self.assertGreater(masker.mask(query, seed=42).to_numpy().sum(), mask.to_numpy().sum())
+        pd.testing.assert_series_equal(train.anchor, pd.Series(np.arange(100.), name='anchor'))
 
 
 if __name__ == '__main__':

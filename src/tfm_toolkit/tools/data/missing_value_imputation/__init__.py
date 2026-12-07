@@ -89,8 +89,6 @@ class MissingValueImputer:
                         raise ValueError("Numeric conversion would change observed values.")
                     result[col] = converted.fillna(defaults[col])
             else:
-                if not observed.isin(domains[col]).all():
-                    raise ValueError(f"Column {col!r} contains unseen categorical values.")
                 # Object permits filling categorical/boolean/string columns while
                 # preserving the original scalar values and categorical domain.
                 result[col] = X[col].astype(object).where(X[col].notna(), defaults[col])
@@ -124,7 +122,12 @@ class MissingValueImputer:
             self._apply(filled, missing, stage, self._state)
         for col in X:
             if not self._state[1][col]:
-                filled[col] = filled[col].astype(X[col].dtype)
+                dtype = X[col].dtype
+                if isinstance(dtype, pd.CategoricalDtype):
+                    additional = [v for v in self._state[3][col] if v not in dtype.categories]
+                    if additional:
+                        dtype = pd.CategoricalDtype(list(dtype.categories) + additional, ordered=dtype.ordered)
+                filled[col] = filled[col].astype(dtype)
         return filled
 
     def fit_transform(self, X_train: pd.DataFrame) -> pd.DataFrame:
