@@ -65,6 +65,15 @@ def validate_plan(plan, frame):
         if not (times.iloc[plan["model_fit_ids"]].max() < times.iloc[plan["calibration_ids"]].min()
                 and times.iloc[plan["calibration_ids"]].max() < times.iloc[plan["test_ids"]].min()):
             raise ValueError("Temporal partitions must be strictly past-only.")
+        calibration_times = times.iloc[plan["calibration_ids"]].reset_index(drop=True)
+        if not calibration_times.is_monotonic_increasing:
+            raise ValueError("Temporal calibration rows must be in chronological order.")
+        for rows in plan["budgets"].values():
+            if rows != list(range(len(rows))):
+                raise ValueError("Temporal budgets must be chronological prefixes of the pool.")
+            if (len(rows) < len(calibration_times)
+                    and calibration_times.iloc[len(rows)-1] >= calibration_times.iloc[len(rows)]):
+                raise ValueError("Temporal budgets must not split a tied timestamp block.")
     elif regime != "iid":
         raise ValueError("Unknown split regime.")
 
@@ -87,6 +96,8 @@ def capture(frame, target, plan, factory, options, provenance):
         timings[f"{part}_predict_seconds"] = time.perf_counter() - started
         # Preserve explicit score-column identity when a provider returns a frame.
         if isinstance(scores, pd.DataFrame):
+            if not scores.index.equals(features.iloc[ids].index):
+                raise ValueError("Provider score DataFrame must retain query row identity.")
             scores = probabilities(scores, classes)
         scores = np.asarray(scores)
         probabilities(pd.DataFrame(scores, columns=classes))
@@ -94,9 +105,14 @@ def capture(frame, target, plan, factory, options, provenance):
         outputs[f"y_{part}"] = labels.iloc[ids].tolist()
     record = {key: plan[key] for key in ("backend", "dataset", "split_id", "regime",
                "model_fit_ids", "calibration_ids", "test_ids", "budgets")}
-    for optional in ("selection_folds", "calibration_groups", "calibration_times"):
+    for optional in ("selection_folds", "budget_exclusions"):
         if optional in plan:
             record[optional] = plan[optional]
+    if plan["regime"] == "grouped":
+        record["calibration_groups"] = frame[plan["group_column"]].iloc[plan["calibration_ids"]].tolist()
+    elif plan["regime"] == "temporal":
+        record["calibration_times"] = pd.to_datetime(
+            frame[plan["time_column"]].iloc[plan["calibration_ids"]]).astype(str).tolist()
     record.update(classes=[x.item() if isinstance(x, np.generic) else x for x in classes],
                   provenance=provenance, model_options=options,
                   timings={"model_fit_seconds": fit_seconds, **timings}, **outputs)

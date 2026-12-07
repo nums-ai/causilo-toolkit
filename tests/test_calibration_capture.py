@@ -46,6 +46,23 @@ class CaptureContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "past-only"):
             validate_plan(self.plan, self.frame)
 
+    def test_temporal_budget_cannot_select_future_pool_rows_first(self):
+        self.frame["time"] = pd.date_range("2020-01-01", periods=12)
+        self.plan.update(regime="temporal", time_column="time")
+        self.plan["budgets"] = {"128": [2, 3], "full": list(range(4))}
+        with self.assertRaisesRegex(ValueError, "prefix"):
+            validate_plan(self.plan, self.frame)
+
+    def test_capture_rejects_dataframe_score_row_reordering(self):
+        class Model:
+            classes_ = [0, 1]
+            def fit(self, X, y):
+                return self
+            def predict_proba(self, X):
+                return pd.DataFrame(np.tile([.5,.5], (len(X),1)), index=X.index[::-1])
+        with self.assertRaisesRegex(ValueError, "row identity"):
+            capture(self.frame, "target", self.plan, Model, {}, {})
+
     def test_wrapper_forwards_non_iid_and_rejects_provider_row_loss(self):
         class Provider:
             def predict_proba(self, X):

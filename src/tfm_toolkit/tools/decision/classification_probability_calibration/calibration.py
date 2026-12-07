@@ -260,6 +260,9 @@ class CalibratedPredictor:
         # Reject overlap before invoking a provider (which might be hosted).
         if len(X_calibration.index.intersection(pd.Index(self.model_fit_ids))):
             raise ValueError("Model fit and calibration rows must be disjoint.")
+        if (not isinstance(y_calibration, pd.Series)
+                or not y_calibration.index.equals(X_calibration.index)):
+            raise ValueError("Calibration labels must have the same index as calibration rows.")
         self.calibrator.fit(self._predict(X_calibration), y_calibration,
                             model_fit_ids=self.model_fit_ids, regime=regime,
                             cv_splits=cv_splits)
