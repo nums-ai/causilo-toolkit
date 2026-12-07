@@ -2,12 +2,14 @@
 
 CSV contract: partition (proper_train/calibration/test), y, prediction;
 optional lower/upper native 5%/95% quantiles. One file is one official split.
+Optional q001..q999 columns enable experimental nested native quantile bands.
 No model is fitted by this evaluator. Do not use test outcomes for calibration.
 """
 
 import argparse
 import hashlib
 import json
+import re
 from importlib.metadata import version
 from pathlib import Path
 
@@ -15,6 +17,40 @@ import numpy as np
 import pandas as pd
 
 from . import RegressionIntervals, conformal_radius
+from .nested import NestedQuantileIntervals
+
+
+def _saved_nested_quantiles(frame, scale):
+    """Validate the complete saved family before allowing pair-only replay.
+
+    Agreement between saved columns does not establish that live full-grid
+    and selected-pair backend requests return the same quantiles.
+    """
+    columns = [f"q{i:03d}" for i in range(1, 1000)]
+    present = [c for c in frame.columns if isinstance(c, str) and re.fullmatch(r"q\d+", c)]
+    if len(present) != len(columns) or set(present) != set(columns):
+        raise ValueError("Nested route requires the complete unique q001..q999 saved grid.")
+    saved = frame[columns]
+    if any(not pd.api.types.is_numeric_dtype(dtype)
+           or pd.api.types.is_bool_dtype(dtype)
+           or pd.api.types.is_complex_dtype(dtype) for dtype in saved.dtypes):
+        raise ValueError("Nested saved grid must contain finite real numeric quantiles.")
+    values = saved.to_numpy(dtype=float, na_value=np.nan)
+    if not np.isfinite(values).all():
+        raise ValueError("Nested saved grid must contain finite real numeric quantiles.")
+    if np.any(values[:, 1:] < values[:, :-1]):
+        raise ValueError("Nested saved grid must be monotone across all saved rows.")
+    for native, grid_column in (("lower", "q050"), ("median", "q500"), ("upper", "q950")):
+        if native in frame and not np.allclose(frame[native].to_numpy(float),
+                                               frame[grid_column].to_numpy(float),
+                                               atol=scale*1e-6, rtol=0):
+            raise ValueError(f"Nested saved-grid coherence mismatch: {grid_column} versus {native}.")
+
+    def quantiles(X, levels):
+        selected = [f"q{round(p*1000):03d}" for p in levels]
+        return X[selected].set_axis(levels, axis=1)
+
+    return quantiles
 
 
 def metrics(y, bands, scale):
@@ -212,6 +248,47 @@ def evaluate(frame):
             if coverage == .9 and "rejected" not in measurements:
                 slice_reports[route] = report_slices(bands)
         slice_reports["raw_native"] = report_slices(test[["lower", "upper"]].to_numpy())
+    if any(isinstance(c, str) and re.fullmatch(r"q\d+", c) for c in frame.columns):
+        route = "native_nested"
+        details = {
+            "uncertainty_source": "native_quantiles",
+            "method": "fixed central quantile bands; held-out finite-rank calibration",
+            "nominal_coverage": .9,
+            "quantile_grid": {"columns": 999, "minimum": .001, "maximum": .999,
+                              "step": .001, "finite_radius_indices": [0, 499], "unbounded_sentinel": 500},
+            "coherence_check": {"scope": "all saved rows only",
+                                "native_columns": [c for c in ("lower", "median", "upper") if c in frame],
+                                "absolute_tolerance": scale*1e-6, "relative_tolerance": 0,
+                                "live_backend_coherence": "not established by saved-grid consistency"},
+            "claim": "experimental replay; no efficiency or adoption claim",
+            "coverage_limits": "IID/exchangeable scores only; ties may overcover; no conditional guarantee after finite-support rejection",
+        }
+        grid[route] = []
+        slice_reports[route] = {}
+        results[route] = details
+        try:
+            nested_quantiles = _saved_nested_quantiles(frame, scale)
+        except ValueError as error:
+            details["rejected"] = str(error)
+            grid[route] = [{"nominal": coverage, "rejected": str(error)}
+                           for coverage in (.8, .85, .875, .9, .925, .95)]
+        else:
+            for coverage in (.8, .85, .875, .9, .925, .95):
+                try:
+                    nested = NestedQuantileIntervals(nested_quantiles, coverage=coverage).calibrate(cal, cal.y)
+                    bands = nested.predict(test).to_numpy()
+                    measurements = metrics(y, bands, scale)
+                    selection = {"selected_k": nested.selected_k_,
+                                 "calibration_rank": nested.calibration_rank_,
+                                 "calibration_size": nested.calibration_size_}
+                    grid[route].append({"nominal": coverage, **selection, **measurements})
+                    if coverage == .9:
+                        details.update(tool=measurements, **selection)
+                        slice_reports[route] = report_slices(bands)
+                except ValueError as error:
+                    grid[route].append({"nominal": coverage, "rejected": str(error)})
+                    if coverage == .9:
+                        details["rejected"] = str(error)
     return {"scale": scale, "scale_policy": "proper-train IQR; if <1e-12 std; if <1e-12 one", "results": results,
             "diagnostic_operating_grid": grid, "slices": slice_reports,
             "matched_coverage_width_diagnostic": {k: matched_width(v) for k,v in grid.items()},
@@ -228,7 +305,9 @@ def main():
     output.update({"prediction_sha256": hashlib.sha256(args.predictions.read_bytes()).hexdigest(),
                    "metadata": json.loads(args.metadata.read_text()),
                    "versions": {p: version(p) for p in ("MAPIE", "numpy", "pandas", "scikit-learn")},
-                   "claim": "baseline parity only; not full benchmark or adoption evidence"})
+                   "claim": ("baseline parity and experimental nested saved-output replay; not full benchmark or adoption evidence"
+                             if "native_nested" in output["results"]
+                             else "baseline parity only; not full benchmark or adoption evidence")})
     print(json.dumps(output, indent=2, allow_nan=False))
 
 
