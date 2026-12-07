@@ -21,14 +21,17 @@ This bootstrap neither publishes predictions nor changes those permissions.
 from __future__ import annotations
 
 import argparse
+import codecs
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
+import threading
 import time
 
 from .benchmark import PINNED_REVISION, PINNED_SPLIT_SHA256
@@ -48,6 +51,8 @@ BACKENDS = ("causilo", "kumo", "tabpfn")
 IMAGE = "tabular-eval-runtime:v1"
 WORKERS, CPUS = 8, 4
 ENVELOPE_SECONDS, DRAIN_SECONDS, FINALIZE_SECONDS = 8 * 3600, 900, 60
+TERMINATION_GRACE_SECONDS, KILL_WAIT_SECONDS, OUTPUT_DRAIN_SECONDS = 20, 2, 3
+CLEANUP_RESERVE_SECONDS = TERMINATION_GRACE_SECONDS + 2*KILL_WAIT_SECONDS + OUTPUT_DRAIN_SECONDS
 CAUSILO_SDK_URL = "https://files.pythonhosted.org/packages/88/a1/c9c9ff9f90b7f49ee63529572054eef6ef7d5d76b757eb181ebb628d1d70/causilo-1.5.1-py3-none-any.whl"
 CAUSILO_SDK_SHA256 = "9d4c82528162404d77612ea5fde71978417ae708e1c278e2723ae499d7f27e77"
 CAUSILO_CHECKPOINT_REVISION = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
@@ -67,6 +72,117 @@ TABPFN_CHECKPOINT_SHA256 = "ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a01
 TABPFN_CHECKPOINT_URL = f"https://huggingface.co/Prior-Labs/tabpfn_3_5/resolve/{TABPFN_CHECKPOINT_REVISION}/{TABPFN_CHECKPOINT_FILENAME}"
 FACTORIES = {"causilo": "causilo:CausiloClassifier", "kumo": "calibration_external_kumo:Kumo",
              "tabpfn": "calibration_external_tabpfn:TabPFN"}
+
+
+def progress(event, **fields):
+    print(json.dumps({"event": event, **fields}, allow_nan=False, separators=(",", ":")), flush=True)
+
+
+def run_logged(command, log_path, *, cwd, env, timeout, output=None,
+               term_grace=TERMINATION_GRACE_SECONDS):
+    """Live tee an owned process while the parent independently enforces time.
+
+    The reader cannot extend the work deadline by waiting for a quiet pipe.
+    A new session isolates termination from other jobs. On interruption give the
+    dispatcher 20 seconds by default to terminate its own worker groups/lease;
+    only this process's group receives TERM/KILL. Short grace values are useful
+    solely for tiny correctness fixtures.
+    """
+    if timeout <= 0 or term_grace < 0:
+        raise ValueError("Owned process needs a positive work timeout and nonnegative grace.")
+    output = sys.stdout if output is None else output
+    log = Path(log_path).open("xb")
+    process, reader = None, None
+    errors = []
+    previous_signals = {}
+
+    def interrupted(signum, frame):
+        raise RuntimeError(f"Pool phase interrupted by {signal.Signals(signum).name}.")
+
+    def signal_owned(sig):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            pass
+
+    def stop_owned():
+        signal_owned(signal.SIGTERM)
+        try:
+            process.wait(timeout=term_grace)
+        except subprocess.TimeoutExpired:
+            signal_owned(signal.SIGKILL)
+            process.wait(timeout=KILL_WAIT_SECONDS)
+        if reader is not None and reader.ident is not None:
+            reader.join(timeout=OUTPUT_DRAIN_SECONDS)
+            if reader.is_alive():
+                # A surviving descendant may still hold the inherited pipe.
+                signal_owned(signal.SIGKILL)
+                reader.join(timeout=KILL_WAIT_SECONDS)
+                if reader.is_alive():
+                    raise RuntimeError("Owned output reader did not drain after bounded group termination.")
+
+    try:
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                previous_signals[sig] = signal.signal(sig, interrupted)
+        deadline = time.monotonic() + timeout
+        process = subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, bufsize=0, start_new_session=True)
+
+        def tee():
+            decoder = codecs.getincrementaldecoder("utf-8")("replace")
+            try:
+                with log, process.stdout:
+                    while True:
+                        block = process.stdout.read(65536)
+                        if not block:
+                            break
+                        log.write(block)
+                        log.flush()
+                        output.write(decoder.decode(block))
+                        output.flush()
+                    trailing = decoder.decode(b"", final=True)
+                    if trailing:
+                        output.write(trailing)
+                        output.flush()
+            except BaseException as error:
+                errors.append(error)
+
+        reader = threading.Thread(target=tee, name="calibration-owned-output", daemon=True)
+        reader.start()
+        while True:
+            if errors:
+                raise RuntimeError(f"Owned process output tee failed: {errors[0]}") from errors[0]
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired(command, timeout)
+            try:
+                code = process.wait(timeout=min(.25, left))
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        reader.join(timeout=OUTPUT_DRAIN_SECONDS)
+        if reader.is_alive():
+            raise RuntimeError("Owned process exited without closing its output stream.")
+        if errors:
+            raise RuntimeError(f"Owned process output tee failed: {errors[0]}") from errors[0]
+        return code
+    except BaseException as error:
+        if process is not None:
+            try:
+                stop_owned()
+            except Exception as cleanup_error:
+                raise RuntimeError(f"Owned process cleanup failed after {type(error).__name__}: {error}; {cleanup_error}") from error
+        else:
+            log.close()
+        raise
+    finally:
+        if reader is None or reader.ident is None:
+            log.close()
+            if process is not None and process.stdout is not None:
+                process.stdout.close()
+        for sig, previous in previous_signals.items():
+            signal.signal(sig, previous)
 
 
 def atomic_json(path, value):
@@ -328,20 +444,26 @@ def main():
         save()
         phase_deadline = min(deadline, limit) if limit is not None else deadline
         began = time.monotonic()
-        with (request/(name+".log")).open("x") as log:
-            try:
-                process = subprocess.run(command, cwd=workspace, env=environment if env is None else env,
-                    stdout=log, stderr=subprocess.STDOUT, timeout=seconds_left(phase_deadline))
-                attempt.update(exit_code=process.returncode, status="ok" if process.returncode in allowed else "failed")
-            except Exception as error:
-                attempt.update(status="failed", error=f"{type(error).__name__}: {error}")
-                raise
-            finally:
-                attempt["seconds"] = time.monotonic()-began
-                save()
+        progress("phase_start", phase=name)
+        try:
+            # Reserve cleanup inside the same original app/phase deadline.
+            work_seconds = seconds_left(phase_deadline)-CLEANUP_RESERVE_SECONDS
+            if work_seconds <= 0:
+                raise TimeoutError("Pool phase lacks a bounded cleanup window in its original deadline.")
+            code = run_logged(command, request/(name+".log"), cwd=workspace,
+                              env=environment if env is None else env, timeout=work_seconds)
+            attempt.update(exit_code=code, status="ok" if code in allowed else "failed")
+        except BaseException as error:
+            attempt.update(status="failed", error=f"{type(error).__name__}: {error}")
+            raise
+        finally:
+            attempt["seconds"] = time.monotonic()-began
+            save()
+            progress("phase_complete", phase=name, status=attempt["status"],
+                     exit_code=attempt.get("exit_code"), seconds=round(attempt["seconds"], 3))
         if attempt["status"] != "ok":
             raise RuntimeError(f"Pool phase {name} failed; inspect its retained log and receipt.")
-        return process.returncode
+        return code
 
     save()
     try:
@@ -351,12 +473,16 @@ def main():
                 continue
             receipt["downloads"][name] = ensure_download(spec, deadline=deadline, request_id=args.request_id)
             save()
+            progress("dependency_verified", dependency=name, sha256=spec[2],
+                     bytes=receipt["downloads"][name]["bytes"], reused=receipt["downloads"][name]["reused"])
         sdk_lock = output/"runtime/locks/sdk-requirements.txt"
         requirements = sdk_requirements(specs)
         if sdk_lock.exists() and sdk_lock.read_text() != requirements:
             raise ValueError("Frozen local SDK requirements differ; use a new result tree.")
         sdk_lock.write_text(requirements)
         receipt["sdk_requirements_sha256"] = file_hash(sdk_lock)
+        progress("dependency_verified", dependency="sdk_requirements", sha256=receipt["sdk_requirements_sha256"],
+                 bytes=sdk_lock.stat().st_size)
         for name, command in zip(("install-sdks", "install-tabpfn-dependencies"), install_commands(sys.executable, output)):
             invoke(name, command)
         # The lead's tool-only offline contracts run on allocated Linux CPUs,
@@ -377,9 +503,13 @@ def main():
                                                       max_candidates=16)
         receipt["causilo_checkpoint"] = {"path": str(causilo_checkpoint), "sha256": CAUSILO_CHECKPOINT_SHA256,
                                          "search_root": str(CAUSILO_ASSET_ROOT), "max_candidates": 16}
+        progress("dependency_verified", dependency="causilo_checkpoint", sha256=CAUSILO_CHECKPOINT_SHA256,
+                 bytes=causilo_checkpoint.stat().st_size)
         for name in ("kumo_checkpoint", "tabpfn_checkpoint"):
             receipt["downloads"][name] = ensure_download(specs[name], deadline=deadline, request_id=args.request_id)
             save()
+            progress("dependency_verified", dependency=name, sha256=specs[name][2],
+                     bytes=receipt["downloads"][name]["bytes"], reused=receipt["downloads"][name]["reused"])
         runtime_registry_hash = file_hash(Path("/opt/tabular-eval/runtime/registry.json"))
         config = pool_config(output, commit, sys.executable)
         for backend, spec in backend_specs(output, causilo_checkpoint).items():

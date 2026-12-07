@@ -1,9 +1,16 @@
 """Small private-runtime, continuation and command contracts; no GPU/model IO."""
 import copy
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
+import os
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -139,6 +146,107 @@ class PoolRuntimeContracts(unittest.TestCase):
             path.write_text(json.dumps(incomplete))
             with self.assertRaisesRegex(ValueError, "full pinned three-backend inventory"):
                 runtime.verify_task_plan(path, "c"*40)
+
+    def test_owned_child_output_is_live_and_retained_before_child_completion(self):
+        first_output = threading.Event()
+
+        class Observer(io.StringIO):
+            def write(self, value):
+                result = super().write(value)
+                if "first" in self.getvalue():
+                    first_output.set()
+                return result
+
+        output = Observer()
+        outcome = {}
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory)/"owned.log"
+            command = [sys.executable, "-c", "import time; print('first', flush=True); time.sleep(.5); print('second', flush=True)"]
+
+            def launch():
+                try:
+                    outcome["code"] = runtime.run_logged(command, log, cwd=directory, env=os.environ.copy(),
+                                                         timeout=3, output=output, term_grace=.2)
+                except BaseException as error:
+                    outcome["error"] = error
+
+            caller = threading.Thread(target=launch)
+            caller.start()
+            try:
+                self.assertTrue(first_output.wait(timeout=2), outcome)
+                self.assertTrue(caller.is_alive(), "Output was buffered until the child finished.")
+                self.assertIn("first", log.read_text())
+            finally:
+                caller.join(timeout=4)
+            self.assertFalse(caller.is_alive())
+            self.assertNotIn("error", outcome)
+            self.assertEqual(outcome["code"], 0)
+            self.assertEqual(output.getvalue(), "first\nsecond\n")
+            self.assertEqual(log.read_text(), output.getvalue())
+
+    def test_quiet_owned_child_timeout_kills_its_group_and_preserves_an_unrelated_child(self):
+        # A TERM-resistant owned child proves the bounded KILL path; a distinct
+        # fixture session proves cleanup does not target other running work.
+        unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                output = io.StringIO()
+                log = Path(directory)/"quiet.log"
+                command = [sys.executable, "-c", "import os,signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); print(os.getpid(),flush=True); time.sleep(60)"]
+                previous_handler = runtime.signal.getsignal(runtime.signal.SIGTERM)
+                began = time.monotonic()
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    runtime.run_logged(command, log, cwd=directory, env=os.environ.copy(),
+                                       timeout=.5, output=output, term_grace=.1)
+                self.assertLess(time.monotonic()-began, 3)
+                pid = int(output.getvalue().strip())
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(pid, 0)
+                self.assertEqual(log.read_text(), output.getvalue())
+                self.assertIsNone(unrelated.poll())
+                self.assertIs(runtime.signal.getsignal(runtime.signal.SIGTERM), previous_handler)
+        finally:
+            unrelated.terminate()
+            unrelated.wait(timeout=3)
+
+    def test_owned_child_gets_a_bounded_grace_window_to_finish_lease_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root/"lease-cleaned"
+            code = """import pathlib,signal,sys,time
+def cleanup(signum,frame):
+    time.sleep(.15)
+    pathlib.Path(sys.argv[1]).write_text('cleaned')
+    print('cleanup complete',flush=True)
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM,cleanup)
+print('ready',flush=True)
+time.sleep(60)
+"""
+            output = io.StringIO()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                runtime.run_logged([sys.executable, "-c", code, str(marker)], root/"grace.log",
+                                   cwd=root, env=os.environ.copy(), timeout=.5, output=output, term_grace=.6)
+            self.assertEqual(marker.read_text(), "cleaned")
+            self.assertIn("cleanup complete", output.getvalue())
+
+    def test_live_progress_events_are_compact_flushed_json(self):
+        class Observer(io.StringIO):
+            flushes = 0
+
+            def flush(self):
+                self.flushes += 1
+                return super().flush()
+
+        output = Observer()
+        with redirect_stdout(output):
+            runtime.progress("phase_start", phase="dispatch")
+            runtime.progress("dependency_verified", dependency="fixture", sha256="a"*64)
+            runtime.progress("phase_complete", phase="dispatch", exit_code=0)
+        events = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual([event["event"] for event in events], ["phase_start", "dependency_verified", "phase_complete"])
+        self.assertGreaterEqual(output.flushes, 3)
+        self.assertGreater(runtime.TERMINATION_GRACE_SECONDS, 10)
 
 
 if __name__ == "__main__":
