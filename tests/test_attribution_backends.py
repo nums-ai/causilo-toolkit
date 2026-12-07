@@ -1,5 +1,8 @@
 """Offline scalar-output contracts; no optional model runtimes are imported."""
 
+import errno
+import gc
+import os
 import sys
 import unittest
 import hashlib
@@ -15,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from tfm_toolkit.backends.attribution import prepare_attribution_backend, PreparedAttributionBackend
-from tfm_toolkit.backends.attribution import _hub_metadata, _verify_causilo, _verify_tabpfn, _verify_kumo
+from tfm_toolkit.backends.attribution import _hub_metadata, _verify_causilo, _verify_tabpfn, _verify_kumo, _stage_tabpfn_paths
 
 
 class Estimator:
@@ -57,7 +60,9 @@ class AttributionBackendTests(unittest.TestCase):
                    return_value="1.5.1" if name == "causilo" else "10.3.0"), \
                 patch("tfm_toolkit.backends.attribution._verify_causilo", return_value={}), \
                 patch("tfm_toolkit.backends.attribution._verify_tabpfn", return_value={
-                    "checkpoint_revision": options.get("checkpoint_revision")}), \
+                    "checkpoint_revision": options.get("checkpoint_revision"), "checkpoint_files": []}), \
+                patch("tfm_toolkit.backends.attribution._stage_tabpfn_paths",
+                      return_value=(options.get("model_path"), None, [])), \
                 patch.dict(sys.modules, {name: self.module}):
             return prepare_attribution_backend(name, task, self.features,
                                                self.labels if labels is None else labels,
@@ -275,6 +280,125 @@ class FixedNativeBatchTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "positive integer"):
                 prepare_attribution_backend("causilo", "regression", self.queries,
                     pd.Series(np.arange(5.), index=self.queries.index), native_batch_rows=value)
+
+
+
+class TabPFNPathStagingTests(unittest.TestCase):
+    def record(self, path):
+        path = path.resolve()
+        return {"path": str(path), "repository_file": "tabpfn-v3.5-20260909.safetensors",
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "bytes": path.stat().st_size}
+
+    def test_regular_safetensors_path_is_unchanged_without_temporary_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "model.safetensors"
+            path.write_bytes(b"tiny fake verified checkpoint")
+            actual, owner, records = _stage_tabpfn_paths(path, [self.record(path)])
+            self.assertEqual(actual, path)
+            self.assertIsNone(owner)
+            self.assertEqual(records[0]["method"], "unchanged")
+
+    def test_snapshot_symlink_extension_loss_is_fixed_by_regular_hardlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            blob = Path(directory) / "extensionlessblob"
+            blob.write_bytes(b"tiny fake verified checkpoint")
+            snapshot = Path(directory) / "model.safetensors"
+            snapshot.symlink_to(blob)
+            self.assertEqual(snapshot.resolve().suffix, "")  # Pinned SDK resolves before dispatch.
+            actual, owner, records = _stage_tabpfn_paths(str(snapshot), [self.record(snapshot)])
+            try:
+                self.assertEqual(Path(actual).resolve().suffix, ".safetensors")
+                self.assertFalse(Path(actual).is_symlink())
+                self.assertEqual(os.stat(actual).st_ino, blob.stat().st_ino)
+                self.assertEqual(Path(actual).read_bytes(), blob.read_bytes())
+                self.assertEqual(records[0]["method"], "hardlink")
+                self.assertEqual(records[0]["configured_path"], str(snapshot))
+                self.assertEqual(records[0]["sha256"], hashlib.sha256(blob.read_bytes()).hexdigest())
+            finally:
+                owner.cleanup()
+            self.assertFalse(Path(actual).exists())
+
+    def test_cross_filesystem_copy_and_error_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            blob = Path(directory) / "blob"
+            blob.write_bytes(b"tiny fake verified checkpoint")
+            record = self.record(blob)
+            with patch("tfm_toolkit.backends.attribution.os.link", side_effect=OSError(errno.EXDEV, "cross device")):
+                actual, owner, records = _stage_tabpfn_paths(blob, [record])
+            try:
+                self.assertEqual(records[0]["method"], "copy_cross_filesystem")
+                self.assertEqual(Path(actual).read_bytes(), blob.read_bytes())
+                self.assertNotEqual(os.stat(actual).st_ino, blob.stat().st_ino)
+            finally:
+                owner.cleanup()
+            created = []
+            def temporary(**kwargs):
+                owner = tempfile.TemporaryDirectory(**kwargs)
+                created.append(Path(owner.name))
+                return owner
+            with patch("tfm_toolkit.backends.attribution.TemporaryDirectory", side_effect=temporary), \
+                 patch("tfm_toolkit.backends.attribution.os.link", side_effect=PermissionError(errno.EACCES, "denied")), \
+                 patch("tfm_toolkit.backends.attribution.shutil.copyfile") as copy:
+                with self.assertRaises(PermissionError):
+                    _stage_tabpfn_paths(blob, [record])
+                copy.assert_not_called()
+            self.assertTrue(created)
+            self.assertTrue(all(not path.exists() for path in created))
+            with patch("tfm_toolkit.backends.attribution.TemporaryDirectory", side_effect=temporary), \
+                 patch("tfm_toolkit.backends.attribution.os.link", side_effect=OSError(errno.EXDEV, "cross device")), \
+                 patch("tfm_toolkit.backends.attribution.shutil.copyfile", side_effect=lambda src, dst: Path(dst).write_bytes(b"tampered")):
+                with self.assertRaisesRegex(ValueError, "SHA256/size"):
+                    _stage_tabpfn_paths(blob, [record])
+            self.assertTrue(all(not path.exists() for path in created))
+
+    def test_factory_list_staging_lives_through_lazy_prediction_and_cleans_failed_fit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            blob = Path(directory) / "blob"
+            blob.write_bytes(b"tiny fake verified checkpoint")
+            snapshot = Path(directory) / "snapshot.safetensors"
+            snapshot.symlink_to(blob)
+            regular = Path(directory) / "regular.safetensors"
+            regular.write_bytes(blob.read_bytes())
+            records = [self.record(snapshot), self.record(regular)]
+            features = pd.DataFrame({"x": [0., 1.]})
+            staged = []
+            class SDK:
+                def __init__(self, **options):
+                    self.paths = options["model_path"]
+                    staged.extend(self.paths)
+                def fit(self, X, y):
+                    self.predict(X)  # Mirror pinned SDK resolve-before-suffix dispatch.
+                def predict(self, X):
+                    for path in self.paths:
+                        assert Path(path).resolve().suffix == ".safetensors"
+                        assert Path(path).read_bytes() == b"tiny fake verified checkpoint"
+                    return X.x.to_numpy()
+            module = SimpleNamespace(TabPFNRegressor=SDK)
+            with patch.dict(sys.modules, {"tabpfn": module}), \
+                 patch("tfm_toolkit.backends.attribution.metadata.version", return_value="10.3.0"), \
+                 patch("tfm_toolkit.backends.attribution._verify_tabpfn", return_value={"checkpoint_files": records}):
+                prepared = prepare_attribution_backend("tabpfn", "regression", features, features.x,
+                    device="cpu", model_path=[str(snapshot), regular], checkpoint_revision="a" * 40)
+                gc.collect()
+                self.assertEqual(prepared.predict(features).tolist(), [0., 1.])
+                self.assertEqual(staged[1], regular)
+                self.assertEqual(prepared.provenance["checkpoint_path_staging"][0]["method"], "hardlink")
+                self.assertEqual(prepared.provenance["checkpoint_path_staging"][1]["method"], "unchanged")
+                stage_dir = Path(prepared._checkpoint_staging.name)
+                del prepared
+                gc.collect()
+                self.assertFalse(stage_dir.exists())
+                created = []
+                def temporary(**kwargs):
+                    owner = tempfile.TemporaryDirectory(**kwargs)
+                    created.append(Path(owner.name))
+                    return owner
+                with patch("tfm_toolkit.backends.attribution.TemporaryDirectory", side_effect=temporary), \
+                     patch.object(SDK, "fit", side_effect=RuntimeError("stub failed fit")):
+                    with self.assertRaisesRegex(RuntimeError, "stub failed fit"):
+                        prepare_attribution_backend("tabpfn", "regression", features, features.x,
+                            device="cpu", model_path=[str(snapshot), regular], checkpoint_revision="a" * 40)
+                self.assertTrue(all(not path.exists() for path in created))
 
 
 

@@ -10,13 +10,18 @@ Kumo's package-pinned tag is checked against immutable checkpoint hashes too.
 
 from dataclasses import dataclass
 from functools import lru_cache
+import errno
 import hashlib
 from importlib import import_module, metadata
 import json
+import os
 from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
 from typing import Callable
 from urllib.parse import quote
 from urllib.request import urlopen
+from weakref import finalize
 
 import numpy as np
 import pandas as pd
@@ -102,6 +107,51 @@ def _verify_tabpfn(paths, revision):
             "model_version": "3.5", "checkpoint_files": verified,
             "checkpoint_verification": "local_sha256_matches_immutable_hub_metadata"}
 
+
+
+def _stage_tabpfn_paths(paths, verified_files):
+    """Keep safetensors format dispatch after TabPFN10.3 resolves symlinks.
+
+    Only immutable-hash-verified files reach here. A hardlink retains the bytes
+    without a model-sized copy; cross-filesystem staging copies as a fallback.
+    The returned TemporaryDirectory owner must outlive all lazy predictions.
+    """
+    values = paths if isinstance(paths, list) else [paths]
+    if len(values) != len(verified_files):
+        raise ValueError("TabPFN staging requires one verified record per configured checkpoint.")
+    staged, records, owner = [], [], None
+    try:
+        for index, (configured, verified) in enumerate(zip(values, verified_files)):
+            source = Path(configured).expanduser().resolve(strict=True)
+            if str(source) != verified["path"]:
+                raise ValueError("TabPFN checkpoint target changed after immutable verification.")
+            actual, method = configured, "unchanged"
+            if source.suffix != ".safetensors":
+                if owner is None:
+                    owner = TemporaryDirectory(prefix="tfm-attribution-tabpfn-")
+                actual = Path(owner.name) / f"{index}-{Path(verified['repository_file']).name}"
+                try:
+                    os.link(source, actual)
+                    method = "hardlink"
+                except OSError as error:
+                    if error.errno != errno.EXDEV:
+                        raise
+                    shutil.copyfile(source, actual)
+                    method = "copy_cross_filesystem"
+                if actual.is_symlink() or actual.suffix != ".safetensors":
+                    raise ValueError("TabPFN staged checkpoint must be a regular .safetensors file.")
+                if actual.stat().st_size != verified["bytes"] or _sha256_file(actual) != verified["sha256"]:
+                    raise ValueError("TabPFN staged checkpoint SHA256/size changed after verification.")
+                actual = str(actual)
+            staged.append(actual)
+            records.append({"configured_path": str(configured), "verified_resolved_path": str(source),
+                            "actual_path": str(Path(actual).expanduser().resolve(strict=True)),
+                            "method": method, "sha256": verified["sha256"], "bytes": verified["bytes"]})
+        return (staged if isinstance(paths, list) else staged[0]), owner, records
+    except BaseException:
+        if owner is not None:
+            owner.cleanup()
+        raise
 
 def _verify_causilo(task, value=None, revision=_CAUSILO_REVISION):
     repository = "nums-ai/causilo-1.5"
@@ -375,6 +425,7 @@ def prepare_attribution_backend(name, task, X_context, y_context, *,
         return _prepare_kumo(task, features, labels, device, seed, options, provenance,
                              native_batch_rows=native_batch_rows)
 
+    checkpoint_staging = None
     module = import_module(name)
     prefix = "Causilo" if name == "causilo" else "TabPFN"
     if name == "tabpfn":
@@ -384,6 +435,9 @@ def prepare_attribution_backend(name, task, X_context, y_context, *,
                 or options.get("model_path") in (None, "auto")):
             raise ValueError("TabPFN requires explicit model_path and immutable checkpoint_revision.")
         provenance.update(_verify_tabpfn(options["model_path"], revision))
+        options["model_path"], checkpoint_staging, staged_paths = _stage_tabpfn_paths(
+            options["model_path"], provenance["checkpoint_files"])
+        provenance["checkpoint_path_staging"] = staged_paths
     else:
         if options.get("model_version", "1.5") != "1.5":
             raise ValueError("Causilo attribution requires model_version='1.5'.")
@@ -395,25 +449,34 @@ def prepare_attribution_backend(name, task, X_context, y_context, *,
             provenance.update(_verify_causilo(task, options["checkpoint_path"], revision))
         provenance["checkpoint_revision"] = revision
         provenance["model_version"] = "1.5"
-    options.setdefault("random_state", seed)
-    if options["random_state"] != seed:
-        raise ValueError("Set random_state through seed so provenance stays consistent.")
-    estimator = getattr(module, prefix + ("Classifier" if task == "classification" else "Regressor"))(
-        device=device, **options)
-    estimator.fit(features, labels)
-    if name == "causilo" and options.get("checkpoint_path") is None:
-        provenance.update(_verify_causilo(task, revision=revision))
-    provenance["effective_options"] = (estimator.get_params(deep=False)
-                                        if hasattr(estimator, "get_params")
-                                        else {"device": device, **options})
-    provenance["resolved_attributes"] = {
-        attr: getattr(estimator, attr) for attr in ("n_estimators_", "n_features_in_", "n_train_samples_")
-        if hasattr(estimator, attr)}
-    predict = estimator.predict_proba if task == "classification" else estimator.predict
-    return PreparedAttributionBackend(task, features.columns, predict,
-                                      classes=getattr(estimator, "classes_", None),
-                                      predict_label=estimator.predict if task == "classification" else None,
-                                      provenance=provenance, native_batch_rows=native_batch_rows)
+    try:
+        options.setdefault("random_state", seed)
+        if options["random_state"] != seed:
+            raise ValueError("Set random_state through seed so provenance stays consistent.")
+        estimator = getattr(module, prefix + ("Classifier" if task == "classification" else "Regressor"))(
+            device=device, **options)
+        estimator.fit(features, labels)
+        if name == "causilo" and options.get("checkpoint_path") is None:
+            provenance.update(_verify_causilo(task, revision=revision))
+        provenance["effective_options"] = (estimator.get_params(deep=False)
+                                            if hasattr(estimator, "get_params")
+                                            else {"device": device, **options})
+        provenance["resolved_attributes"] = {
+            attr: getattr(estimator, attr) for attr in ("n_estimators_", "n_features_in_", "n_train_samples_")
+            if hasattr(estimator, attr)}
+        predict = estimator.predict_proba if task == "classification" else estimator.predict
+        prepared = PreparedAttributionBackend(task, features.columns, predict,
+                                              classes=getattr(estimator, "classes_", None),
+                                              predict_label=estimator.predict if task == "classification" else None,
+                                              provenance=provenance, native_batch_rows=native_batch_rows)
+        prepared._checkpoint_staging = checkpoint_staging
+        if checkpoint_staging is not None:
+            prepared._checkpoint_staging_cleanup = finalize(prepared, checkpoint_staging.cleanup)
+        return prepared
+    except BaseException:
+        if checkpoint_staging is not None:
+            checkpoint_staging.cleanup()
+        raise
 
 
 def _prepare_kumo(task, features, labels, device, seed, options, provenance, *,
