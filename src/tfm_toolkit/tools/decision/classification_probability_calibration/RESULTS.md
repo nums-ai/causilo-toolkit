@@ -260,7 +260,7 @@ keeps a request-local index snapshot, invokes the unchanged source-verifying
 benchmark and retains its actual backend report. Combined certification requires
 all three full coverage/method/source/partition gates and original criterion
 statuses. Incomplete evidence remains unverified. Forty targeted Pool tests pass;
-the replacement has not yet been submitted.
+the accepted replacement is recorded below.
 
 The actual 40-row capture → source verification → benchmark → CPU collector
 fixture exposed sklearn 1.9.1's implicit five-fold validation of frozen
@@ -274,3 +274,19 @@ CPU replay contracts pass. Six larger-pool method/class cases match the earlier
 adapter within `1e-12`. These are synthetic correctness deltas, not model quality
 evidence. Metadata CSV handles are also closed explicitly; the integration
 fixture passes with ResourceWarning treated as an error.
+
+## Current private GPU-and-CPU Pool request
+
+Pool job **3323**, request **`97deff93ea53414ea702dc1e4bcd9e12`**, is accepted on
+Nebius with frozen source **`ad1db83b778e7bfdcf8c2af4163c4f95ab196149`**.
+The reviewed profile and immutable runtime/input hashes match job 3322 above.
+Latest structured status is PENDING for the normal round-robin user turn;
+no GPU has yet been allocated. No other native job from this chat is outstanding.
+
+The command includes private GPU capture and CPU replay in one eight-hour hard
+bound, with two hours reserved for CPU work. Monitor this exact Pool request to
+completion. Unit preflight logs contain synthetic fixtures and must not be
+interpreted as real dataset progress or quality results. A criterion claim
+requires the request/source-bound actual combined CPU summary, its original
+backend reports, complete coverage gates and measured target comparisons.
+No calibration model-quality delta is currently available; the Goal is active.
