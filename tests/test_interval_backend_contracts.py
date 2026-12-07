@@ -161,6 +161,18 @@ class BackendContractTests(unittest.TestCase):
         self.assertEqual(capture.model.queries[0][2], [.05,.5,.95])
         self.assertEqual(capture.model.queries[-1][0].columns.tolist(), ["x","category"])
 
+    def test_tabpfn_extensionless_blob_link_rejects_and_named_hardlink_works(self):
+        blob=self.tabpfn_checkpoint.with_name("verified-hf-blob-without-extension")
+        self.tabpfn_checkpoint.rename(blob)
+        self.tabpfn_checkpoint.symlink_to(blob)
+        with self.assertRaisesRegex(ValueError,"real named safetensors"):
+            self.make("tabpfn")
+        self.tabpfn_checkpoint.unlink()
+        os.link(blob,self.tabpfn_checkpoint)
+        capture=self.make("tabpfn")
+        self.assertEqual(capture.model.options["model_path"],str(self.tabpfn_checkpoint))
+        self.assertEqual(self.tabpfn_checkpoint.resolve().suffix,".safetensors")
+
     def test_native_outputs_reject_crossing_and_nonfinite(self):
         for backend in ("kumo", "tabpfn"):
             for invalid in ("cross", "nan"):

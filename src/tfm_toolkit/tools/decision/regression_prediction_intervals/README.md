@@ -271,7 +271,7 @@ separation policy from the checksum-pinned inventory; expanded datasets must
 record their existing approved research permission basis. Group/time values are
 saved for strict replay; group-time clocks never trigger an IID fallback.
 
-For a bounded CPU-only source audit, use the data-bearing manifest with zero
+For a bounded CPU-only source audit, use `benchmarks/nums-data-preflight.yaml` with zero
 GPUs and `run.sh <commit> <request> data_preflight causilo`. The committed
 `permission-decisions.json` records 33 inspected research bases and 11 pending
 permission/access evidence cases; pending means missing evidence, not a ban.
@@ -289,3 +289,11 @@ grid/pair requests, batches and calls; successful finite returns have no
 conditional guarantee. Real backend coherence, benchmark quality and serving
 cost remain unverified. It is not yet part of the saved-output benchmark routes
 and carries no 5% improvement claim.
+
+Captures now save verified predictions, metadata and a ready ledger entry before
+starting serving measurements. A timeout can therefore leave reusable outputs
+with an explicit pending/running timing status; it cannot establish a latency
+pass. Completed timing failures likewise remain separate from valid predictions.
+The optional balanced serving follow-up reports total interval/point cost as
+well as incremental interval/native cost, and retains its original observations
+and block uncertainty. Original pilot latency failures remain in the evidence.

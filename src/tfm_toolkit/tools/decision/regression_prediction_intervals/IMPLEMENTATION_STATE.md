@@ -13,7 +13,7 @@ from fixture parity or the Concrete pilot.
   partition policies; pinned inventory; MAPIE parity; independently validated
   asymmetric arms; fixed curves/matched-width diagnostics; train-defined
   slices; dataset-equal descriptive cohort aggregation; strict row provenance.
-- Validation: 51 offline tests pass with MAPIE 1.6.0, including capture-to-CSV
+- Validation: 65 offline tests pass with MAPIE 1.6.0, including capture-to-CSV
   strict replay for grouped and temporal fixtures. Installed wheel/example
   checked during development. Re-run relevant checks after any source changes.
 - Measured evidence: `results/pilot-4528.json`. Causilo/H100 concrete r0f0 only;
@@ -52,8 +52,12 @@ from fixture parity or the Concrete pilot.
   the same-backend CQR grid does not bracket90%, so no matched-width win.
   TabPFN CPU4623/requestd359c01a937e4f34bb63104a4e4ff231 completed exit0
   with LightGBM4.6,31 contracts,31.48s/773MB peak sampled RSS. TabPFN GPU4624,
-  requestd2177c5857bd4c29be41929662da25f0, source5124523, is outstanding.
-  Monitor it through terminal state before any other submission from this chat.
+  requestd2177c5857bd4c29be41929662da25f0, source5124523, failed and is terminal.
+  `results/tabpfn-failed-4624.json` preserves the exact error: resolving the HF
+  snapshot symlink loses the safetensors suffix and selects torch.load. The
+  fix materializes a real named hardlink to the same verified bytes, preserving
+  safe format detection. No weights_only bypass or checkpoint change.
+  A new request is required for the fixed source; check queue before submission.
   No TabPFN model result is claimed before retained evidence is checked.
   User confirmed TabPFN professional, permitted noncommercial research use.
 - Dataset terms audit: three earlier flags have affirmative underlying grants
@@ -68,6 +72,14 @@ from fixture parity or the Concrete pilot.
 - Fixed999-level nested native bands are implemented in `nested.py` with11
   fixtures, not yet integrated into benchmark/capture. Backend family coherence,
   real serving cost and any efficiency gain remain unverified. No claim follows.
+- The three tool-owned backend adapters' optional quantile callbacks
+  now expose requested levels for future grid/pair coherence audits. Fake SDK
+  contracts are not real-model family verification. Robust serving protocol v2
+  includes all four existing benchmark routes and12 batch/route cells, with
+  total interval/point and incremental interval/native costs and block uncertainty.
+  Native-scaled point makes two model calls; do not conceal that extra cost.
+  Predictions and ready metadata are persisted before timing starts; incomplete
+  or failed timing cannot erase valid captures or establish a latency pass.
 
 Remaining: TabPFN model smoke, full-source preflight, approved full-data capture, all available
 backend/route arms, source-receipt and row audits, proper independent-unit slice

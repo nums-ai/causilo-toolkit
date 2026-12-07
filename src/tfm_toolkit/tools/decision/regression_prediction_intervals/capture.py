@@ -195,6 +195,7 @@ def main():
                 "git_commit":args.source_commit,"request_id":args.request_id,
                 "job_id":os.environ.get("SLURM_JOB_ID",args.request_id),"job_id_type":"Slurm" if os.environ.get("SLURM_JOB_ID") else "NUMS request",
                 "capture_sha256":file_hash(Path(__file__)),"config":prepared.config,
+                "capture_config":config,"capture_config_sha256":file_hash(args.config),
                 "versions":{p:version(p) for p in (sdk,"torch","numpy","pandas","scikit-learn","MAPIE")},
                 "device":torch.cuda.get_device_name(),"allocated_cpus":os.environ.get("SLURM_CPUS_PER_TASK"),
                 "cpu_affinity":sorted(os.sched_getaffinity(0)),"checkpoint_revision":config["checkpoint_revision"],
@@ -207,17 +208,36 @@ def main():
             metadata["separation_policy"]=policy
             metadata["permission_basis"]=config.get("permission_basis",metadata["license"])
             verify_partition_provenance(predictions,metadata,expected,seed=config["seed"])
-            if split_id==config["latency_split"]:
-                scale=float(np.subtract(*np.percentile(y.iloc[proper],[75,25])))
-                if scale<1e-12:scale=float(np.std(y.iloc[proper]))
-                if scale<1e-12:scale=1.
-                metadata["serving"]=serving_measurements(prepared,X.iloc[cal],y.iloc[cal],X.iloc[test],config,scale)
             metadata["peak_gpu_allocated_bytes"]=torch.cuda.max_memory_allocated()
+            metadata["serving_status"]="pending" if split_id==config["latency_split"] else "not_requested"
             folder=args.output/split_id;folder.mkdir(exist_ok=True)
             predictions.to_csv(folder/"predictions.csv",index=False)
             write_json(folder/"metadata.json",metadata)
             entry.update(status="ready",reason="source receipt and strict partition provenance verified",
                 predictions=f"{split_id}/predictions.csv",metadata=f"{split_id}/metadata.json")
+            write_json(ledger_path,ledger)  # Preserve capture before expensive timing.
+            if split_id==config["latency_split"]:
+                scale=float(np.subtract(*np.percentile(y.iloc[proper],[75,25])))
+                if scale<1e-12:scale=float(np.std(y.iloc[proper]))
+                if scale<1e-12:scale=1.
+                metadata["serving_status"]="running"
+                write_json(folder/"metadata.json",metadata)
+                try:
+                    protocol=config.get("serving_protocol","alternating-v1")
+                    if protocol=="balanced-warm-serving-v2":
+                        from .serving import serving_measurements as measure
+                    elif protocol=="alternating-v1":
+                        measure=serving_measurements
+                    else:
+                        raise ValueError("Unknown serving measurement protocol.")
+                    metadata["serving_protocol"]=protocol
+                    metadata["serving"]=measure(prepared,X.iloc[cal],y.iloc[cal],X.iloc[test],config,scale)
+                    metadata["serving_status"]="complete"
+                except Exception as error:
+                    metadata["serving_status"]="failed"
+                    metadata["serving_error"]=f"{type(error).__name__}: {error}"
+            metadata["peak_gpu_allocated_bytes"]=torch.cuda.max_memory_allocated()
+            write_json(folder/"metadata.json",metadata)
             del prepared
             gc.collect();torch.cuda.empty_cache()
         except Exception as error:

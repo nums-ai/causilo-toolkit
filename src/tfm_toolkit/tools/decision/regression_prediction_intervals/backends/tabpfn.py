@@ -62,6 +62,8 @@ class TabPFNCapture:
         checkpoint = Path(checkpoint).expanduser().absolute()
         if not checkpoint.is_file() or checkpoint.name != CHECKPOINT_FILENAME:
             raise ValueError("Provide the existing explicitly named TabPFN v3.5 checkpoint.")
+        if checkpoint.resolve().suffix!=".safetensors":
+            raise ValueError("TabPFN requires a real named safetensors checkpoint; extensionless HF blob symlinks select the wrong SDK loader.")
         checkpoint_hash = _hash(checkpoint)
         if checkpoint_hash != CHECKPOINT_SHA256:
             raise ValueError("Pinned TabPFN checkpoint SHA-256 mismatch.")
