@@ -61,10 +61,28 @@
       "publisher_terms_url": "https://archive.ics.uci.edu/dataset/2/adult",
       "declared_license": "CC-BY-4.0",
       "verification_job_id": "4621"
+    },
+    "credit_fraud": {
+      "sha256": {
+        "creditcard.csv": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89"
+      },
+      "full_source_rows": {
+        "creditcard.csv": 284807
+      },
+      "source_urls": {
+        "creditcard.csv": "https://www.kaggle.com/api/v1/datasets/download/mlg-ulb/creditcardfraud?datasetVersionNumber=3"
+      },
+      "publisher_metadata_url": "https://www.kaggle.com/api/v1/datasets/view/mlg-ulb/creditcardfraud",
+      "declared_license": "Database: Open Database, Contents: Database Contents",
+      "verification_job_id": "4627",
+      "archive_sha256": {
+        "archive.zip": "a0360ce715992212e9ac72d8ccdca97f4be87dc1fdf2bed011358f7ab409a28a"
+      },
+      "snapshot_basis": "first verified official anonymous version-3 retrieval; frozen repository fingerprint, not a publisher-supplied checksum",
+      "publication_scope": "aggregate research results with ULB/Worldline attribution; no raw data redistribution"
     }
   },
   "pending": [
-    "credit_fraud official anonymous acquisition verification",
     "compas permission for synthetic corruption"
   ]
 }
