@@ -221,3 +221,26 @@ class AdapterTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class ProvenanceSessionContracts(unittest.TestCase):
+    def test_fixed_profile_capture_is_cached_copied_and_revalidated(self):
+        from tfm_toolkit.backends.session import BackendSession
+        session=BackendSession()
+        key=('test','regression')
+        calls=[]
+        current={'source':'a','weights':['one']}
+        def resolve():
+            calls.append(1)
+            return current
+        with self.assertRaisesRegex(ValueError,'Prepare'):
+            session.record_provenance(key,resolve)
+        session.prepare(key,{},object,lambda model:None)
+        first=session.record_provenance(key,resolve)
+        first['weights'].append('mutated')
+        second=session.record_provenance(key,resolve)
+        self.assertEqual(second,current)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(session.validate_provenance()['revalidated_profiles'],1)
+        current['source']='changed'
+        with self.assertRaisesRegex(ValueError,'changed during'):
+            session.validate_provenance()

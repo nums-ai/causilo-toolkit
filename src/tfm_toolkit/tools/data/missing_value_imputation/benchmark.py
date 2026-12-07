@@ -55,6 +55,7 @@ def main():
                   nums_job_id=os.getenv('NUMS_JOB_ID'), checkpoint_root=str(args.checkpoint_root),
                   model_options=operating_point(args.backend, reuse_weights=not args.no_weight_reuse),
                   model_session=factory.statistics(),
+                  provenance_validation=factory.validate_provenance(),
                   git_commit=(os.getenv('TFM_TOOLKIT_COMMIT') or
                               subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()),
                   python=platform.python_version(), versions={p: importlib.metadata.version(p)

@@ -1,5 +1,6 @@
 """Explicit bounded model residency with context-safe public refitting."""
 import json
+from copy import deepcopy
 from threading import RLock
 from .provenance import plain
 
@@ -13,9 +14,13 @@ class BackendSession:
     Sessions require one fixed option profile per backend/task; refits count in
     end-to-end latency. Lifetime is explicit: retain the session across a sweep.
     """
-    def __init__(self):
+    def __init__(self, *, cache_provenance=True):
+        if not isinstance(cache_provenance, bool):
+            raise ValueError('cache_provenance must be boolean.')
+        self.cache_provenance = cache_provenance
         self._lock = RLock()
         self._models, self._profiles, self._active = {}, {}, {}
+        self._provenance, self._provenance_resolvers = {}, {}
         self.model_instances = 0
         self.context_fits = 0
 
@@ -45,7 +50,30 @@ class BackendSession:
                 return operation(model)
         return model, invoke
 
+    def record_provenance(self, key, resolve):
+        """Capture a fixed model profile once; caller must revalidate after a run.
+
+        Use only for identities independent of the fitted context. Cold loading
+        still includes initial resolution; warm fits avoid filesystem scans.
+        """
+        with self._lock:
+            if key not in self._models:
+                raise ValueError('Prepare the model before recording its provenance.')
+            if key not in self._provenance:
+                self._provenance[key] = deepcopy(resolve())
+                self._provenance_resolvers[key] = resolve
+            return deepcopy(self._provenance[key])
+
+    def validate_provenance(self):
+        """Fail if code, weights or fixed model settings changed during the run."""
+        with self._lock:
+            for key, original in self._provenance.items():
+                if self._provenance_resolvers[key]() != original:
+                    raise ValueError(f'Backend provenance changed during the run: {key}')
+            return dict(status='ok', revalidated_profiles=len(self._provenance))
+
     def statistics(self):
         with self._lock:
             return dict(model_instances=self.model_instances, context_fits=self.context_fits,
-                        policy='public_fit_on_context_switch', serialized_session=True)
+                        policy='public_fit_on_context_switch', serialized_session=True,
+                        provenance_policy='fixed_profile_revalidated' if self.cache_provenance else 'per_prepare')

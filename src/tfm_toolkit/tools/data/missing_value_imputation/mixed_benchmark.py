@@ -295,6 +295,8 @@ def main():
                                                      status='failed', error=str(error), error_type=type(error).__name__)) + '\n')
                 stream.flush()
     (args.output / 'session.json').write_text(json.dumps(predictor_factory.statistics(), indent=2) + '\n')
+    (args.output / 'provenance-validation.json').write_text(
+        json.dumps(predictor_factory.validate_provenance(), indent=2) + '\n')
     print('Mixed audit records saved; run the paired report before making any adoption claim.')
 
 

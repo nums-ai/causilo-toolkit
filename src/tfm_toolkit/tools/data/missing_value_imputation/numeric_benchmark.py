@@ -38,6 +38,7 @@ def main():
     parser.add_argument('--device', default='cpu')
     parser.add_argument('--repeats', type=int, default=20)
     parser.add_argument('--no-weight-reuse', action='store_true')
+    parser.add_argument('--no-provenance-cache', action='store_true', help='Instrumentation overhead control')
     parser.add_argument('--pilot-pairs', type=int, help='Explicit development subset; never full coverage')
     args = parser.parse_args()
     if args.comparator and (args.external_source is None or args.checkpoint is None):
@@ -56,6 +57,7 @@ def main():
         ['git', 'rev-parse', 'HEAD'], text=True).strip()
     method = args.comparator or args.backend
     run = dict(backend=method, device=args.device, git_commit=revision,
+               provenance_policy='per_prepare' if args.no_provenance_cache else 'fixed_profile_revalidated',
                job_id=os.getenv('SLURM_JOB_ID'), seed=0 if args.comparator else 42, iterations=1, numeric_empty_column_prior=0.0,
                model_options=(dict(comparator=args.comparator, seed=0) if args.comparator else
                               operating_point(args.backend, reuse_weights=not args.no_weight_reuse)),
@@ -77,6 +79,7 @@ def main():
     else:
         factory = PredictorFactory(args.backend, device=args.device, capture_provenance=True,
                                    checkpoint_root=args.checkpoint_root,
+                                   cache_provenance=not args.no_provenance_cache,
                                    reuse_weights=not args.no_weight_reuse)
     def synchronize():
         if args.device.startswith('cuda'):
@@ -135,7 +138,12 @@ def main():
     complete = {k:v for k,v in completed.items() if len(v) == args.repeats + 1
                 and all(r['scorable'] for r in v)}
     warm = [r['seconds'] for rows in complete.values() for r in rows if r['phase'] == 'warm']
+    try:
+        validation = factory.validate_provenance() if factory is not None else dict(status='not_cached')
+    except Exception as error:
+        validation = dict(status='failed', error=str(error))
     report = dict(completed_pairs=len(complete), expected_pairs=462,
+                  provenance_validation=validation,
                   model_session=factory.statistics() if factory is not None else None,
                   full_coverage=len(complete) == 462 and args.pilot_pairs is None,
                   warm_p95_seconds=float(np.quantile(warm, .95)) if warm else None,

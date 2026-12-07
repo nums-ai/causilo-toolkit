@@ -65,10 +65,13 @@ class Causilo:
         if self.capture_provenance:
             from causilo.model_selection import checkpoint_files
             source = estimator._engine.source
-            self.provenance_ = capture('causilo', 'causilo', '1.5.1', checkpoint_files(source),
+            def resolve():
+                return capture('causilo', 'causilo', '1.5.1', checkpoint_files(source),
                 dict(task=self.task, options=self.model_options,
                      model_configuration=getattr(source, 'config', None),
                      source_revision=getattr(source, 'revision', None)))
+            self.provenance_ = (resolve() if self.session is None or not self.session.cache_provenance else
+                self.session.record_provenance(('causilo', self.task), resolve))
 
         def predict(X_query: pd.DataFrame) -> pd.Series:
             return pd.Series(decode_classes(invoke(lambda model: model.predict(X_query)), class_map), index=X_query.index, name="prediction")

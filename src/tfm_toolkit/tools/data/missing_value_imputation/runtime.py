@@ -49,10 +49,10 @@ def make_predictor(backend, task, *, device, checkpoint_root: Path | None = None
 class PredictorFactory:
     """Explicit model-session lifetime for a matched benchmark sweep."""
     def __init__(self, backend, *, device, checkpoint_root=None, capture_provenance=False,
-                 reuse_weights=True):
+                 reuse_weights=True, cache_provenance=True):
         self.backend, self.device = backend, device
         self.checkpoint_root, self.capture_provenance = checkpoint_root, capture_provenance
-        self.session = BackendSession() if reuse_weights and backend != 'demo' else None
+        self.session = BackendSession(cache_provenance=cache_provenance) if reuse_weights and backend != 'demo' else None
 
     def __call__(self, task):
         return make_predictor(self.backend, task, device=self.device, checkpoint_root=self.checkpoint_root,
@@ -60,3 +60,6 @@ class PredictorFactory:
 
     def statistics(self):
         return self.session.statistics() if self.session is not None else dict(policy='independent_prepared_models')
+
+    def validate_provenance(self):
+        return self.session.validate_provenance() if self.session is not None else dict(status='not_cached')
