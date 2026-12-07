@@ -1,7 +1,11 @@
 # Pinned local probability estimators
 
-Status: implemented with mocked contracts. Causilo completed a GPU fixture
-and one negative original-source Car pilot (see the tool README). Kumo completed the same negative Car pilot on H100 (job 4586):
+Status: implemented with mocked contracts and bounded GPU evidence (see the tool
+README). Causilo's Car pilot was negative (17/20 versus 20/20 matched Cleanlab);
+Mushrooms reached the shared 70/70 ceiling, and Adult class-dependent job 4621
+found 198/200 versus 199/200 with verified native cold timing. Recovered Dry Bean
+quality results remain partial because original cold preparation time is missing.
+Kumo completed the same negative Car pilot on H100 (job 4586):
 17/20 candidate versus 20/20 matched Cleanlab, pipeline 5.0144s. TabPFN
 execution and all six-dataset adoption results remain unverified. These are
 optional provider wrappers for the OOF detector, not substitutes for the shared

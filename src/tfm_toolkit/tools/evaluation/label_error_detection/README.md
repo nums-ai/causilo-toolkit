@@ -234,7 +234,7 @@ must be isolated from the required 2.9.0 comparison environment.
 
 Draft implementation: [PR #8](https://github.com/nums-ai/tfm-toolkit/pull/8),
 branch `codex/label-error-detection-tool`, starting at backbone commit
-`7298e17a1b3a0b32458431c3c008e7572b51177f`. Seventy-three small tests pass,
+`7298e17a1b3a0b32458431c3c008e7572b51177f`. Eighty-one small tests pass,
 covering row/class alignment, corruption recipes, cache identity, comparator
 contracts, correction budgets and aggregate rejection. They do not establish
 model quality.
@@ -266,9 +266,9 @@ checkpoint pass validation: 13/20 errors (65 per100), AP .3604443,
 137 flagged rows, full ranking pipeline 56.5736s. Its downstream correction
 loss is still unmeasured; this does not turn the earlier partial cell complete.
 
-Continue with instance-dependent and class-dependent execution,
-Kumo and authorized TabPFN execution, then all 144 cells per backend and paired
-uncertainty. The frozen v0 method has no demonstrated improvement. Any new
+Continue with the remaining instance-dependent and class-dependent cells,
+remaining Kumo and authorized TabPFN execution, then all 144 cells per backend
+and paired uncertainty. The frozen v0 method has no demonstrated improvement. Any new
 method needs separately frozen development/confirmation evidence rather than
 selective reruns of failed cells. Human audit source, reviewers and TabPFN access
 remain external dependencies. Preserve the full Notion Success Criterion.
@@ -291,10 +291,11 @@ python -m tfm_toolkit.tools.evaluation.label_error_detection.prepare_noise --dat
 
 The first command passed replay and protected-partition checks for 12 actual
 upstream uniform/asymmetric configurations on 120 generated rows. This is
-correctness evidence only. Class-dependent source execution and instance noise
-remain unverified; the instance mechanism still requires a pinned trained AQuA
-feature model and training-only data through the Python API. The preparation CLI
-does not substitute a proxy for that missing recipe. Original test labels and
+correctness evidence only. Original-source class-dependent execution is now
+measured on Adult (job 4621, below); this does not verify complete mechanism
+coverage. Instance-dependent results remain unmeasured and require the pinned
+trained AQuA feature model and training-only data. The preparation CLI does not
+substitute a proxy for that recipe. Original test labels and
 features never enter the injector. Preserve source files, hashes, realized flip
 rates, matrices, seeds, and the preparation commit with every noise artifact.
 
@@ -386,7 +387,9 @@ The bounded pilot accepts `--dataset mushrooms|adult|dry_bean|car_evaluation`,
 names beginning with `car-` remain for compatibility; dataset identity is
 always recorded in the artifact. `--with-reference` runs exact SimiFeat in the
 isolated reference runtime before a Causilo/Kumo cell, including its correction
-arm. This does not authorize unresolved Credit Fraud/COMPAS source use.
+arm. Official Credit Fraud source acquisition is verified for the research and
+aggregate-publication scope below; no Credit Fraud model benchmark has run.
+COMPAS source permission remains unresolved.
 
 Kumo's Car cell was completed using retained predictions in CPU job 4599
 (two CPUs, 8 GB, 2m15s), with original inference job 4586 preserved. All
@@ -444,3 +447,21 @@ There is no yield gain. The recovered record remains partial because original
 cold preparation timing was not retained. Retry4615 failed before evaluation
 when its private input relay expired;4617 verified the same retained inputs and
 ran without model inference.
+
+Studio job 4621 completed Adult/class-dependent15/seed42 at `b573e92`:
+32,561 training rows and budget 200. Causilo v0 found 198/200 errors (99 per100),
+versus 199/200 for matched Cleanlab self-confidence (99.5 per100), a gain of
+**−0.5 errors per100 reviews**. AP was .7347187 versus .7747309; correction
+loss .3540880 versus .3565659. V0 pipeline 35.0292s and matched SC 35.0184s
+include verified original cold preparation and OOF time. The record is measured,
+with no missing comparator arms, but does not meet the additional-error target.
+
+Allocated CPU source-acquisition job 4627 verified the official Kaggle Credit
+Fraud version-3 archive and all 284,807 CSV rows. The canonical original CSV SHA256
+is `76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89`;
+see [SOURCE_ACQUISITION.md](SOURCE_ACQUISITION.md) for license evidence and
+aggregate-results-only publication scope. This is source evidence, not a Credit
+Fraud model result. COMPAS permission, TabPFN access and the independent human
+audit remain pending. NUMS Pool metadata-only probe job 3324 was submitted from
+`d244541` and was last observed pending; no Pool execution or model/data result
+is established. Full coverage and the Success Criterion remain unmet.

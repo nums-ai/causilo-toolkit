@@ -1,10 +1,11 @@
 # Original-source acquisition and evidence receipts
 
-Status: seventeen tiny mocked contracts pass. Full Credit Fraud acquisition is
-**unverified until the lead's allocated CPU job succeeds**. No dataset archive
-was downloaded or unpacked by this implementation task. The lead observed an
-anonymous GET redirect from the exact version-3 API without reading its archive
-body; this establishes a candidate acquisition route, not successful retrieval.
+Status: seventeen tiny mocked source-acquisition contracts pass (81 small tests
+across the tool). Allocated Studio CPU job 4627 completed official anonymous
+Credit Fraud version-3 acquisition and validated all 284,807 original CSV rows.
+The reviewed CSV fingerprint is now pinned in the canonical source lock. No
+Credit Fraud model benchmark has run. Acquisition and license evidence permit
+only the documented research and aggregate-results publication scope below.
 A HEAD404 or a GET404 on the wrong `/creditcardfraud/3` route does not establish
 an authentication requirement.
 
@@ -79,9 +80,10 @@ they cannot override it. A changed publisher file fails instead of silently
 creating a newly approved revision. Tiny tests explicitly substitute an empty
 lock registry; production never disables a lock because row counts differ.
 The lead owns this lock separately; this module does not modify it. Current
-canonical entries cover original Car, Mushrooms, Dry Bean, and Adult bytes from
-recorded allocated jobs. Credit Fraud has no canonical CSV SHA yet; a first
-successful official acquisition must be independently reviewed before pinning.
+canonical entries cover original Car, Mushrooms, Dry Bean, Adult and Credit
+Fraud bytes from recorded allocated jobs. Credit Fraud's first official retrieval
+was reviewed and pinned after job 4627; its original first-acquisition receipt
+correctly records that no canonical CSV lock was available at acquisition time.
 
 The COMPAS file is pinned additionally to SHA256
 `efc28b32b72462af9a07236bfe04b2a9ac07971fad35f87704b2b92bbfe6cf06`.
@@ -187,8 +189,14 @@ and [DbCL1.0](https://opendatacommons.org/licenses/dbcl/1-0/). Retain attributio
 ULB/Worldline and the official version-3 source. The permitted publication scope
 is **aggregate results only**: no raw dataset, corrupted raw rows, or per-row
 records are redistributed. The receipt states whether a repository canonical
-CSV lock was available. Until the lead verifies the full remote acquisition,
-there is no canonical CSV SHA and no claim of successful full-source retrieval.
+CSV lock was available at acquisition time. Job 4627 verified full-source
+retrieval: `creditcard.csv` has 150,828,752 bytes and 284,807 records, with canonical
+SHA256 `76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89`.
+The archive SHA256 is
+`a0360ce715992212e9ac72d8ccdca97f4be87dc1fdf2bed011358f7ab409a28a`.
+These observed fingerprints identify the reviewed official retrieval; they are
+not publisher-supplied checksums. No Credit Fraud model benchmark is established
+by this acquisition receipt.
 
 ## Prepared Credit Fraud files remain unapproved
 
