@@ -311,6 +311,17 @@ latency validity, and records the prediction artifact's SHA256. The original
 job 4524 artifact contains the four TFM arms; later runner revisions also save
 the matched-neighbor kNN control predictions (its timing is not measured).
 
+[metrics.py](metrics.py) scores regression Series and classification
+probability DataFrames whose columns exactly match explicit model classes.
+It rejects misaligned rows, invalid probabilities and unknown labels. Binary
+positive class is `classes[1]`; class codes are encoded explicitly before
+calling scikit-learn so sorted-label conventions cannot silently reorder
+columns. Binary one-class test folds are reported as undefined. Classification
+uses `scikit-learn==1.9.1` for official AUROC/log loss and additionally reports
+sum-over-classes Brier score and 15 equal-width confidence ECE. These helpers
+have CPU contract evidence, not completed model/backend coverage.
+Install that optional scorer with `python -m pip install scikit-learn==1.9.1`.
+
 ### Run ledger and remaining acceptance work
 
 Checked 2026-12-08 KST. The implementation is isolated from PR #3; no merge

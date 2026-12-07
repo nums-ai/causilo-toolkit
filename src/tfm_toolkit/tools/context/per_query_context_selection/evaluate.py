@@ -6,6 +6,7 @@ from the selector chosen on inner validation, never from outer-test selection.
 """
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -26,7 +27,9 @@ def paired_ratio(frame, numerator, denominator, *, seed=42, bootstraps=10000):
     return {"ratio": float(np.exp(means.mean())),
             "ci95": np.exp(np.quantile(draws, [.025, .975])).tolist(),
             "datasets": len(means), "splits": len(frame),
-            "split_wins": int((values[:, 0] < values[:, 1]).sum())}
+            "split_wins": int((values[:, 0] < values[:, 1]).sum()),
+            "dataset_wins": int((means < 0).sum()),
+            "bootstrap_seed": seed, "bootstrap_resamples": bootstraps}
 
 
 def manifest_partitions(manifest):
@@ -51,6 +54,15 @@ def evaluate(manifest, measurements):
     missing = set(required) - set(measurements)
     if missing:
         raise ValueError(f"Missing measurement columns: {sorted(missing)}")
+    if measurements[["backend", "mode", "k", "status"]].isna().any().any():
+        raise ValueError("Every attempt must declare backend, mode, budget and status.")
+    if not measurements.k.isin([256, 512, 1024]).all():
+        raise ValueError("Official measurements require K=256, 512, or 1024.")
+    valid_rows = measurements[measurements.status == "ok"]
+    for field in ("eligible_rows", "query_requests"):
+        values = valid_rows[field].to_numpy(float)
+        if not np.isfinite(values).all() or (values < 1).any() or (values != np.floor(values)).any():
+            raise ValueError(f"Successful measurements require positive integer {field}.")
     reports = []
     for (backend, mode, k), rows in measurements.groupby(["backend", "mode", "k"], dropna=False):
         if rows.duplicated(keys).any():
@@ -65,6 +77,9 @@ def evaluate(manifest, measurements):
                   "successful_splits": int((rows.status == "ok").sum()),
                   "complete_manifest_coverage": complete, "ordered_row_hashes_match": hashes_match,
                   "scope": "statistical-gates-only; external protocol audit required"}
+        report["unattempted_splits"] = int((paired._merge == "left_only").sum())
+        report["unexpected_splits"] = int((paired._merge == "right_only").sum())
+        report["attempt_status_counts"] = {str(status): int(count) for status, count in rows.status.value_counts().items()}
         successful = rows[rows.status == "ok"]
         for regime, subset in (("all", successful), ("large_pool", successful[successful.eligible_rows >= 8192])):
             metrics = {}
@@ -94,7 +109,13 @@ def main():
     parser.add_argument("--measurements", required=True)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
+    from .prepare_split import SPLIT_MANIFEST_SHA256
+    manifest_hash = hashlib.sha256(Path(args.manifest).read_bytes()).hexdigest()
+    if manifest_hash != SPLIT_MANIFEST_SHA256:
+        parser.error("Manifest SHA256 does not match the pinned official split manifest.")
     result = evaluate(pd.read_csv(args.manifest), pd.read_csv(args.measurements))
+    result["manifest_sha256"] = manifest_hash
+    result["measurements_sha256"] = hashlib.sha256(Path(args.measurements).read_bytes()).hexdigest()
     Path(args.output).write_text(json.dumps(result, indent=2) + "\n")
 
 
