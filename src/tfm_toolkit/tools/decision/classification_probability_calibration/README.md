@@ -262,8 +262,9 @@ downloads only the approved v1.0.1 small classifier, and loads the separately
 owned provider at `c7e13d1` as a hash-verified external source dependency.
 No common adapter file is copied into this implementation branch. The generic
 capture retains that source hash and replay verifies the official source plan.
-This prepared workflow has CPU contracts; its calibration model execution is
-unverified while native Studio admission is blocked.
+This workflow has completed one source-verified official Kumo IID split; see
+[measured evidence](RESULTS.md). Full coverage and the complete quality criterion
+remain unverified.
 
 The [TabPFN pilot](tabpfn_studio_smoke.yaml) uses the same one-GPU command pattern
 with `tabpfn_studio_smoke.sh`. It installs only the pinned SDK 10.3.0 and external
