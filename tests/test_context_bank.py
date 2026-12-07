@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import patch
 
+import numpy as np
 import pandas as pd
 
 from tfm_toolkit import Predictor
@@ -83,6 +84,60 @@ class BankTests(unittest.TestCase):
         bank.base_policy.eligibility = lambda q: [True] * 6
         with self.assertRaisesRegex(ValueError, 'dynamic eligibility'):
             bank.prepare(self.X, self.y)
+
+    def test_global_zero_preserves_bank_and_small_fraction_rounds_down(self):
+        defaults = ContextBank(MixedFeatureContext(2), bank_size=3, seed=11)
+        expected = list(defaults.prepare(self.X, self.y)(self.Q))
+        for fraction in [0, .1]:
+            bank = ContextBank(MixedFeatureContext(2), bank_size=3, seed=11,
+                               global_fraction=fraction)
+            self.assertEqual(list(bank.prepare(self.X, self.y)(self.Q)), expected)
+            self.assertEqual(bank.prepared_contexts_, defaults.prepared_contexts_)
+
+    def test_global_fraction_reserves_seeded_rows_and_keeps_coverage(self):
+        for fraction in [.25, .5, .75]:
+            cap = 4
+            count = int(np.floor(cap * fraction))
+            bank = ContextBank(MixedFeatureContext(cap, classification=True),
+                               bank_size=3, seed=11, global_fraction=fraction)
+            select = bank.prepare(self.X, self.y)
+            global_rows = next(FixedContext(count, seed=11,
+                classification=count >= self.y.nunique()).prepare(self.X, self.y)(self.X[:1]))
+            for context in bank.prepared_contexts_:
+                self.assertEqual(len(context), cap)
+                self.assertEqual(len(set(context)), cap)
+                self.assertTrue(set(global_rows).issubset(context))
+                self.assertEqual(set(self.y.iloc[list(context)]), {0, 1})
+            expected = list(select(self.Q))
+            self.assertEqual(list(select(self.Q.iloc[::-1])), expected[::-1])
+            self.assertEqual([next(select(self.Q.iloc[[i]])) for i in range(3)], expected)
+
+    def test_fraction_one_is_single_fixed_context_without_local_fit(self):
+        for classification in [False, True]:
+            base = HybridContext(3, classification=classification)
+            bank = ContextBank(base, bank_size=3, seed=11, global_fraction=1)
+            with patch.object(base, 'prepare', side_effect=AssertionError('local fit')):
+                result = list(bank.prepare(self.X, self.y)(self.Q))
+            fixed = next(FixedContext(3, classification=classification, seed=11).prepare(self.X, self.y)(self.X[:1]))
+            self.assertEqual(bank.prepared_contexts_, (fixed,))
+            self.assertEqual(result, [fixed] * len(self.Q))
+        with self.assertRaisesRegex(ValueError, 'Class count'):
+            ContextBank(MixedFeatureContext(1, classification=True), global_fraction=1).prepare(self.X, self.y)
+
+    def test_global_overlap_deduplicates_and_seeded_fallback_fills(self):
+        base = MixedFeatureContext(4)
+        global_rows = next(FixedContext(2, seed=11).prepare(self.X, self.y)(self.X[:1]))
+        with patch.object(base, 'prepare', return_value=lambda q: (global_rows for _ in range(len(q)))):
+            bank = ContextBank(base, bank_size=3, seed=11, global_fraction=.5)
+            bank.prepare(self.X, self.y)
+        ranking = tuple(dict.fromkeys((*global_rows, *np.random.default_rng(11).permutation(6))))
+        self.assertEqual(bank.prepared_contexts_, (tuple(sorted(ranking[:4])),))
+
+    def test_fraction_validation(self):
+        for fraction in [-1, 1.01, np.nan, np.inf, True, '0.5', [0.5]]:
+            with self.subTest(fraction=fraction), self.assertRaisesRegex(ValueError, 'global_fraction'):
+                ContextBank(MixedFeatureContext(2), global_fraction=fraction)
+
 
 
 class CacheTests(unittest.TestCase):

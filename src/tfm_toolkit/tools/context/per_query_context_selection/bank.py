@@ -7,11 +7,12 @@ fit: a content fingerprint identifies context, not the evaluation fit boundary.
 
 import hashlib
 import pickle
+from numbers import Real
 
 import numpy as np
 import pandas as pd
 
-from .selectors import FixedContext, HybridContext, MixedFeatureContext, _budget
+from .selectors import FixedContext, HybridContext, MixedFeatureContext, _budget, cover_classes
 
 
 class ContextBank:
@@ -23,13 +24,22 @@ class ContextBank:
     the base policy class-coverage rule. Routing uses only
     anchor features with train-only robust mixed geometry and row-position ties.
     ``routing_options`` can override modality weights or embedding columns.
+    ``global_fraction`` reserves floor(K * fraction) seeded training rows before
+    local context filling and common class coverage. Zero preserves the pure
+    local bank; one yields a single seeded fixed context. Tune only on inner
+    folds; no quality benefit is assumed.
     """
 
-    def __init__(self, base_policy, *, bank_size=8, seed=42, routing_options=None):
+    def __init__(self, base_policy, *, bank_size=8, seed=42, routing_options=None,
+                 global_fraction=0.0):
         if not isinstance(base_policy, (MixedFeatureContext, HybridContext)):
             raise ValueError('ContextBank requires a mixed-feature or hybrid base policy.')
         if base_policy.eligibility is not None:
             raise ValueError('ContextBank does not support dynamic eligibility.')
+        if (isinstance(global_fraction, bool) or not isinstance(global_fraction, Real)
+                or not np.isfinite(global_fraction) or not 0 <= global_fraction <= 1):
+            raise ValueError('global_fraction must be finite and between zero and one.')
+        self.global_fraction = float(global_fraction)
         self.base_policy = base_policy
         self.bank_size = _budget(bank_size)
         self.seed = seed
@@ -62,6 +72,25 @@ class ContextBank:
             self.anchor_positions_ = (0,)
             self.prepared_contexts_ = (rows,)
             return lambda queries: (rows for _ in range(len(queries)))
+        cap = self.base_policy.n_neighbors
+        global_count = int(np.floor(cap * self.global_fraction))
+        global_rows = ()
+        if global_count:
+            global_rows = next(FixedContext(
+                global_count, seed=self.seed,
+                classification=self.base_policy.classification and global_count >= y.nunique()
+            ).prepare(X, y)(X.iloc[:1]))
+        if global_count == cap:
+            if self.base_policy.classification and y.nunique() > cap:
+                raise ValueError('Class count exceeds requested context cap.')
+            # Every query uses one global context; no local tree fit or router
+            # is necessary. Preserve the usual class-count failure if K is too
+            # small, even when the global sampling itself could be uniform.
+            rows = cover_classes(global_rows, y.reset_index(drop=True), cap,
+                                 self.base_policy.classification)
+            self.anchor_positions_ = (0,)
+            self.prepared_contexts_ = (rows,)
+            return lambda queries: (rows for _ in range(len(queries)))
         if self.base_policy.classification and y.nunique() > self.bank_size:
             # Anchors route queries; they are not model training contexts. A
             # small bank need not contain every class when every K-row context
@@ -85,6 +114,16 @@ class ContextBank:
         anchor_contexts = tuple(base_select(anchor_frame))
         if len(anchor_contexts) != len(anchors):
             raise ValueError('Base policy must return one context for each anchor.')
+        if global_count:
+            fallback = np.random.default_rng(self.seed).permutation(len(X)).tolist()
+            labels = y.reset_index(drop=True)
+            def combine(local):
+                ranking = tuple(dict.fromkeys((*global_rows, *local)))
+                if len(ranking) < cap:
+                    ranking = tuple(dict.fromkeys((*ranking, *fallback)))
+                return cover_classes(ranking, labels, cap, self.base_policy.classification)
+
+            anchor_contexts = tuple(combine(local) for local in anchor_contexts)
         contexts = tuple(dict.fromkeys(anchor_contexts))
         route = MixedFeatureContext(1, **self.routing_options).prepare_ranker(
             anchor_frame, pd.Series(0, index=anchor_frame.index))
