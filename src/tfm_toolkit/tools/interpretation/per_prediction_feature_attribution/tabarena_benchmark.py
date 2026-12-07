@@ -65,6 +65,8 @@ def run_dataset(row, args, payload):
     status = next(r for r in payload["coverage"] if r["dataset"] == row["dataset_name"])
     status["status"] = "started"
     save(Path(args.output), payload)
+    prepared, endpoint_start = None, None
+    endpoint_requests = endpoint_rows = 0
     try:
         X, y, donors, queries, metadata = load_task(row, cache_directory=args.cache)
         status["data"] = metadata
@@ -74,25 +76,38 @@ def run_dataset(row, args, payload):
                      device="cuda", seed=42, **args.resolved_backend_options[task])
         status["model_setup_seconds"] = perf_counter() - start
         status["model"] = prepared.provenance
+        endpoint_start = perf_counter()
+        endpoint_requests, endpoint_rows = prepared.requests, prepared.scored_rows
         n = len(X.columns)
         budgets = sorted(set(BUDGETS + (2 * n + 1, 20 * n, 2 * (n + 1))))
         for position in range(args.queries):
             query = queries.iloc[[position]]
+            initial_requests, initial_rows = prepared.requests, prepared.scored_rows
             bind_start = perf_counter()
             scalar = prepared.scalar_for(query)
             prediction = float(scalar(query).iloc[0])
             binding_seconds = perf_counter() - bind_start
+            initial_prediction_cost = {"requests": prepared.requests - initial_requests,
+                                       "scored_rows": prepared.scored_rows - initial_rows,
+                                       "elapsed_seconds": binding_seconds}
             # Test the selected dispatch mode, including singleton-only execution.
+            repeated_requests, repeated_rows_count = prepared.requests, prepared.scored_rows
+            repeated_start = perf_counter()
             repeated_rows = pd.concat([query] * 8, ignore_index=True)
             repeated = np.concatenate([scalar(repeated_rows.iloc[first:first + args.batch_size]).to_numpy()
                                        for first in range(0, len(repeated_rows), args.batch_size)])
+            repeated_query_parity_cost = {"requests": prepared.requests - repeated_requests,
+                                          "scored_rows": prepared.scored_rows - repeated_rows_count,
+                                          "elapsed_seconds": perf_counter() - repeated_start}
             parity = float(np.max(np.abs(repeated - prediction)))
             if not np.allclose(repeated, prediction, rtol=1e-5, atol=1e-6):
                 raise ValueError(f"Singleton/batch prediction mismatch: {parity}")
             parity_requests, parity_rows = prepared.requests, prepared.scored_rows
+            parity_start = perf_counter()
             game_parity = validate_batch_game(scalar, donors, query, batch_size=args.batch_size)
             game_parity.update(native_requests=prepared.requests - parity_requests,
-                               native_scored_rows=prepared.scored_rows - parity_rows)
+                               native_scored_rows=prepared.scored_rows - parity_rows,
+                               elapsed_seconds=perf_counter() - parity_start)
             status.setdefault("game_parity", []).append({"query": position, **game_parity})
             if not game_parity["passed"]:
                 raise ValueError(f"Mixed-mask batching changes the game: {game_parity['max_absolute_error']}")
@@ -114,6 +129,8 @@ def run_dataset(row, args, payload):
             query_record = {"dataset": row["dataset_name"], "query": position,
                             "class_index": scalar.class_index, "class_label": scalar.class_label,
                             "prediction": prediction, "binding_seconds": binding_seconds,
+                            "initial_prediction_cost": initial_prediction_cost,
+                            "repeated_query_parity_cost": repeated_query_parity_cost,
                             "batch_parity_max_error": parity, "reference_history": history,
                             "game_parity": game_parity,
                             "oracle_cost": oracle_cost,
@@ -133,8 +150,26 @@ def run_dataset(row, args, payload):
                             "reason": "budget_below_one_complete_path"})
                         continue
                     try:
-                        run_method(scalar, donors, query, method, budget, args.batch_size, 42,
-                                   expected_prediction=prediction)
+                        warm_requests, warm_rows = prepared.requests, prepared.scored_rows
+                        warm_start = perf_counter()
+                        warmup = {"dataset": row["dataset_name"], "backend": args.backend,
+                                  "query": position, "method": method, "budget": budget,
+                                  "status": "started", "game_requests": None,
+                                  "game_scored_rows": None, "attribution_ms": None}
+                        try:
+                            _, _, requests, scored_rows, elapsed = run_method(
+                                scalar, donors, query, method, budget, args.batch_size, 42,
+                                expected_prediction=prediction)
+                            warmup.update(status="completed", game_requests=requests,
+                                          game_scored_rows=scored_rows, attribution_ms=elapsed * 1000)
+                        except Exception as error:
+                            warmup.update(status="failed", reason=f"{type(error).__name__}: {error}")
+                            raise
+                        finally:
+                            warmup.update(requests=prepared.requests - warm_requests,
+                                          scored_rows=prepared.scored_rows - warm_rows,
+                                          elapsed_ms=(perf_counter() - warm_start) * 1000)
+                            payload.setdefault("warmups", []).append(warmup)
                         for repeat in range(args.repeats):
                             initial_requests, initial_rows = prepared.requests, prepared.scored_rows
                             request_start = perf_counter()
@@ -175,6 +210,13 @@ def run_dataset(row, args, payload):
         status["status"] = "completed_with_method_failures" if failures else "completed"
     except Exception as error:
         status.update(status="failed", reason=f"{type(error).__name__}: {error}")
+    if prepared is not None and endpoint_start is not None:
+        status["attribution_endpoint_totals"] = {
+            "requests": prepared.requests - endpoint_requests,
+            "scored_rows": prepared.scored_rows - endpoint_rows,
+            "elapsed_seconds": perf_counter() - endpoint_start,
+            "scope": "wrapper_prediction_requests_and_rows; fit_internal_passes_excluded",
+            "elapsed_scope": "post_fit_attribution_wall_time"}
     status["process_peak_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     status["peak_cuda_bytes"] = torch.cuda.max_memory_allocated()
     save(Path(args.output), payload)
@@ -240,7 +282,7 @@ def main():
                               "backend": args.backend, "exact_audit": int(r["num_features"]) <= 10,
                               "status": "not_run" if r in selected else "not_selected", "queries_completed": 0}
                              for r in rows],
-               "queries": [], "records": [], "method_failures": []}
+               "queries": [], "records": [], "warmups": [], "method_failures": []}
     save(Path(args.output), payload)
     for row in selected:
         run_dataset(row, args, payload)

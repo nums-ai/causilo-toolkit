@@ -177,9 +177,68 @@ class ReceivedPredictionTests(unittest.TestCase):
         self.assertEqual(payload["coverage"][0]["status"], "failed")
         self.assertEqual(payload["coverage"][0]["queries_completed"], 1)
         self.assertIn("finite", payload["coverage"][0]["reason"])
+        self.assertEqual(payload["coverage"][0]["attribution_endpoint_totals"]["requests"], prepared.requests)
+        self.assertEqual(payload["coverage"][0]["attribution_endpoint_totals"]["scored_rows"], prepared.scored_rows)
         self.assertEqual(len(payload["queries"]), 1)
         self.assertEqual(payload["records"], [])
         methods.assert_not_called()
+
+    def test_phase_costs_reconcile_actual_padding_and_include_failed_warmups(self):
+        prepared = PreparedAttributionBackend("regression", self.background.columns,
+                                              lambda frame: frame.x, native_batch_rows=4)
+        # A counter snapshot taken after fit must exclude any earlier passes.
+        prepared.requests, prepared.scored_rows = 7, 28
+        args = SimpleNamespace(output="unused.json", cache=None, backend="causilo",
+            resolved_backend_options={"regression": {}}, queries=1, repeats=1, batch_size=3)
+        payload = {"coverage": [{"dataset": "tiny", "queries_completed": 0}],
+                   "queries": [], "records": [], "method_failures": []}
+        def method(scalar, background, query, method, budget, batch_size, seed, *, expected_prediction):
+            scalar(query)
+            if method == "shapiq":
+                raise RuntimeError("warmup failed after native endpoint")
+            return np.array([1.5]), .5, 1, 1, .001
+        torch = SimpleNamespace(cuda=SimpleNamespace(reset_peak_memory_stats=lambda: None,
+                                                     max_memory_allocated=lambda: 0))
+        with patch.dict(sys.modules, {"torch": torch}), \
+             patch.object(runner, "load_task", return_value=(self.background, pd.Series([0., 1.]),
+                          self.background, self.query, {})), \
+             patch.object(runner, "prepare_attribution_backend", return_value=prepared), \
+             patch.object(runner, "BUDGETS", ()), \
+             patch.object(runner, "run_method", side_effect=method), patch.object(runner, "save"):
+            runner.run_dataset({"dataset_name": "tiny", "problem_type": "regression"}, args, payload)
+        status = payload["coverage"][0]
+        self.assertEqual(status["status"], "completed_with_method_failures")
+        query = payload["queries"][0]
+        self.assertEqual(query["initial_prediction_cost"]["requests"], 1)
+        self.assertEqual(query["initial_prediction_cost"]["scored_rows"], 4)
+        self.assertEqual(query["repeated_query_parity_cost"]["requests"], 3)
+        self.assertEqual(query["repeated_query_parity_cost"]["scored_rows"], 12)
+        warmups = payload["warmups"]
+        self.assertEqual(len(warmups), 10)
+        failed = [record for record in warmups if record["status"] == "failed"]
+        self.assertEqual(len(failed), 3)
+        self.assertEqual({record["method"] for record in failed}, {"shapiq"})
+        for record in failed:
+            self.assertEqual((record["requests"], record["scored_rows"]), (1, 4))
+            self.assertIsNone(record["game_requests"])
+            self.assertIn("after native endpoint", record["reason"])
+        for record in warmups:
+            self.assertGreaterEqual(record["elapsed_ms"], 0.)
+            if record["status"] == "completed":
+                self.assertEqual((record["game_requests"], record["game_scored_rows"]), (1, 1))
+        costs = [query["initial_prediction_cost"], query["repeated_query_parity_cost"], query["oracle_cost"],
+                 {"requests": query["game_parity"]["native_requests"],
+                  "scored_rows": query["game_parity"]["native_scored_rows"]}, *warmups, *payload["records"]]
+        total = status["attribution_endpoint_totals"]
+        for field in ("requests", "scored_rows"):
+            self.assertEqual(total[field], sum(cost[field] for cost in costs))
+        self.assertEqual(total["requests"], prepared.requests - 7)
+        self.assertEqual(total["scored_rows"], prepared.scored_rows - 28)
+        self.assertEqual(total["scored_rows"], total["requests"] * 4)
+        self.assertIn("fit_internal_passes_excluded", total["scope"])
+        self.assertEqual(total["elapsed_scope"], "post_fit_attribution_wall_time")
+        for field in ("initial_prediction_cost", "repeated_query_parity_cost", "game_parity"):
+            self.assertGreaterEqual(query[field]["elapsed_seconds"], 0.)
 
     def test_oracle_only_cli_retains_51_coverage_cells_and_explicit_non_timing_scope(self):
         rows = [{"dataset_name": f"dataset_{i}", "task_id_str": str(i + 1), "num_features": "1"}
