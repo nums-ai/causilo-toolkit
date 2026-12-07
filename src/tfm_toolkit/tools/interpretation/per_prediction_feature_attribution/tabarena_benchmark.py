@@ -1,0 +1,162 @@
+"""Run the frozen attribution workload on an allocated remote backend.
+
+Defaults retain the complete 51-dataset scope. Smaller runs are explicitly pilots.
+Every method uses one fitted model, donor table and scalar game per query.
+"""
+
+import argparse
+from importlib.metadata import version
+import json
+import os
+from pathlib import Path
+import platform
+import resource
+from time import perf_counter
+
+import numpy as np
+import pandas as pd
+
+from tfm_toolkit.backends.attribution import prepare_attribution_backend
+from . import ExactShapley, PermutationShapley
+from .benchmark import BUDGETS, metrics, run_method
+from .evaluation import REFERENCE_SEEDS, REFERENCE_BUDGETS, reference_agreement
+from .workload import manifest, load_task
+
+
+def save(path, payload):
+    """Retain every completed row and failure before moving to the next dataset."""
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, indent=2, allow_nan=False, default=str))
+    temporary.replace(path)
+
+
+def reference(predict, background, query, batch_size):
+    history = []
+    for budget in REFERENCE_BUDGETS:
+        vectors = [PermutationShapley(predict, background,
+                    permutations=max(1, budget // (2 * (len(background.columns) + 1))),
+                    seed=seed, batch_size=batch_size).explain(query).values.to_numpy()
+                   for seed in REFERENCE_SEEDS]
+        agreement = reference_agreement(vectors)
+        history.append({"budget": budget, **agreement})
+        if agreement["converged"]:
+            return np.mean(vectors, axis=0), history
+    return None, history
+
+
+def run_dataset(row, args, payload):
+    status = {"dataset": row["dataset_name"], "task_id": int(row["task_id_str"]),
+              "backend": args.backend, "status": "started", "queries_completed": 0}
+    payload["coverage"].append(status)
+    try:
+        X, y, donors, queries, metadata = load_task(row, cache_directory=args.cache)
+        status["data"] = metadata
+        task = "regression" if row["problem_type"] == "regression" else "classification"
+        start = perf_counter()
+        prepared = prepare_attribution_backend(args.backend, task, X, y,
+                     device="cuda", seed=42, **json.loads(args.backend_options))
+        status["model_setup_seconds"] = perf_counter() - start
+        status["model"] = prepared.provenance
+        n = len(X.columns)
+        budgets = sorted(set(BUDGETS + (2 * n + 1, 20 * n, 2 * (n + 1))))
+        for position in range(args.queries):
+            query = queries.iloc[[position]]
+            bind_start = perf_counter()
+            scalar = prepared.scalar_for(query)
+            prediction = float(scalar(query).iloc[0])
+            binding_seconds = perf_counter() - bind_start
+            repeated = scalar(pd.concat([query] * 8, ignore_index=True)).to_numpy()
+            parity = float(np.max(np.abs(repeated - prediction)))
+            if not np.allclose(repeated, prediction, rtol=1e-5, atol=1e-6):
+                raise ValueError(f"Singleton/batch prediction mismatch: {parity}")
+            if n <= 10:
+                oracle = ExactShapley(scalar, donors, batch_size=args.batch_size).explain(query)
+                expected, history = oracle.values.to_numpy(), None
+            else:
+                expected, history = reference(scalar, donors, query, args.batch_size)
+            query_record = {"dataset": row["dataset_name"], "query": position,
+                            "class_index": scalar.class_index, "class_label": scalar.class_label,
+                            "prediction": prediction, "binding_seconds": binding_seconds,
+                            "batch_parity_max_error": parity, "reference_history": history,
+                            "reference_converged": expected is not None,
+                            "oracle_values": expected.tolist() if expected is not None else None}
+            payload["queries"].append(query_record)
+            for method in ("permutation", "no_reuse", "shap", "shapiq"):
+                for budget in budgets:
+                    if (method in ("permutation", "no_reuse") and budget < 2 * (n + 1)
+                            or method == "shap" and budget < 2 * n + 1):
+                        payload["method_failures"].append({"dataset": row["dataset_name"],
+                            "query": position, "method": method, "budget": budget,
+                            "reason": "budget_below_one_complete_path"})
+                        continue
+                    try:
+                        run_method(scalar, donors, query, method, budget, args.batch_size, 42)
+                        for repeat in range(args.repeats):
+                            values, baseline, requests, scored_rows, elapsed = run_method(
+                                scalar, donors, query, method, budget, args.batch_size, 42 + repeat)
+                            if not np.isfinite(values).all():
+                                raise ValueError("Nonfinite attribution")
+                            score = metrics(values, expected, prediction, baseline) if expected is not None else {}
+                            payload["records"].append({"dataset": row["dataset_name"],
+                                "backend": args.backend, "query": position, "repeat": repeat,
+                                "audit": "exact" if n <= 10 else "full_width",
+                                "method": method, "budget": budget, "values": values.tolist(),
+                                "baseline": baseline, "prediction": prediction,
+                                "requests": requests, "scored_rows": scored_rows,
+                                "elapsed_ms": elapsed * 1000, **score})
+                    except Exception as error:
+                        payload["method_failures"].append({"dataset": row["dataset_name"],
+                            "query": position, "method": method, "budget": budget,
+                            "reason": f"{type(error).__name__}: {error}"})
+            status["queries_completed"] += 1
+            save(Path(args.output), payload)
+        status["status"] = "completed"
+    except Exception as error:
+        status.update(status="failed", reason=f"{type(error).__name__}: {error}")
+    status["process_peak_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    save(Path(args.output), payload)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend", required=True, choices=("causilo", "kumo", "tabpfn"))
+    parser.add_argument("--backend-options", default="{}")
+    parser.add_argument("--manifest")
+    parser.add_argument("--dataset", action="append")
+    parser.add_argument("--queries", type=int, default=32)
+    parser.add_argument("--repeats", type=int, default=20)
+    parser.add_argument("--batch-size", type=int, default=1024)
+    parser.add_argument("--cache")
+    parser.add_argument("--commit", required=True)
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args()
+    if not 1 <= args.queries <= 32 or args.repeats < 1:
+        parser.error("queries must be 1..32 and repeats positive")
+    if not os.environ.get("SLURM_JOB_ID"):
+        raise RuntimeError("Run this workload in an authorized remote allocation.")
+    for package, required in (("shap", "0.54.1"), ("shapiq", "1.9.0"), ("openml", "0.15.1")):
+        if version(package) != required:
+            raise RuntimeError(f"Expected {package}=={required}")
+    rows = manifest(args.manifest)
+    if args.dataset:
+        if set(args.dataset) - {r["dataset_name"] for r in rows}:
+            parser.error("Unknown dataset selection")
+        selected = [r for r in rows if r["dataset_name"] in args.dataset]
+    else:
+        selected = rows
+    payload = {"config": vars(args), "commit": args.commit,
+               "scope": "full" if len(selected) == 51 and args.queries == 32 and args.repeats >= 20 else "pilot",
+               "job_id": os.environ["SLURM_JOB_ID"], "python": platform.python_version(),
+               "versions": {p: version(p) for p in ("numpy", "pandas", "shap", "shapiq", "openml")},
+               "coverage": [{"dataset": r["dataset_name"], "backend": args.backend,
+                              "status": "not_selected", "queries_completed": 0}
+                             for r in rows if r not in selected],
+               "queries": [], "records": [], "method_failures": []}
+    save(Path(args.output), payload)
+    for row in selected:
+        run_dataset(row, args, payload)
+    print(f"Saved {len(payload['records'])} timed records; scope={payload['scope']}")
+
+
+if __name__ == "__main__":
+    main()

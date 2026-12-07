@@ -10,5 +10,7 @@ PY=/opt/ts-eval/runtime/venv/bin/python
 export PYTHONPATH="$PWD/src:$TMPDIR/attribution-deps"
 uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" --no-deps causilo==1.5.1
 "$PY" -m unittest discover -s tests
+OUTPUT_DIR="${NUMS_RESULT_DIR:-${RESULT_DIR:-/results/output}}"
+mkdir -p "$OUTPUT_DIR"
 "$PY" -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.model_smoke \
-  --commit "${1:?Pass the committed source revision}" --output "${RESULT_DIR:?}/model-smoke.json"
+  --commit "${1:?Pass the committed source revision}" --output "$OUTPUT_DIR/model-smoke.json"

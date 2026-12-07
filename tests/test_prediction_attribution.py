@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution import ExactShapley, PermutationShapley, ReplacementGame
+from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.benchmark import metrics
 
 
 class AttributionTest(unittest.TestCase):
@@ -73,6 +74,16 @@ class AttributionTest(unittest.TestCase):
         self.assertEqual(first.baseline, 1.)
         self.assertEqual(second.prediction, 5.)
         self.assertEqual(first.scored_rows, second.scored_rows)
+
+    def test_signed_error_near_zero_and_ranking(self):
+        result = metrics([-3., 2., 1.], [3., 2., 1.], 6., 0.)
+        self.assertEqual(result["normalized_l1"], 1.)
+        self.assertEqual(result["top3_ndcg"], 1.)
+        self.assertAlmostEqual(result["direction_agreement"], 2 / 3)
+        near_zero = metrics([1e-9, 0.], [0., 0.], 0., 0.)
+        self.assertTrue(near_zero["near_zero"])
+        self.assertEqual(near_zero["absolute_l1"], 1e-9)
+        self.assertLess(metrics([1., 2., 3.], [3., 2., 1.], 6., 0.)["top3_ndcg"], 1.)
 
 
 if __name__ == "__main__":
