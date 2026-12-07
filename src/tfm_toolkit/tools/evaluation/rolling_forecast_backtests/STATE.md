@@ -293,3 +293,32 @@ from this chat is outstanding. Do not edit their checkout or discard partial cac
   prefix is445,596 combinations. Plan metadata is not execution evidence.
 - Saved census/resource reports: logs/gift97-census-526a9b3.json and
   logs/gift97-census-526a9b3-resource.json; copies retained in chat outputs.
+
+### Official populations and real-data model setup
+
+- All97 target-population scan at526a9b3 completed0 in54.32s,1CPU/2GiB.
+  Unit tfm-rolling-gift97-population-526a9b3, invocation
+  b1b71fad702f4c39982cf7971c2d7119; cgrouppeak205,316,096bytes.
+  40,670,379 forecast-label positions:430,883NaN,40,239,496valid,0infinite.
+  Source/label scans match the no-scan census exactly on every configuration's
+  window/series/source metadata digests and counts. Missing history populations
+  and metric-defined populations were not measured by this census.
+- Joined partial13 fixture audit has exact official window counts and
+  point+decile row cardinalities:11,267windows/8,907,700rows. This cardinality
+  cross-check does not independently compare individual output keys.
+- ManagedStudio setup4645/request65183cfdd3284b97be759ec50e72677c completed0
+  in50s on node05,1GPU/6CPUs,source526a9b3,us_births/M/short. Verified original
+  Arrow metadata, context/provider Git blobs, vendor revision and actual Causilo
+  checkpoint SHA; four profiles constructed zero models and made zero calls.
+  Preflight artifact SHAa433374e5601ad8b393ffacfae34e57477c710159c9dbe4779e14cf5b0d8ae99.
+  HTTP nums status now works for this request. No Studio job outstanding.
+- Workload command was bounded with timeout600. Managed Slurm TimeLimit showed
+  UNLIMITED; decreasing it to15minutes via scontrol was denied because NUMS
+  controls the job. Do not bypass managed control or claim a scheduler deadline.
+  Monitor command/job completion and preserve both boundary facts.
+- ScenarioMemoryMonitor1f974c7 has9 passing boundedremoteLinux tests including
+  the live fresh-child reset check. Linux own-process VmHWM reset gives a
+  kernel-reported scenario highwater; fallback sampling is explicitly approximate.
+  Neither includes children or GPU memory; proc accounting itself is asynchronous.
+  Resetting the shared mm highwater can affect subsequent ru_maxrss, so it must
+  not be presented as an untouched lifetime peak.
