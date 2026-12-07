@@ -219,6 +219,20 @@ class IntervalTests(unittest.TestCase):
             self.assertEqual(len(fitted),1)
             self.assertTrue(all(r=={"output_type":"quantiles","quantiles":[.05,.5,.95]} for r in requested))
 
+    def test_mapie_rank_parity_at_integer_and_fractional_finite_sample_levels(self):
+        try:
+            import mapie
+        except ImportError:
+            self.skipTest("Install MAPIE 1.6.0 for finite-rank parity.")
+        from tfm_toolkit.tools.decision.regression_prediction_intervals.benchmark import evaluate
+        for n in (50,59,69,99,100,138,139,199):
+            rng=np.random.default_rng(n)
+            frame=pd.DataFrame({"partition":["proper_train"]*100+["calibration"]*n+["test"]*20,
+                                "y":rng.normal(size=120+n),"prediction":0.,"lower":-1.5,"upper":1.5})
+            result=evaluate(frame)["results"]
+            for route in ("point","cqr"):
+                self.assertEqual(result[route]["max_absolute_bound_delta"],0.)
+
 
 if __name__ == "__main__":
     unittest.main()

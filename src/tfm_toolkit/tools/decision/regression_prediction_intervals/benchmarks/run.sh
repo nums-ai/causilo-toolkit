@@ -12,6 +12,14 @@ export TFM_SOURCE_COMMIT=${1:?Pass the archived source commit}
 export TFM_REQUEST_ID=${2:?Pass the prechosen NUMS request ID}
 export TFM_CAPTURE_OUTPUT="$output"
 export TFM_RUNTIME_PYTHON="$runtime_python"
+seconds=840
+rss=24
+worker_args=()
+if [[ "${3:-capture}" == "preflight" ]]; then
+  seconds=120
+  rss=4
+  worker_args=(--preflight-only)
+fi
 "$runtime_python" -m tfm_toolkit.tools.decision.regression_prediction_intervals.supervise \
-  --seconds 840 --rss-gib 24 --audit "$output/resource-audit.json" \
-  -- bash "$tool/benchmarks/worker.sh"
+  --seconds "$seconds" --rss-gib "$rss" --audit "$output/resource-audit.json" \
+  -- bash "$tool/benchmarks/worker.sh" "${worker_args[@]}"
