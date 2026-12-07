@@ -29,48 +29,60 @@ def reference_agreement(vectors):
 
 
 def operating_points(records):
-    """One dataset-balanced fidelity and pooled warm p95 per backend/method/budget.
+    """Dataset-balanced fidelity and warm p95 per backend/audit/method/budget.
 
     Every record represents a fresh, warm single-row request, including solver
     setup. Initialization of the fitted predictor is retained separately.
     """
     groups = {}
     for record in records:
-        key = (record["backend"], record["method"], record["budget"])
+        key = (record["backend"], record.get("audit", "exact"), record["method"], record["budget"])
         groups.setdefault(key, []).append(record)
     result = []
-    for (backend, method, budget), rows in groups.items():
+    for (backend, audit, method, budget), rows in groups.items():
         datasets = sorted({r["dataset"] for r in rows})
         dataset_scores = []
+        scored_rows = [r for r in rows if all(k in r for k in
+                       ("near_zero", "normalized_l1", "absolute_l1", "top3_ndcg"))
+                       and r.get("reference_converged", True)]
         for dataset in datasets:
-            selected = [r for r in rows if r["dataset"] == dataset]
+            selected = [r for r in scored_rows if r["dataset"] == dataset]
             material = [r for r in selected if not r["near_zero"]]
             zero = [r for r in selected if r["near_zero"]]
             dataset_scores.append({"dataset": dataset,
-                                   "normalized_l1": median(r["normalized_l1"] for r in material) if material else 0.,
-                                   "top3_ndcg": median(r["top3_ndcg"] for r in material) if material else 1.,
+                                   "scored_requests": len(selected),
+                                   "unscored_requests": sum(r["dataset"] == dataset for r in rows) - len(selected),
+                                   "normalized_l1": median(r["normalized_l1"] for r in material) if material else (0. if zero else None),
+                                   "top3_ndcg": median(r["top3_ndcg"] for r in material) if material else (1. if zero else None),
                                    "near_zero_absolute_l1": max((r["absolute_l1"] for r in zero), default=0.)})
-        l1 = median(r["normalized_l1"] for r in dataset_scores)
-        ndcg = median(r["top3_ndcg"] for r in dataset_scores)
-        zeros_ok = all(r["near_zero_absolute_l1"] <= NORMALIZATION_FLOOR for r in dataset_scores)
-        result.append({"backend": backend, "method": method, "budget": budget,
+        scored_datasets = [r for r in dataset_scores if r["scored_requests"]]
+        l1 = median(r["normalized_l1"] for r in scored_datasets) if scored_datasets else None
+        ndcg = median(r["top3_ndcg"] for r in scored_datasets) if scored_datasets else None
+        zeros_ok = all(r["near_zero_absolute_l1"] <= NORMALIZATION_FLOOR for r in scored_datasets)
+        complete = len(scored_rows) == len(rows)
+        result.append({"backend": backend, "audit": audit, "method": method, "budget": budget,
                        "coverage": sorted({(r["dataset"], r["query"], r["repeat"]) for r in rows}),
                        "datasets": dataset_scores, "median_normalized_l1": l1,
                        "median_top3_ndcg": ndcg,
-                       "qualifying": l1 <= .10 and ndcg >= .95 and zeros_ok,
+                       "qualifying": complete and l1 is not None and l1 <= .10 and ndcg >= .95 and zeros_ok,
+                       "complete_fidelity": complete,
+                       "scored_requests": len(scored_rows),
+                       "unscored_requests": len(rows) - len(scored_rows),
                        "warm_single_row_p95_ms": float(np.percentile([r["elapsed_ms"] for r in rows], 95)),
                        "requests": sum(r["requests"] for r in rows),
                        "scored_rows": sum(r["scored_rows"] for r in rows),
                        "timed_requests": len(rows),
-                       "max_abs_residual": max(abs(r["residual"]) for r in rows)})
+                       "max_abs_residual": max((abs(r["residual"]) for r in rows if "residual" in r), default=None)})
     return result
 
 
-def compare(points, backend, required_coverage=None):
+def compare(points, backend, required_coverage=None, *, audit="exact"):
     """Compare operating points only. Full coverage is checked independently."""
     baselines = [p for p in points if p["backend"] == backend
+                 and p.get("audit", "exact") == audit
                  and p["method"] in ("shap", "shapiq") and p["qualifying"]]
     candidates = [p for p in points if p["backend"] == backend
+                  and p.get("audit", "exact") == audit
                   and p["method"] == "permutation" and p["qualifying"]]
     if required_coverage is None:
         coverages = {tuple(p["coverage"]) for p in baselines + candidates}

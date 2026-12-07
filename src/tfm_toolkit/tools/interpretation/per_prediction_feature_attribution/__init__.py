@@ -92,15 +92,51 @@ class ReplacementGame:
         for start in range(0, len(masks), block_size):
             blocks = []
             for mask in masks[start:start + block_size]:
-                block = self.background.copy(deep=True)
-                for j, column in enumerate(block.columns):
-                    if mask & (1 << j):
-                        # Series repetition preserves categorical and extension dtypes.
-                        block[column] = self.query[column].iloc[np.zeros(len(block), dtype=int)].set_axis(block.index)
-                blocks.append(block)
+                blocks.append(self.masked_rows(mask))
             scores = self._score(pd.concat(blocks, ignore_index=True))
             results.extend(scores.reshape(len(blocks), len(self.background)).mean(axis=1))
         return np.asarray(results, dtype=float)
+
+    def masked_rows(self, mask: int) -> pd.DataFrame:
+        """Construct one coalition's original-column donor rows without scoring."""
+        if not isinstance(mask, (int, np.integer)) or not 0 <= mask < 2**self.n_features:
+            raise ValueError("Coalition must be an integer bitmask in feature range.")
+        block = self.background.copy(deep=True)
+        for j, column in enumerate(block.columns):
+            if mask & (1 << j):
+                block[column] = self.query[column].iloc[np.zeros(len(block), dtype=int)].set_axis(block.index)
+        return block
+
+
+def validate_batch_game(predict: ScalarPredict, background: pd.DataFrame,
+                        query: pd.DataFrame, *, batch_size: int = 1024,
+                        samples: int = 16, seed: int = 42,
+                        rtol: float = 1e-5, atol: float = 1e-6) -> dict:
+    """Audit fixed mixed masks/donors against singleton calls before using reuse.
+
+    This is an empirical contract check, not proof for every possible batch.
+    It includes empty/full coalitions and seeded mixed masks and donor rows.
+    Validation cost is reported separately from warm explanation latency.
+    """
+    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 2:
+        raise ValueError("samples must be an integer >=2.")
+    batch = ReplacementGame(predict, background, query, batch_size=batch_size)
+    single = ReplacementGame(predict, background, query, batch_size=1)
+    rng = np.random.default_rng(seed)
+    masks = [0, 2**batch.n_features - 1]
+    for _ in range(samples - 2):
+        masks.append(sum(1 << j for j, present in enumerate(rng.integers(0, 2, batch.n_features)) if present))
+    donors = rng.integers(0, len(background), size=samples)
+    rows = pd.concat([batch.masked_rows(mask).iloc[[donor]]
+                      for mask, donor in zip(masks, donors)], ignore_index=True)
+    batched, singleton = batch._score(rows), single._score(rows)
+    discrepancy = np.abs(batched - singleton)
+    return {"passed": bool(np.allclose(batched, singleton, rtol=rtol, atol=atol)),
+            "max_absolute_error": float(discrepancy.max()), "rtol": rtol, "atol": atol,
+            "samples": samples, "seed": seed, "masks_hex": [hex(m) for m in masks],
+            "donor_positions": donors.tolist(), "batch_size": batch_size,
+            "requests": batch.requests + single.requests,
+            "scored_rows": batch.scored_rows + single.scored_rows}
 
 
 class ExactShapley:
@@ -186,4 +222,4 @@ class PermutationShapley:
                            game.requests, game.scored_rows, coalitions)
 
 
-__all__ = ["ExactShapley", "PermutationShapley", "Explanation", "ReplacementGame"]
+__all__ = ["ExactShapley", "PermutationShapley", "Explanation", "ReplacementGame", "validate_batch_game"]

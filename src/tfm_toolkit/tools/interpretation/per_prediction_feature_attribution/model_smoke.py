@@ -15,7 +15,7 @@ import torch
 
 from tfm_toolkit import Predictor
 from tfm_toolkit.backends import Causilo
-from . import ExactShapley
+from . import ExactShapley, validate_batch_game
 
 
 def main():
@@ -33,11 +33,14 @@ def main():
     predictor = Predictor(backend=Causilo("regression", device="cuda", model_version="1.5", random_state=42))
     predictor.fit(context, labels)
     singleton = float(predictor.predict(query).iloc[0])
+    setup_seconds = perf_counter() - start
     repeated = predictor.predict(pd.concat([query] * 8, ignore_index=True)).to_numpy(dtype=float)
     parity_error = float(np.max(np.abs(repeated - singleton)))
     if not np.allclose(repeated, singleton, rtol=1e-5, atol=1e-6):
         raise RuntimeError(f"Batching changes prediction: max discrepancy {parity_error}")
-    setup_seconds = perf_counter() - start
+    game_parity = validate_batch_game(predictor.predict, context.iloc[:32], query, batch_size=256)
+    if not game_parity["passed"]:
+        raise RuntimeError(f"Mixed-mask batching changes the game: {game_parity['max_absolute_error']}")
     explainer = ExactShapley(predictor.predict, context.iloc[:32], batch_size=256)
     explanation = explainer.explain(query)
     if not np.isclose(explanation.prediction, singleton, rtol=1e-5, atol=1e-6):
@@ -61,6 +64,7 @@ def main():
               "versions": {p: version(p) for p in ("causilo", "torch", "numpy", "pandas")},
               "device": torch.cuda.get_device_name(), "setup_seconds": setup_seconds,
               "batch_parity_max_error": parity_error,
+              "game_parity": game_parity,
               "prediction": singleton, "game_prediction": explanation.prediction,
               "baseline": explanation.baseline, "values": explanation.values.to_dict(),
               "coalition_values": list(explanation.coalition_values),

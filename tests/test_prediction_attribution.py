@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution import ExactShapley, PermutationShapley, ReplacementGame
+from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution import ExactShapley, PermutationShapley, ReplacementGame, validate_batch_game
 from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.benchmark import metrics
 
 
@@ -100,6 +100,25 @@ class AttributionTest(unittest.TestCase):
         query = pd.DataFrame({"cat": pd.Categorical(["a"], categories=["b", "a"])})
         with self.assertRaises(ValueError):
             ExactShapley(lambda x: x.cat.cat.codes, background).explain(query)
+
+    def test_mixed_mask_parity_detects_batch_dependent_predictor(self):
+        def predict(frame):
+            return pd.Series(frame.a.mean(), index=frame.index)
+        identical = pd.concat([self.query] * 8, ignore_index=True)
+        np.testing.assert_allclose(predict(identical), predict(self.query).iloc[0])
+        result = validate_batch_game(predict, self.background, self.query, samples=8)
+        self.assertFalse(result["passed"])
+        self.assertGreater(result["max_absolute_error"], 0.)
+
+    def test_mixed_mask_parity_preserves_categorical_schema(self):
+        background = pd.DataFrame({"cat": pd.Categorical(["a", "b"]), "x": [1., 3.]})
+        def predict(frame):
+            pd.testing.assert_series_equal(frame.dtypes, background.dtypes)
+            return (frame.cat == "b").astype(float) * frame.x
+        result = validate_batch_game(predict, background, background.iloc[[1]], samples=8)
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["scored_rows"], 16)
+        self.assertEqual(result["requests"], 9)
 
 
 if __name__ == "__main__":

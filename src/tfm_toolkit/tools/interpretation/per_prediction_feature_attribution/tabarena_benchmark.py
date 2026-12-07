@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from tfm_toolkit.backends.attribution import prepare_attribution_backend
-from . import ExactShapley, PermutationShapley
+from . import ExactShapley, PermutationShapley, validate_batch_game
 from .benchmark import BUDGETS, metrics, run_method
 from .evaluation import REFERENCE_SEEDS, REFERENCE_BUDGETS, reference_agreement
 from .workload import manifest, load_task
@@ -38,7 +38,8 @@ def reference(predict, background, query, batch_size):
                     seed=seed, batch_size=batch_size).explain(query).values.to_numpy()
                    for seed in REFERENCE_SEEDS]
         agreement = reference_agreement(vectors)
-        history.append({"budget": budget, **agreement})
+        history.append({"budget": budget, "seeds": REFERENCE_SEEDS,
+                        "vectors": [v.tolist() for v in vectors], **agreement})
         if agreement["converged"]:
             return np.mean(vectors, axis=0), history
     return None, history
@@ -56,7 +57,7 @@ def run_dataset(row, args, payload):
         task = "regression" if row["problem_type"] == "regression" else "classification"
         start = perf_counter()
         prepared = prepare_attribution_backend(args.backend, task, X, y,
-                     device="cuda", seed=42, **json.loads(args.backend_options))
+                     device="cuda", seed=42, **args.resolved_backend_options[task])
         status["model_setup_seconds"] = perf_counter() - start
         status["model"] = prepared.provenance
         n = len(X.columns)
@@ -71,6 +72,10 @@ def run_dataset(row, args, payload):
             parity = float(np.max(np.abs(repeated - prediction)))
             if not np.allclose(repeated, prediction, rtol=1e-5, atol=1e-6):
                 raise ValueError(f"Singleton/batch prediction mismatch: {parity}")
+            game_parity = validate_batch_game(scalar, donors, query, batch_size=args.batch_size)
+            status.setdefault("game_parity", []).append({"query": position, **game_parity})
+            if not game_parity["passed"]:
+                raise ValueError(f"Mixed-mask batching changes the game: {game_parity['max_absolute_error']}")
             if n <= 10:
                 oracle = ExactShapley(scalar, donors, batch_size=args.batch_size).explain(query)
                 if not np.isclose(oracle.prediction, prediction, rtol=1e-5, atol=1e-6):
@@ -82,14 +87,14 @@ def run_dataset(row, args, payload):
                             "class_index": scalar.class_index, "class_label": scalar.class_label,
                             "prediction": prediction, "binding_seconds": binding_seconds,
                             "batch_parity_max_error": parity, "reference_history": history,
+                            "game_parity": game_parity,
                             "reference_converged": expected is not None,
                             "coalition_values": list(oracle.coalition_values) if n <= 10 else None,
                             "oracle_values": expected.tolist() if expected is not None else None}
             payload["queries"].append(query_record)
             for method in ("permutation", "no_reuse", "shap", "shapiq"):
                 for budget in budgets:
-                    if (method in ("permutation", "no_reuse") and budget < 2 * (n + 1)
-                            or method == "shap" and budget < 2 * n + 1):
+                    if method in ("permutation", "no_reuse") and budget < 2 * (n + 1):
                         payload["method_failures"].append({"dataset": row["dataset_name"],
                             "query": position, "method": method, "budget": budget,
                             "reason": "budget_below_one_complete_path"})
@@ -107,6 +112,8 @@ def run_dataset(row, args, payload):
                                 "audit": "exact" if n <= 10 else "full_width",
                                 "method": method, "budget": budget, "values": values.tolist(),
                                 "baseline": baseline, "prediction": prediction,
+                                "reference_converged": expected is not None,
+                                "residual": float(prediction - baseline - np.sum(values)),
                                 "requests": requests, "scored_rows": scored_rows,
                                 "elapsed_ms": elapsed * 1000, **score})
                     except Exception as error:
@@ -129,6 +136,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", required=True, choices=("causilo", "kumo", "tabpfn"))
     parser.add_argument("--backend-options", default="{}")
+    parser.add_argument("--regression-options", default="{}",
+                        help="JSON options overriding common options for regression tasks")
+    parser.add_argument("--classification-options", default="{}",
+                        help="JSON options overriding common options for binary/multiclass tasks")
     parser.add_argument("--manifest")
     parser.add_argument("--dataset", action="append")
     parser.add_argument("--queries", type=int, default=32)
@@ -138,6 +149,16 @@ def main():
     parser.add_argument("--commit", required=True)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
+    try:
+        maps = [json.loads(value) for value in (args.backend_options,
+                                               args.regression_options,
+                                               args.classification_options)]
+        if not all(isinstance(value, dict) for value in maps):
+            raise ValueError("Options must be JSON objects")
+        args.resolved_backend_options = {"regression": {**maps[0], **maps[1]},
+                                         "classification": {**maps[0], **maps[2]}}
+    except (ValueError, TypeError) as error:
+        parser.error(f"Invalid backend options: {error}")
     if Path(args.output).exists():
         parser.error("Output exists; use a new run path to preserve previous evidence")
     if not 1 <= args.queries <= 32 or args.repeats < 1:

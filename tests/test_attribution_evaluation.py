@@ -38,6 +38,28 @@ class EvaluationTest(unittest.TestCase):
         self.assertFalse(reference_agreement([[1., 0.], [0., 1.], [1., 0.]])["converged"])
         self.assertFalse(reference_agreement([[1., 0.]])["converged"])
 
+    def test_exact_and_nonconverged_full_width_are_not_combined(self):
+        exact = record("a", "shap")
+        wide = {**record("wide", "shap", error=.2), "audit": "full_width"}
+        missing = {"dataset": "wide", "backend": "demo", "method": "shap", "budget": 128,
+                   "query": 1, "repeat": 0, "audit": "full_width", "reference_converged": False,
+                   "elapsed_ms": 20., "requests": 1, "scored_rows": 32, "residual": 0.}
+        points = operating_points([exact, wide, missing])
+        self.assertEqual(len(points), 2)
+        exact_point = next(p for p in points if p["audit"] == "exact")
+        wide_point = next(p for p in points if p["audit"] == "full_width")
+        self.assertTrue(exact_point["qualifying"])
+        self.assertFalse(wide_point["qualifying"])
+        self.assertEqual(wide_point["scored_requests"], 1)
+        self.assertEqual(wide_point["unscored_requests"], 1)
+        self.assertEqual(wide_point["median_normalized_l1"], .2)
+
+    def test_manifest_required_coverage_rejects_passing_pilot(self):
+        points = operating_points([record("a", "shap"), record("a", "permutation", elapsed=1.)])
+        self.assertTrue(compare(points, "demo")["passed"])
+        full = [("a", 0, 0), ("a", 1, 0)]
+        self.assertFalse(compare(points, "demo", required_coverage=full)["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()
