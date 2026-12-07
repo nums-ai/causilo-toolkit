@@ -280,3 +280,11 @@ for all rows. Exact matched comparison requires all 18 x 32 x 20 timed tuples
 at a common qualifying operating point. Passing pilot comparisons cannot
 satisfy full-scope gates. Runtime/checkpoint/hardware/source and synthetic
 fixture receipts still require manual evidence audit before any acceptance claim.
+
+The managed smoke installs [pinned tabular dependencies](requirements-benchmark.txt)
+into `TMPDIR`, leaving the immutable environment's CUDA Torch unchanged. It
+runs regression and categorical classification at one estimator with KV caching
+and retained preprocessing, audits one exact game per task, then records five
+fresh requests for each method at budget 32. These are explicitly pilot results,
+not default-ensemble or full-dataset adoption claims. Partial games/results are
+saved if a later case or method fails.

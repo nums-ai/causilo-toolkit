@@ -11,10 +11,21 @@ export TORCHINDUCTOR_CACHE_DIR="$TMPDIR/torchinductor"
 export TRITON_CACHE_DIR="$TMPDIR/triton"
 PY=/opt/ts-eval/runtime/venv/bin/python
 export PYTHONPATH="$PWD/src:$TMPDIR/attribution-deps"
-uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" --no-deps causilo==1.5.1
-"$PY" -m unittest discover -s tests
 OUTPUT_DIR="${NUMS_RESULT_DIR:-${RESULT_DIR:-/results/output}}"
 mkdir -p "$OUTPUT_DIR"
+uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" \
+  -r src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-benchmark.txt
+uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" --no-deps causilo==1.5.1 .
+"$PY" - <<'PY'
+import importlib.metadata as metadata
+import json, os
+from pathlib import Path
+names = {distribution.metadata.get('Name') for distribution in metadata.distributions()}
+versions = {name: metadata.version(name) for name in names if name}
+output = Path(os.environ.get('NUMS_RESULT_DIR') or os.environ.get('RESULT_DIR') or '/results/output')
+(output / 'environment-versions.json').write_text(json.dumps(versions, indent=2, sort_keys=True))
+PY
+"$PY" -m unittest discover -s tests
 "$PY" -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.model_smoke \
   --commit "${1:?Pass the full committed source revision}" \
   --source-sha256 "${2:?Pass the committed Python source fingerprint}" \

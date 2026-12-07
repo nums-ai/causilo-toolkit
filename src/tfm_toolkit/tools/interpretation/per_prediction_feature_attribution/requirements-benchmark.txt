@@ -1,0 +1,11 @@
+# Torch is supplied by the immutable GPU environment, never replaced here.
+numpy==2.5.5
+pandas==2.3.3
+scipy==1.18.1
+scikit-learn==1.9.1
+safetensors==0.8.0
+huggingface-hub==2.5.0
+psutil==7.2.2
+shap==0.54.1
+shapiq==1.9.0
+openml==0.15.1

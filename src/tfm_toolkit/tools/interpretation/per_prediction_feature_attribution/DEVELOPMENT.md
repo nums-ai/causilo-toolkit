@@ -84,3 +84,21 @@ manifest-derived exact coverage gates; clean-source fingerprint checks; managed
 Studio/Pool identity handling. Live timings include fresh class binding with
 separate solver/binding costs. Full-width reference calls/rows/timing are saved.
 The new code still requires remote full-suite and model verification.
+
+## Managed runtime diagnosis after the receipt fix
+
+Job 4557 (request `b8f3455fef7d4ab1ba8bc6f2f3af2275`) is terminal FAILED.
+It passed 60 remote tests (5 optional-SHAP tests skipped), verified the staged
+source fingerprint, and confirmed CUDA available with exactly one GPU and
+Torch 2.15.0+cu132. No Slurm variable was present inside the container; the
+managed receipt route worked. The forecasting image lacks scikit-learn, so
+Causilo import failed before fit. This is fixed by a pinned temporary tabular
+dependency overlay; immutable-image Torch is retained.
+
+Current smoke runs both regression and categorical classification with
+Causilo1.5.1, one estimator, KV caching and retained preprocessing. It saves
+partial exact games and five fresh requests for each of four methods; all
+outputs remain a pilot. Local focused checks now total 55, including four
+lightweight pilot contracts. The next retry must use the new full commit,
+Python source fingerprint and exact new NUMS request ID. Monitor it from
+this chat's output progress file; do not restart an accepted live request.
