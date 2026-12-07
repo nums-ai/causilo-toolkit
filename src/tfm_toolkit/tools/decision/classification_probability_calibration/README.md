@@ -292,6 +292,48 @@ Report that capability/coverage failure rather than repairing it with test
 labels. Missing-class calibration fallback is distinct from a provider unable
 to score an official target class.
 
+### Eight-GPU Pool capture
+
+Pool reserves at least eight GPUs per job. The prepared [manifest](nums-pool.yaml)
+keeps the registered runtime and directory cache mounts above.
+[pool.py](pool.py) freezes 294 whole-dataset tasks across the three backends,
+orders them using metadata only, and permits one child per allocated GPU.
+It requires a measured allocation of at least 32 CPUs and 256 GiB RAM, pins four
+CPUs per child and bounds native thread pools. NUMS selects its allocation
+profile; the manifest does not invent CPU/RAM scheduler overrides.
+
+Supply prepared, approved backend runtimes and stable model/provenance JSON
+paths using the module's documented config schema. Freeze the plan before
+launching model work:
+
+```sh
+python -m tfm_toolkit.tools.decision.classification_probability_calibration.pool \
+  plan --config pool-config.json --output pool-plan.json
+nums submit --project "$calibration_project" --target pool --gpus 8 --site vessl \
+  --manifest src/tfm_toolkit/tools/decision/classification_probability_calibration/nums-pool.yaml \
+  --dry-run -- bash src/tfm_toolkit/tools/decision/classification_probability_calibration/pool.sh \
+  --config pool-config.json --plan pool-plan.json
+```
+
+Review the preview and omit `--dry-run` for the authorized full sweep. The
+launcher has an eight-hour envelope plus termination grace; `--seconds` can pass
+the smaller remaining budget after an enclosing setup stage. Dispatch stops
+launching new datasets 15 minutes before its deadline. Receipts retain GPU/CPU
+assignment, command, request, exit status, coverage and original index hash.
+Failures remain immutable on continuation. An interrupted process can leave a
+fail-closed lease; verify its actual process/job termination before recovering
+an owned copy. Never remove another worker's lease.
+
+[pool_merge.py](pool_merge.py) combines chosen original capture directories under
+one root. It requires each original index hash from dispatch receipts, checks
+record hashes/identity and consistent frozen backend settings, and streams over
+probability arrays. Full attempted coverage is exactly 4,338 backend/split
+identities, including explicit failures. `--allow-partial` retains missing
+coverage. Source trees and alternative attempts remain intact. Use the combined
+root with the existing source-verified `benchmark --capture-dir` command in a
+bounded remote CPU allocation; attempted coverage alone cannot satisfy the
+quality criterion. Keep large prediction artifacts remote.
+
 ## Evaluation
 
 Source of truth: [Notion #19](https://app.notion.com/p/42f90e8b99738147872ac66a19c1ab05).

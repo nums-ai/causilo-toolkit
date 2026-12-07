@@ -1,7 +1,7 @@
 # Calibration validation record
 
 Status: **Full Success Criterion unverified.** No model quality delta has been
-measured. Contract tests and the queued pilot are intermediate milestones.
+measured. Contract tests and prepared compute workflows are intermediate milestones.
 
 ## Implementation
 
@@ -81,9 +81,9 @@ retained if the job executes successfully.
 
 The context-selection owner supplies additive Causilo.prepare_proba and has accepted ownership of analogous Kumo/TabPFN providers. The calibration wrapper and capture runner accept their class-aligned DataFrame callback contract directly. These CPU contracts are not executed model support.
 
-1. Resume model verification once supported Studio admission recovery is
-   available. The identity-fix retry is the second confirmed pre-native orphan;
-   no further requests are being submitted to accumulate stalled routes. Both
+1. Resume model verification through the approved eight-GPU long-sweep Pool
+   route. The Studio identity-fix retry is the second confirmed pre-native orphan;
+   no further Studio requests are being submitted to accumulate stalled routes. Both
    original records and peer workloads remain untouched. The application fix
    accepts the exact request ID explicitly; targeted identity/resume fixtures pass.
    Back off at least 60 seconds after rate-limited reads; prefer Slurm reads once
@@ -196,3 +196,22 @@ contracts and shell syntax checks pass. It verifies the standalone provider at
 SDM 0.3.0 wheel and small classifier before private runtime use, then captures
 the same canonical churn split and replays every feasible budget. It does not
 claim a calibration result from the backend owner's generated model smoke.
+
+The full-sweep dispatcher and immutable index merger are integrated. Fourteen
+targeted tiny orchestration/transport tests pass. The frozen plan contains 294
+backend/dataset tasks and exactly 4,338 official attempted identities across
+all three backends. Each GPU worker owns a distinct dataset directory and four
+pinned CPUs. The dispatcher checks a measured allocation of at least 32 CPUs /
+256 GiB RAM, bounds its command envelope and drain window, writes per-task
+receipts and never overwrites alternative attempts based on test scores.
+The merger checks original dispatch index hashes, record hashes, identity and
+configuration consistency, then produces a streaming-replay-compatible index.
+These prepared runners have not yet executed a Pool sweep.
+
+Causilo checkpoint lookup now uses verified content SHA256
+`b378d856b0d4cf894426b5d2023db186c44b5e0d1b9261046ccb1f433bc99bf2`
+within the approved mounted asset instead of assuming an HF cache layout.
+The primary HF tree API confirms that hash at classifier revision
+`4ca2275bae85014a19422e8c18fcf8f24c5c14e1` (1,100,272,392 bytes).
+Four small checkpoint fixtures pass, including bounded lookup, altered bytes,
+escaped symlinks and preserving original filenames through internal cache links.
