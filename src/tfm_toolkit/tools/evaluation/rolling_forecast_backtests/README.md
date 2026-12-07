@@ -175,6 +175,25 @@ Submit with `nums submit --target studio --gpus 1 --manifest PATH` after checkin
 `run-smoke.sh --source-revision SHA` command override. This avoids relying on
 node-local checkout/runtime paths on managed workers. Write outputs to `/results`.
 
+The native model pilot uses `model_workload.run_model_workload`: three same-backend
+forecast configurations, five repetitions, four explicit untimed warmups, rotating
+arm order, GPU synchronization, and the same canonical rows/tensors/scores with
+fsynced output writes for completed scenarios. Both cached arms use the same
+window factory; stock FEV uses its native iterator. The common scorer is not
+FEV's aggregate evaluator. Interrupted and combined timings are diagnostic:
+partial row construction differs between the arms. `evidence.json` checkpoints
+completed measurements outside timers, including when later work fails. Caches
+and outputs remain available for a separate clean-process replay.
+
+For the bounded Causilo native-decile pilot, override the Studio command with
+`timeout 1800 bash src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/studio/run-native.sh`.
+The runner verifies the pinned model SHA and external context/provider file SHAs;
+it fetches that runtime dependency at an immutable Git commit without merging it.
+It retains five synthetic official windows with native FEV parity, fixed seed42,
+three row budgets and one changed budget. This checks model integration and
+workflow behavior only. Full97 coverage, official metrics, peak RAM, and genuine
+new-process recovery remain separate acceptance checks.
+
 ## Sources & license
 
 The [GIFT-Eval window generator](https://github.com/SalesforceAIResearch/gift-eval/blob/c81dada87a38be2eae3b01042944204c8f949acf/src/gift_eval/data.py)

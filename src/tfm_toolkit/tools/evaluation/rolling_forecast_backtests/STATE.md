@@ -112,15 +112,16 @@ below as a diagnosed regression, not the current pilot result.
 - Forecast-context integration now exists through an injected public builder and
   the native quantile capability in `context_bridge.py`; no sibling implementation
   was copied or merged. A real external-builder import smoke passed six frequency
-  families. An immutable runtime dependency ref is still being coordinated with
-  the forecasting-context owner for model-backed integration jobs.
+  families. The owner confirmed immutable commit `b25e6e945d7c390f945d3f4b5e6aa1005097a1dd`
+  is publicly fetchable on `codex/forecasting-context-tool` (draft PR #13).
 
 ## Remaining full criterion evidence
 
 - Original Arrow data identity and official window/target/output-key parity for
   all 97 configurations, separately per supported backend; official global
   MASE/CRPS ≤1e-6 including undefined/population policy. `gift_replay` is implemented
-  and checked on tiny fixtures, not executed on the full data.
+  and running on the original pinned full data; the last completed partial report
+  contains 9 configurations and 8,451 windows. This remains fixture-only evidence.
 - Approved shared asset `ts-eval-gift-eval:v1` contains prepared Parquet inputs,
   not original Arrow directories. It records HF revision
   `30841734ac5cfddbd0c3bad6d09d2b6b32becbb0`, loader `40124b11a577684c4dc9293cc00dbd5265d9d0a1`,
@@ -144,3 +145,22 @@ below as a diagnosed regression, not the current pilot result.
 Continue useful implementation and validation. Preserve exact errors, incomplete
 coverage and measured deltas. Do not mark the Goal complete until all acceptance
 evidence is checked against the full scope.
+
+## Native quantile pilot in progress
+
+- Source `bfd9905b347a9a8dc7367a8fd9a1bb27a216fe9c`; eight targeted
+  workload contracts passed remotely in unit `tfm-rolling-model-contracts-pinned`
+  (1CPU,2GiB,128tasks,90s). The first attempt lacked BLAS thread caps and failed
+  while importing NumPy; capped retry passed. Retain both receipts.
+- Managed Studio request `c411f793207541529598a17b6ffc836d`, job **4577**,
+  last state PENDING. One GPU,6CPUs,128GiB, node05 placement in preview;
+  timeout1800s. This is this chat's only outstanding Studio job. Monitor it
+  through terminal state before submitting another. Do not change its source.
+- Runtime/input versions match GPU4556. Native quantile Causilo source is pinned
+  at `9507adc1a700b8f39a80355f7e18be3eb232b85c`; context source is hash-pinned.
+  Synthetic only: five windows,horizon2,three row budgets4/8/16,changed first24,
+  seed42. Repeated completed outputs have matched serialization/scoring boundaries;
+  interruption timing is explicitly diagnostic due partial row construction.
+- An initial large inline command preview was rejected before any job was created.
+  A normal committed runner preview succeeded, followed by job4577. No GPU pilot
+  result or full97 adoption pass is claimed at this checkpoint.
