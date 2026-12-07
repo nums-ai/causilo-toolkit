@@ -47,6 +47,9 @@ def boolean_game(game):
 
 
 def run_method(predict, background, query, method, budget, batch_size, seed):
+    if method == "shap":
+        from .shap_baseline import run_shap
+        return run_shap(predict, background, query, budget, batch_size, seed)
     start = perf_counter()
     if method == "exact":
         result = ExactShapley(predict, background, batch_size=batch_size).explain(query)
@@ -60,7 +63,7 @@ def run_method(predict, background, query, method, budget, batch_size, seed):
     game = ReplacementGame(predict, background, query, batch_size=batch_size)
     evaluate = boolean_game(game)
     n = game.n_features
-    if method == "shap":
+    if method == "shap_game":
         import shap
         # Explain the coalition indicator function at all-present against
         # all-absent. Its value is exactly the original-column donor game.
@@ -107,7 +110,7 @@ def main():
         for position in range(args.queries):
             query = queries.iloc[[position]]
             oracle = ExactShapley(predict, background).explain(query)
-            for method, budget in [("exact", 16)] + [(m, b) for m in ("permutation", "no_reuse", "shap", "shapiq") for b in BUDGETS]:
+            for method, budget in [("exact", 16)] + [(m, b) for m in ("permutation", "no_reuse", "shap", "shap_game", "shapiq") for b in BUDGETS]:
                 # One warmup followed by fresh request state every timed repeat.
                 run_method(predict, background, query, method, budget, args.batch_size, SEED)
                 latencies = []

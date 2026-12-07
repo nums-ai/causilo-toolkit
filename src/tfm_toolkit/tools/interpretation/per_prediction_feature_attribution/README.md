@@ -1,6 +1,6 @@
 # Per-Prediction Feature Attribution
 
-Status: Exact implementation; full benchmark acceptance pending
+Status: Exact and sampled implementations; full benchmark acceptance pending
 
 ## User workflow
 
@@ -9,11 +9,11 @@ Status: Exact implementation; full benchmark acceptance pending
   same predictor, labeled context, and a background table for masking.
 - **Why use it** — Reusing context across masked queries could make repeated
   predictions cheaper than the usual SHAP or shapiq workflow.
-- **What to expect** — The proposed output is one signed contribution per
+- **What to expect** — The output is one signed contribution per
   original input feature, plus a baseline value. The latency and fidelity
   targets are in [Evaluation](#evaluation). The exact implementation is callable; it has exponential cost and defaults
-  to at most ten features. Full-width approximation and adoption measurements
-  remain pending.
+  to at most ten features. `PermutationShapley` supports wider tables; its
+  accuracy and adoption measurements remain pending.
 
 ## TFM mechanism
 
@@ -72,7 +72,8 @@ print(explanation.values, explanation.baseline, explanation.residual)
 ```
 
 Pass 32 fixed training donor rows as `X_background`. The query must have one
-row and identical ordered columns. Columns are players before preprocessing;
+row and identical ordered columns and dtypes (including categorical levels).
+Columns are players before preprocessing;
 categorical dtypes and donor-row dependence are preserved. The explainer owns
 a background snapshot. Each request starts with fresh state and reports
 endpoint requests and scored rows. The baseline is the mean background
@@ -93,9 +94,12 @@ python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.be
 ```
 
 The benchmark runs independent linear, interaction and near-zero fixtures with
-correlated and categorical inputs. SHAP explains the Boolean coalition function
-at all-present against a single all-absent row; this is exactly the same
-original-column donor game as the candidate and shapiq. The predeclared
+correlated and categorical inputs, including a three-way interaction. The
+primary `shap` baseline masks original columns directly and preserves SHAP
+invariant donor-row and column reuse. `shap_game` is a separate Boolean
+coalition control: it preserves attribution values but hides raw donor
+invariants, so it cannot support the practical latency claim. All methods use
+the same original-column donor game. The predeclared
 budget grid is 32, 128, 500 (SHAP default), 2048; shapiq has no default budget.
 Normalized L1 uses a 1e-8 floor; near-zero vectors also retain absolute L1.
 Top-3 nDCG uses absolute oracle contributions as linear relevance and stable
@@ -112,13 +116,12 @@ python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.mo
 
 ### Remaining acceptance work
 
-Freeze and acquire the pinned 51-dataset manifest with dataset-specific terms;
-record official split hashes and deterministic donor/query indices. Run all
+The pinned manifest hash and 51/18 inventory are verified. Run all
 18 exact datasets, all 51 finite/coverage checks, and a separately converged
 full-width reference with independent seeds and a predeclared convergence rule.
 Measure warm p95, setup and memory, report by dataset and backend, and compare
-the fastest qualifying baseline against the candidate. Implement probability
-capability and Kumo/TabPFN integration without breaking the shared API.
+the fastest qualifying baseline against the candidate. Validate all optional
+backend integrations on live models, including classification and dtype parity.
 Synthetic results alone cannot establish the 30% latency improvement.
 
 Research benchmark model terms: `causilo-code` 1.5.1 and Causilo 1.5 weights
@@ -127,3 +130,98 @@ TabPFN 3.5 permits noncommercial research/internal evaluation. See the shared
 registry. Do not redistribute checkpoints or raw benchmark datasets. Dataset
 permissions and toolkit source distribution licensing remain pending, owned by
 the implementation lead/project maintainer respectively.
+
+## Sampled and classification workflows
+
+`PermutationShapley` averages explicitly seeded forward/reverse permutation
+paths. It evaluates each unique coalition once per request. Set `reuse=False`
+for the mechanism control; it follows identical paths and scores every visit.
+This requires a deterministic, row-independent callable.
+
+```python
+from tfm_toolkit.backends.attribution import prepare_attribution_backend
+from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution import PermutationShapley
+
+model = prepare_attribution_backend(
+    "causilo", "classification", X_context, y_context, device="cuda", seed=42,
+    use_kv_cache=True, retain_preprocessing=True,
+)
+query = X_query.iloc[[0]]
+scalar = model.scalar_for(query)  # Bind the model's predicted class once.
+result = PermutationShapley(scalar, X_background, permutations=32, seed=42).explain(query)
+print(scalar.class_label, result.values)
+```
+
+The optional factory is additive and leaves `Predictor` and existing adapters
+unchanged. Causilo 1.5.1 defaults to checkpoint revision
+`4ca2275bae85014a19422e8c18fcf8f24c5c14e1`. TabPFN 10.3.0 requires explicit
+`model_path` for an approved 3.5 checkpoint plus `checkpoint_revision`;
+`fit_mode="fit_with_cache"` is an available execution mode. Kumo uses
+`structured-data-models==0.3.0`, checkpoint tag v1.0.1 (resolved
+`3c3e10bbdb590ace29e7026847f92db3c603096d`), and an explicit `size`
+(`small` for a pilot; runtime default is `large`). Kumo regression explains
+`q500`, the returned median; its `regression_output` may select q001..q999.
+Do not compare this with a mean-output predictor. Kumo's recipe uses at most
+500 columns per estimator; record effective coverage rather than assuming
+all original columns affect each estimator. Package pins and offline contracts
+do not establish live model compatibility.
+
+## Remote full-workload reproduction
+
+Use [tabarena_benchmark.py](tabarena_benchmark.py) in an authorized GPU Slurm
+allocation, with Python >=3.12, the chosen backend pin above,
+`shap==0.54.1 shapiq==1.9.0 openml==0.15.1`. It defaults to all 51 datasets,
+32 official held-out queries and 20 warm repeats per operating point. A
+`--dataset`, smaller `--queries` or fewer repeats labels the run as a pilot.
+
+```sh
+python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.tabarena_benchmark \
+  --backend causilo --backend-options '{"use_kv_cache": true, "retain_preprocessing": true}' \
+  --commit SOURCE_COMMIT --output /results/attribution-causilo.json
+```
+
+[workload.py](workload.py) verifies manifest SHA256
+`856b1b73ee64d11567b965c85adb5faeadd4ad4bec346f3fe6fb8a428ee968e7`,
+uses OpenML official repeat 0/fold 0/sample 0 and hashes the ordered train/test
+positions as named little-endian int64 arrays. Independent sampling streams
+`SeedSequence([42, task_id, purpose])` use purpose 0 for 32 train donors and 1
+for 32 test queries, without replacement. Full training context is passed to
+the backend; there is no silent toolkit truncation. Backend-side limits and
+preprocessing belong in its recorded config.
+
+The TabArena grid adds `2*n+1`, `2*(n+1)`, and SHAP's `20*n` auto budget to
+32/128/500/2048. Infeasible budgets remain visible as method exclusions. Full
+width references use independent seeds 1701/2903/4517 and coalition budgets
+4096/16384/65536. At a budget, all pairs must have normalized L1 <=0.05 and
+top-3 nDCG >=0.98; otherwise increase the budget. Retain nonconverged rows in
+coverage and do not score them as exact fidelity. Reference agreement is an
+estimate, distinct from the exact <=10-feature audit.
+
+Results retain every one of the 51 coverage cells per backend from launch,
+including failures and unselected pilot datasets. Each completed row is saved
+atomically. Dataset-balanced fidelity and matched latency comparison helpers
+are in [evaluation.py](evaluation.py); incomplete/unpaired coverage must not
+support an acceptance claim. One-query smoke measurements are insufficient
+for p95. Separate model setup, class binding, reference computation, warm
+request timings, scored rows, requests and process/GPU memory.
+
+### Studio submission
+
+On node-05, activate `/opt/gpu-studio/use.sh` and check `squeue --me`. Current
+Studio requires managed submission, not direct `sbatch`. Bash submissions
+start on any eligible worker and do not see node-05 home paths. The committed
+[nums-smoke.yaml](nums-smoke.yaml) uses the immutable `ts-eval-runtime:v1`
+environment and packages source for workers. From the repository root:
+
+```sh
+nums submit --target studio --gpus 1 \
+  --manifest src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/nums-smoke.yaml \
+  --dry-run -- timeout 900 bash src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/studio_smoke.sh SOURCE_COMMIT
+```
+
+Submit once ready, omit `--dry-run`, retain the request/job IDs and monitor to
+termination. The 900-second command timeout bounds model work; Studio chooses
+a 6-CPU or 10-CPU profile under the shared account limits. Keep at most one
+outstanding job for this chat. Use NUMS Pool for the long full sweep. Write
+outputs under `NUMS_RESULT_DIR` (with `/results/output` fallback) and caches
+under `TMPDIR`. Do not mutate shared environments or running research work.

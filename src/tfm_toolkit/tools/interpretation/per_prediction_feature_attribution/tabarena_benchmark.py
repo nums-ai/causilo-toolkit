@@ -45,9 +45,11 @@ def reference(predict, background, query, batch_size):
 
 
 def run_dataset(row, args, payload):
-    status = {"dataset": row["dataset_name"], "task_id": int(row["task_id_str"]),
-              "backend": args.backend, "status": "started", "queries_completed": 0}
-    payload["coverage"].append(status)
+    import torch
+    torch.cuda.reset_peak_memory_stats()
+    status = next(r for r in payload["coverage"] if r["dataset"] == row["dataset_name"])
+    status["status"] = "started"
+    save(Path(args.output), payload)
     try:
         X, y, donors, queries, metadata = load_task(row, cache_directory=args.cache)
         status["data"] = metadata
@@ -71,6 +73,8 @@ def run_dataset(row, args, payload):
                 raise ValueError(f"Singleton/batch prediction mismatch: {parity}")
             if n <= 10:
                 oracle = ExactShapley(scalar, donors, batch_size=args.batch_size).explain(query)
+                if not np.isclose(oracle.prediction, prediction, rtol=1e-5, atol=1e-6):
+                    raise ValueError("Full-coalition prediction differs from the returned prediction.")
                 expected, history = oracle.values.to_numpy(), None
             else:
                 expected, history = reference(scalar, donors, query, args.batch_size)
@@ -79,6 +83,7 @@ def run_dataset(row, args, payload):
                             "prediction": prediction, "binding_seconds": binding_seconds,
                             "batch_parity_max_error": parity, "reference_history": history,
                             "reference_converged": expected is not None,
+                            "coalition_values": list(oracle.coalition_values) if n <= 10 else None,
                             "oracle_values": expected.tolist() if expected is not None else None}
             payload["queries"].append(query_record)
             for method in ("permutation", "no_reuse", "shap", "shapiq"):
@@ -110,10 +115,13 @@ def run_dataset(row, args, payload):
                             "reason": f"{type(error).__name__}: {error}"})
             status["queries_completed"] += 1
             save(Path(args.output), payload)
-        status["status"] = "completed"
+        failures = [r for r in payload["method_failures"] if r["dataset"] == row["dataset_name"]
+                    and r["reason"] != "budget_below_one_complete_path"]
+        status["status"] = "completed_with_method_failures" if failures else "completed"
     except Exception as error:
         status.update(status="failed", reason=f"{type(error).__name__}: {error}")
     status["process_peak_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    status["peak_cuda_bytes"] = torch.cuda.max_memory_allocated()
     save(Path(args.output), payload)
 
 
@@ -130,6 +138,8 @@ def main():
     parser.add_argument("--commit", required=True)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
+    if Path(args.output).exists():
+        parser.error("Output exists; use a new run path to preserve previous evidence")
     if not 1 <= args.queries <= 32 or args.repeats < 1:
         parser.error("queries must be 1..32 and repeats positive")
     if not os.environ.get("SLURM_JOB_ID"):
@@ -144,13 +154,16 @@ def main():
         selected = [r for r in rows if r["dataset_name"] in args.dataset]
     else:
         selected = rows
+    import torch
     payload = {"config": vars(args), "commit": args.commit,
-               "scope": "full" if len(selected) == 51 and args.queries == 32 and args.repeats >= 20 else "pilot",
+               "scope": "full_requested" if len(selected) == 51 and args.queries == 32 and args.repeats >= 20 else "pilot",
+               "acceptance": "not_assessed", "device": torch.cuda.get_device_name(),
                "job_id": os.environ["SLURM_JOB_ID"], "python": platform.python_version(),
                "versions": {p: version(p) for p in ("numpy", "pandas", "shap", "shapiq", "openml")},
-               "coverage": [{"dataset": r["dataset_name"], "backend": args.backend,
-                              "status": "not_selected", "queries_completed": 0}
-                             for r in rows if r not in selected],
+               "coverage": [{"dataset": r["dataset_name"], "task_id": int(r["task_id_str"]),
+                              "backend": args.backend, "exact_audit": int(r["num_features"]) <= 10,
+                              "status": "not_run" if r in selected else "not_selected", "queries_completed": 0}
+                             for r in rows],
                "queries": [], "records": [], "method_failures": []}
     save(Path(args.output), payload)
     for row in selected:

@@ -10,6 +10,21 @@ import pandas as pd
 ScalarPredict = Callable[[pd.DataFrame], pd.Series]
 
 
+def _same_dtype(left, right):
+    return (pd.api.types.is_dtype_equal(left, right)
+            and (not isinstance(left, pd.CategoricalDtype)
+                 or left.categories.equals(right.categories)))
+
+
+def _exact_values(values, n):
+    phi = np.zeros(n)
+    for j in range(n):
+        for mask in range(2**n):
+            if not mask & (1 << j):
+                phi[j] += (values[mask | (1 << j)] - values[mask]) / (n * comb(n - 1, mask.bit_count()))
+    return phi
+
+
 @dataclass(frozen=True)
 class Explanation:
     """One signed contribution per original column, on the prediction scale."""
@@ -21,6 +36,7 @@ class Explanation:
     requests: int
     scored_rows: int
     coalitions: int
+    coalition_values: tuple[float, ...] | None = None
 
 
 class ReplacementGame:
@@ -33,10 +49,14 @@ class ReplacementGame:
 
     def __init__(self, predict: ScalarPredict, background: pd.DataFrame,
                  query: pd.DataFrame, *, batch_size: int = 1024):
-        if (background.empty or not background.columns.is_unique
+        if (not isinstance(background, pd.DataFrame) or not isinstance(query, pd.DataFrame)
+                or background.empty or not background.columns.is_unique
                 or len(query) != 1 or not query.columns.equals(background.columns)):
             raise ValueError("Use nonempty unique-column background and one query with identical ordered columns.")
-        if not isinstance(batch_size, int) or batch_size < 1:
+        if any(not _same_dtype(background[c].dtype, query[c].dtype)
+               for c in background.columns):
+            raise ValueError("Background and query must have the same original-column dtypes.")
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
             raise ValueError("batch_size must be a positive integer.")
         self.predict = predict
         self.background = background.copy(deep=True)
@@ -98,16 +118,12 @@ class ExactShapley:
         game = ReplacementGame(self.predict, self.background, query, batch_size=self.batch_size)
         n = game.n_features
         values = game(range(2**n))
-        phi = np.zeros(n)
-        for j in range(n):
-            for mask in range(2**n):
-                if not mask & (1 << j):
-                    phi[j] += (values[mask | (1 << j)] - values[mask]) / (n * comb(n - 1, mask.bit_count()))
+        phi = _exact_values(values, n)
         prediction = float(values[-1])
         baseline = float(values[0])
         return Explanation(pd.Series(phi, index=self.background.columns, name="attribution"),
                            baseline, prediction, prediction - baseline - float(phi.sum()),
-                           game.requests, game.scored_rows, len(values))
+                           game.requests, game.scored_rows, len(values), tuple(map(float, values)))
 
 
 class PermutationShapley:
@@ -154,10 +170,15 @@ class PermutationShapley:
         else:
             path_values = game(paths).reshape(-1, n + 1)
             coalitions = len(paths)
+            scored = dict(zip(paths, path_values.ravel()))
         phi = np.zeros(n)
         for order, values in zip(orders, path_values):
             phi[order] += np.diff(values)
         phi /= len(orders)
+        # A complete table already contains the exact answer. Use it in both
+        # reuse and control modes, without spending additional prediction calls.
+        if n <= 10 and len(scored) == 2**n:
+            phi = _exact_values(scored, n)
         baseline = float(path_values[0, 0])
         prediction = float(path_values[0, -1])
         return Explanation(pd.Series(phi, index=self.background.columns, name="attribution"),

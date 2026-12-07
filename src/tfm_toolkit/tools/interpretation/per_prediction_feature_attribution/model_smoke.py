@@ -1,10 +1,12 @@
 """Small local Causilo regression smoke; execute only in an allocated GPU job."""
 
 import argparse
+import hashlib
 from importlib.metadata import version
 import json
 import os
 import subprocess
+from pathlib import Path
 from time import perf_counter
 
 import numpy as np
@@ -40,7 +42,20 @@ def main():
     explanation = explainer.explain(query)
     if not np.isclose(explanation.prediction, singleton, rtol=1e-5, atol=1e-6):
         raise RuntimeError("Full-coalition game differs from the returned prediction.")
+    revision = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
+    from huggingface_hub import try_to_load_from_cache
+    checkpoints = {}
+    for filename in ("regressor/config.json", "regressor/model.safetensors"):
+        cached = try_to_load_from_cache("nums-ai/causilo-1.5", filename, revision=revision)
+        if not isinstance(cached, str):
+            raise RuntimeError(f"Cannot verify pinned model artifact: {filename}")
+        digest = hashlib.sha256()
+        with open(cached, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        checkpoints[filename] = {"sha256": digest.hexdigest(), "bytes": Path(cached).stat().st_size}
     output = {"scope": "Causilo synthetic regression smoke only", "seed": 42,
+              "checkpoint_revision": revision, "checkpoint_files": checkpoints,
               "job_id": os.environ["SLURM_JOB_ID"],
               "commit": args.commit or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
               "versions": {p: version(p) for p in ("causilo", "torch", "numpy", "pandas")},
@@ -48,6 +63,7 @@ def main():
               "batch_parity_max_error": parity_error,
               "prediction": singleton, "game_prediction": explanation.prediction,
               "baseline": explanation.baseline, "values": explanation.values.to_dict(),
+              "coalition_values": list(explanation.coalition_values),
               "residual": explanation.residual, "requests": explanation.requests,
               "scored_rows": explanation.scored_rows,
               "peak_cuda_bytes": torch.cuda.max_memory_allocated()}

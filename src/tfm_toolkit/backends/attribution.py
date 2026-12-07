@@ -166,6 +166,9 @@ def prepare_attribution_backend(name, task, X_context, y_context, *,
         if options.get("model_version", "1.5") != "1.5":
             raise ValueError("Causilo attribution requires model_version='1.5'.")
         options["model_version"] = "1.5"
+        provenance["checkpoint_revision"] = ("caller_supplied" if options.get("checkpoint_path")
+                                               else "4ca2275bae85014a19422e8c18fcf8f24c5c14e1")
+        provenance["model_version"] = "1.5"
     options.setdefault("random_state", seed)
     if options["random_state"] != seed:
         raise ValueError("Set random_state through seed so provenance stays consistent.")

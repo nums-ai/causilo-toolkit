@@ -11,6 +11,8 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 
+from . import _same_dtype
+
 
 class _DonorMasker:
     supports_delta_masking = False
@@ -65,7 +67,7 @@ def run_shap(predict, background, query, budget, batch_size, seed):
             or not background.columns.is_unique or not isinstance(query, pd.DataFrame)
             or len(query) != 1 or not query.columns.equals(background.columns)):
         raise ValueError("Use nonempty unique-column background and one query with identical ordered columns.")
-    if any(not pd.api.types.is_dtype_equal(background[column].dtype, query[column].dtype)
+    if any(not _same_dtype(background[column].dtype, query[column].dtype)
            for column in background.columns):
         raise ValueError("Background and query must have the same original-column dtypes.")
     if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:

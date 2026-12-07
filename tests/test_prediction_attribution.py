@@ -85,6 +85,22 @@ class AttributionTest(unittest.TestCase):
         self.assertEqual(near_zero["absolute_l1"], 1e-9)
         self.assertLess(metrics([1., 2., 3.], [3., 2., 1.], 6., 0.)["top3_ndcg"], 1.)
 
+    def test_complete_sampled_table_uses_exact_weights(self):
+        background = pd.DataFrame(np.zeros((2, 3)), columns=list("abc"))
+        query = pd.DataFrame(np.ones((1, 3)), columns=list("abc"))
+        def predict(x):
+            return x.a * x.b * x.c
+        oracle = ExactShapley(predict, background).explain(query)
+        for reuse in (True, False):
+            result = PermutationShapley(predict, background, permutations=32, reuse=reuse).explain(query)
+            np.testing.assert_allclose(result.values, oracle.values, atol=1e-12)
+
+    def test_categorical_code_order_cannot_silently_change_game(self):
+        background = pd.DataFrame({"cat": pd.Categorical(["a", "b"], categories=["a", "b"])})
+        query = pd.DataFrame({"cat": pd.Categorical(["a"], categories=["b", "a"])})
+        with self.assertRaises(ValueError):
+            ExactShapley(lambda x: x.cat.cat.codes, background).explain(query)
+
 
 if __name__ == "__main__":
     unittest.main()

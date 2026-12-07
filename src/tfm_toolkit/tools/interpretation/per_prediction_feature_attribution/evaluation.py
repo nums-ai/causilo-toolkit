@@ -54,6 +54,7 @@ def operating_points(records):
         ndcg = median(r["top3_ndcg"] for r in dataset_scores)
         zeros_ok = all(r["near_zero_absolute_l1"] <= NORMALIZATION_FLOOR for r in dataset_scores)
         result.append({"backend": backend, "method": method, "budget": budget,
+                       "coverage": sorted({(r["dataset"], r["query"], r["repeat"]) for r in rows}),
                        "datasets": dataset_scores, "median_normalized_l1": l1,
                        "median_top3_ndcg": ndcg,
                        "qualifying": l1 <= .10 and ndcg >= .95 and zeros_ok,
@@ -65,12 +66,24 @@ def operating_points(records):
     return result
 
 
-def compare(points, backend):
+def compare(points, backend, required_coverage=None):
     """Compare operating points only. Full coverage is checked independently."""
     baselines = [p for p in points if p["backend"] == backend
                  and p["method"] in ("shap", "shapiq") and p["qualifying"]]
     candidates = [p for p in points if p["backend"] == backend
                   and p["method"] == "permutation" and p["qualifying"]]
+    if required_coverage is None:
+        coverages = {tuple(p["coverage"]) for p in baselines + candidates}
+        if not coverages:
+            return {"passed": False, "reason": "no_qualifying_baseline"}
+        size = max(map(len, coverages))
+        largest = [c for c in coverages if len(c) == size]
+        if len(largest) != 1:
+            return {"passed": False, "reason": "unpaired_coverage"}
+        required_coverage = largest[0]
+    required_coverage = sorted(map(tuple, required_coverage))
+    baselines = [p for p in baselines if p["coverage"] == required_coverage]
+    candidates = [p for p in candidates if p["coverage"] == required_coverage]
     if not baselines:
         return {"passed": False, "reason": "no_qualifying_baseline"}
     fastest = min(baselines, key=lambda p: p["warm_single_row_p95_ms"])
