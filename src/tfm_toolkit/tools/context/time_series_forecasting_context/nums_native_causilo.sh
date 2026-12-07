@@ -3,14 +3,29 @@ set -euo pipefail
 
 output=$1
 arm=${2:-causilo}
-configurations=(--configuration saugeen/D/short)
+mode=${3:-studio}
+shift "$(( $# < 3 ? $# : 3 ))"
 case "$arm" in
-    causilo) ;;
-    kumo) configurations+=(--configuration bizitobs_application/10S/long) ;;
+    causilo|kumo) ;;
     *) echo "Expected causilo or kumo" >&2; exit 2 ;;
 esac
+configurations=()
+case "$mode" in
+    studio)
+        configurations=(--configuration saugeen/D/short)
+        if [[ "$arm" == kumo ]]; then
+            configurations+=(--configuration bizitobs_application/10S/long)
+        fi
+        ;;
+    pool)
+        # An empty selection means the full official manifest. Explicit
+        # configuration keys can partition it into shorter Pool allocations.
+        for name in "$@"; do configurations+=(--configuration "$name"); done
+        ;;
+    *) echo "Expected studio or pool" >&2; exit 2 ;;
+esac
 mkdir -p "$output"
-exec >"$output/$arm-pilot.log" 2>&1
+exec >"$output/$arm-$mode.log" 2>&1
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/tfm-forecast.XXXXXXXX")
 base=${TFM_PILOT_PYTHON:-/opt/ts-eval/runtime/venv/bin/python}
 uv_bin=${TFM_PILOT_UV:-uv}
@@ -37,7 +52,7 @@ else
     vendor="git+https://github.com/NVIDIA/structured-data-models.git@$kumo_revision"
 fi
 "$uv_bin" pip install --target "$deps" --python "$base" --no-deps "$vendor"
-for file in src/gift_eval/data.py src/gift_eval/__init__.py src/gift_eval/__about__.py scripts/dataset_configurations.csv; do
+for file in src/gift_eval/data.py src/gift_eval/__init__.py src/gift_eval/__about__.py scripts/dataset_configurations.csv results/Seasonal_Naive/all_results.csv; do
     mkdir -p "$gift/$(dirname "$file")"
     curl --fail --silent --show-error --max-time 30 \
         "https://raw.githubusercontent.com/SalesforceAIResearch/gift-eval/$gift_revision/$file" -o "$gift/$file"
@@ -63,10 +78,47 @@ else:
             raise ValueError("The Kumo tag no longer points at the approved benchmark revision")
 PYTHON
 export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1
-for mode in reuse no-reuse; do
+if [[ "$mode" == pool ]]; then
+    # The two arms use the same mapped device for each shard. All workers
+    # keep complete, ordered replay groups and have separate output folders.
+    visible=$("$base" -c 'import torch; print(torch.cuda.device_count())')
+    if [[ "$visible" != 8 ]]; then
+        echo "The single-node Pool sweep needs exactly eight visible GPUs." >&2
+        exit 2
+    fi
+    IFS=, read -r -a devices <<<"${CUDA_VISIBLE_DEVICES:-0,1,2,3,4,5,6,7}"
+    if [[ "${#devices[@]}" != 8 ]]; then
+        echo "The visible CUDA device list does not match the allocation." >&2
+        exit 2
+    fi
+    mkdir -p "$output/official"
+    cp -R "$gift/." "$output/official/"
+    for replay_arm in reuse no-reuse; do
+        mkdir "$output/$replay_arm"
+        pids=()
+        for index in "${!devices[@]}"; do
+            CUDA_VISIBLE_DEVICES="${devices[index]}" "$base" -m "$module.experiment" \
+                --gift-repo "$gift" --data-root "$scratch/arrow" --data-revision "$data_revision" \
+                --arm "$arm" --device cuda "${configurations[@]}" --batch-size 4 --repeats 3 \
+                --group-shard-index "$index" --group-shard-count 8 \
+                "--$replay_arm" --output "$output/$replay_arm/shard-$index" \
+                >"$output/$replay_arm/shard-$index.log" 2>&1 &
+            pids+=("$!")
+        done
+        failed=0
+        for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+        if [[ "$failed" != 0 ]]; then
+            echo "One or more $replay_arm forecast shards failed; inspect individual logs." >&2
+            exit 1
+        fi
+    done
+    exit 0
+fi
+
+for replay_arm in reuse no-reuse; do
     "$base" -m "$module.experiment" --gift-repo "$gift" --data-root "$scratch/arrow" \
         --data-revision "$data_revision" --arm "$arm" --device cuda \
-        "${configurations[@]}" --batch-size 1 --repeats 3 "--$mode" --output "$output/$mode"
+        "${configurations[@]}" --batch-size 1 --repeats 3 "--$replay_arm" --output "$output/$replay_arm"
     "$base" -m "$module.gift_eval" --gift-repo "$gift" --data-root "$scratch/arrow" \
-        --run "$output/$mode" >"$output/$mode.json"
+        --run "$output/$replay_arm" >"$output/$replay_arm.json"
 done
