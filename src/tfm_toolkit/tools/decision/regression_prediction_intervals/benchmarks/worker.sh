@@ -19,8 +19,8 @@ if [[ "$backend" == "kumo" || "$backend" == "all" ]]; then
   "$python" -c 'from sdm import TableTensor; from sdm.models import KumoTabular'
 fi
 if [[ "$backend" == "tabpfn" || "$backend" == "all" ]]; then
-  "$scratch/bootstrap/bin/python" -m pip install --disable-pip-version-check --no-deps --target "$scratch/deps" tabpfn==10.3.0 einops==0.8.2 pydantic-settings==2.16.4 skrub==0.10.1 python-dotenv==1.2.4 typing-inspection==0.4.5
-  "$python" -c 'from tabpfn import TabPFNRegressor; from tabpfn.constants import ModelVersion; assert ModelVersion.V3_5'
+  "$scratch/bootstrap/bin/python" -m pip install --disable-pip-version-check --no-deps --target "$scratch/deps" tabpfn==10.3.0 einops==0.8.2 pydantic-settings==2.16.4 skrub==0.10.1 python-dotenv==1.2.4 typing-inspection==0.4.5 lightgbm==4.6.0
+  "$python" -c 'import lightgbm; from tabpfn import TabPFNRegressor; from tabpfn.constants import ModelVersion; assert ModelVersion.V3_5'
 fi
 if [[ "$backend" != "causilo" && "$backend" != "kumo" && "$backend" != "tabpfn" && "$backend" != "all" ]]; then
   echo "Unsupported backend: $backend" >&2; exit 2
