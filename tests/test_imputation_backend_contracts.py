@@ -99,6 +99,17 @@ class AdapterTests(unittest.TestCase):
             result = Predictor(backend=KumoTabular('regression')).fit(X, pd.Series([1., 2.])).predict(X)
         self.assertEqual(result.tolist(), [499., 499.])
 
+    def test_kumo_named_probabilities_preserve_original_label_order(self):
+        modules, _ = self.kumo_modules('classification')
+        X = pd.DataFrame({'x': [1., 2.]}, index=[7, 7])
+        y = pd.Series(['first', 'second'], index=X.index)
+        with patch.dict(sys.modules, modules):
+            prepared = KumoTabular('classification').prepare(X, y)
+            probabilities = prepared.predict_proba(X)
+        self.assertEqual(probabilities.columns.tolist(), ['second', 'first'])
+        np.testing.assert_allclose(probabilities.to_numpy(), [[.9, .1], [.2, .8]])
+        self.assertTrue(probabilities.index.equals(X.index))
+
 
 if __name__ == '__main__':
     unittest.main()

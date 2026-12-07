@@ -1,6 +1,7 @@
 """Train-fitted supervised imputation through the shared Predictor API."""
 from collections.abc import Callable
 from numbers import Integral
+import json
 
 import numpy as np
 import pandas as pd
@@ -42,6 +43,7 @@ class MissingValueImputer:
     def fit(self, X_train: pd.DataFrame):
         """Prepare reusable stages without accessing held-out rows or targets."""
         self._state = None
+        self.provenance_ = []
         self._validate(X_train)
         if len(X_train) == 0:
             raise ValueError("Training rows are required.")
@@ -75,6 +77,7 @@ class MissingValueImputer:
                     task = "regression" if numeric[col] else "classification"
                     model = self.predictor_factory(task)
                     model.fit(filled.loc[:, features].iloc[np.flatnonzero(observed)], labels)
+                    self._record_provenance(model)
                 self._apply(filled, missing, (col, features, model, constant), state)
                 updates = filled[col].iloc[np.flatnonzero(missing[col].to_numpy())].to_numpy(copy=True)
                 stages.append((col, features, model if self.cache_predictors else None,
@@ -142,12 +145,20 @@ class MissingValueImputer:
                     model = self.predictor_factory(task)
                     model.fit(train_filled.loc[:, features].iloc[observed_rows],
                               training[col].iloc[observed_rows])
+                    self._record_provenance(model)
                 self._apply(filled, missing, (col, features, model, constant), self._state)
                 del model
             rows = np.flatnonzero(train_missing[col].to_numpy())
             if len(rows):
                 train_filled.iloc[rows, train_filled.columns.get_loc(col)] = updates
         return self._restore_types(filled, X, self._state)
+
+    def _record_provenance(self, predictor):
+        value = getattr(predictor.backend, 'provenance_', None)
+        if value is not None:
+            identity = json.dumps(value, sort_keys=True)
+            if all(json.dumps(item, sort_keys=True) != identity for item in self.provenance_):
+                self.provenance_.append(value)
 
     @staticmethod
     def _restore_types(filled, X, state):

@@ -53,7 +53,7 @@ def main():
                          PACKAGES[args.backend]})
     (args.output / 'run.json').write_text(json.dumps(run, indent=2) + '\n')
     def factory(task):
-        return make_predictor(args.backend, task, device=args.device)
+        return make_predictor(args.backend, task, device=args.device, capture_provenance=True)
     def synchronize():
         if args.device.startswith('cuda'):
             import torch
@@ -81,7 +81,8 @@ def main():
                         import torch
                         torch.cuda.reset_peak_memory_stats()
                     start = time.perf_counter()
-                    result = MissingValueImputer(factory).fit_transform(pd.DataFrame(missing))
+                    imputer = MissingValueImputer(factory)
+                    result = imputer.fit_transform(pd.DataFrame(missing))
                     synchronize()
                     elapsed = time.perf_counter() - start
                     if args.device.startswith('cuda'):
@@ -92,7 +93,7 @@ def main():
                     if not preserved or not filled:
                         raise ValueError('Observed preservation or finite-cell completion failed')
                     metric = columnwise_nrmse(truth, values, mask)
-                    record.update(status='ok', seconds=elapsed, observed_preserved=preserved,
+                    record.update(status='ok', seconds=elapsed, backend_provenance=imputer.provenance_, observed_preserved=preserved,
                                   all_supported_filled=filled, **metric)
                     target = args.output / dataset['name'] / pattern['code']
                     target.mkdir(parents=True, exist_ok=True)

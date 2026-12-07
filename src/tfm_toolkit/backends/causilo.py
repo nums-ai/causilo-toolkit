@@ -4,16 +4,21 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 import pandas as pd
+from .prepared import PreparedPrediction
+from .provenance import capture
+from .class_labels import encode_fractional_classes, decode_classes
 
 
 class Causilo:
     """Prepare a local Causilo 1.5.1 estimator for a labeled context."""
 
     def __init__(
-        self, task: Literal["classification", "regression"], **model_options: Any
+        self, task: Literal["classification", "regression"], *,
+        capture_provenance: bool = False, **model_options: Any
     ) -> None:
         if task not in ("classification", "regression"):
             raise ValueError("Causilo task must be 'classification' or 'regression'.")
+        self.capture_provenance = capture_provenance
         self.task = task
         self.model_options = model_options
 
@@ -39,9 +44,22 @@ class Causilo:
             CausiloClassifier if self.task == "classification" else CausiloRegressor
         )
         estimator = estimator_class(**self.model_options)
-        estimator.fit(X_context, y_context)
+        fit_labels, class_map = (encode_fractional_classes(y_context) if self.task == 'classification'
+                                 else (y_context, None))
+        estimator.fit(X_context, fit_labels)
+        if self.capture_provenance:
+            from causilo.model_selection import checkpoint_files
+            source = estimator._engine.source
+            self.provenance_ = capture('causilo', 'causilo', '1.5.1', checkpoint_files(source),
+                dict(task=self.task, options=self.model_options,
+                     model_configuration=getattr(source, 'config', None),
+                     source_revision=getattr(source, 'revision', None)))
 
         def predict(X_query: pd.DataFrame) -> pd.Series:
-            return pd.Series(estimator.predict(X_query), index=X_query.index, name="prediction")
+            return pd.Series(decode_classes(estimator.predict(X_query), class_map), index=X_query.index, name="prediction")
 
-        return predict
+        def probabilities(X_query):
+            return pd.DataFrame(estimator.predict_proba(X_query), index=X_query.index,
+                                columns=decode_classes(estimator.classes_, class_map))
+
+        return PreparedPrediction(predict, probabilities=probabilities if self.task == 'classification' else None)

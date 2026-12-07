@@ -3,6 +3,8 @@ from numbers import Integral
 
 import numpy as np
 import pandas as pd
+from .prepared import PreparedPrediction
+from .provenance import capture
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
 
 
@@ -13,11 +15,12 @@ class KumoTabular:
     Classification uses explicit synthetic label tokens and maps back to the
     original scalar labels, independent of provider probability column order.
     """
-    def __init__(self, task, *, device='cuda', size='large', n_estimators=1, random_state=42):
+    def __init__(self, task, *, device='cuda', size='large', n_estimators=1, random_state=42, capture_provenance=False):
         if task not in ('classification', 'regression'):
             raise ValueError('Kumo task must be classification or regression.')
         if isinstance(n_estimators, bool) or not isinstance(n_estimators, Integral) or n_estimators < 1:
             raise ValueError('n_estimators must be a positive integer.')
+        self.capture_provenance = capture_provenance
         self.task, self.device, self.size = task, device, size
         self.n_estimators, self.random_state = int(n_estimators), random_state
 
@@ -48,7 +51,20 @@ class KumoTabular:
         model.fit(x=table(X_context), y=targets, num_estimators=self.n_estimators,
                   generator=torch.Generator(device=self.device).manual_seed(self.random_state))
 
-        def predict(X_query):
+        if self.capture_provenance:
+            from huggingface_hub import try_to_load_from_cache
+            file = 'classifier.pt' if mapping else 'regressor.pt'
+            weight = try_to_load_from_cache('nvidia/Kumo-Tabular', f'{self.size}/{file}', revision='v1.0.1')
+            config = try_to_load_from_cache('nvidia/Kumo-Tabular', 'config.json', revision='v1.0.1')
+            if not isinstance(weight, str):
+                raise ValueError('Cannot resolve the Kumo checkpoint actually used from its pinned cache')
+            self.provenance_ = capture('structured-data-models', 'sdm', '0.3.0',
+                [weight] + ([config] if isinstance(config, str) else []),
+                dict(task=self.task, device=self.device, size=self.size, n_estimators=self.n_estimators,
+                     random_state=self.random_state, point_estimate='mean_q001_to_q999' if not mapping else 'argmax',
+                     checkpoint_revision='v1.0.1', recipe='default_v0.3.0_max500_columns_per_estimator'))
+
+        def raw_output(X_query):
             output = model.predict(table(X_query))
             columns = tuple(output.numerical_columns)
             values = output.numerical.detach().cpu().numpy()
@@ -57,6 +73,11 @@ class KumoTabular:
             if mapping:
                 if set(columns) != set(mapping) or len(columns) != len(mapping):
                     raise ValueError('Kumo output classes differ from the training label map.')
+            return columns, values
+
+        def predict(X_query):
+            columns, values = raw_output(X_query)
+            if mapping:
                 result = [mapping[columns[i]] for i in np.argmax(values, axis=1)]
             else:
                 expected = tuple(f'q{i:03d}' for i in range(1, 1000))
@@ -64,4 +85,9 @@ class KumoTabular:
                     raise ValueError('Expected Kumo q001..q999 regression quantiles.')
                 result = values.mean(axis=1)
             return pd.Series(result, index=X_query.index, name='prediction')
-        return predict
+
+        def probabilities(X_query):
+            columns, values = raw_output(X_query)
+            return pd.DataFrame(values, index=X_query.index, columns=[mapping[c] for c in columns])
+        return PreparedPrediction(predict, probabilities=probabilities if mapping else None)
+

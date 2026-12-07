@@ -32,11 +32,12 @@ def main():
     query_mask = rng.random(query.shape) < .3
     masked_train, masked_query = train.mask(train_mask), query.mask(query_mask)
     def factory(task):
-        return make_predictor(args.backend, task, device=args.device, checkpoint_root=args.checkpoint_root)
+        return make_predictor(args.backend, task, device=args.device, checkpoint_root=args.checkpoint_root, capture_provenance=True)
     times, outputs = [], []
     for _ in range(args.repeats + 1):
         start = time.perf_counter()
-        output = MissingValueImputer(factory).fit(masked_train).transform(masked_query)
+        imputer = MissingValueImputer(factory).fit(masked_train)
+        output = imputer.transform(masked_query)
         if args.device.startswith('cuda'):
             import torch
             torch.cuda.synchronize()
@@ -59,6 +60,7 @@ def main():
                   config=dict(n_iter=1, train_rows=64, query_rows=16, columns=3,
                               missingness=.3, repeats=args.repeats, split='first64/rest16'),
                   observed_preserved=preserved, all_supported_filled=filled,
+                  backend_provenance=imputer.provenance_,
                   cold_seconds=times[0], warm_p95_seconds=float(np.quantile(times[1:], .95)),
                   warm_seconds=times[1:], masked_rmse=float(np.sqrt(np.mean(
                       (output.to_numpy()[query_mask] - query.to_numpy()[query_mask])**2))))

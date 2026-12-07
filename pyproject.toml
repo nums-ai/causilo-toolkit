@@ -14,6 +14,8 @@ dependencies = ["numpy>=1.26", "pandas>=2.2"]
 causilo = ["causilo==1.5.1"]
 kumo = ["structured-data-models==0.3.0"]
 tabpfn = ["tabpfn==10.3.0"]
+imputation-audit = ["openml==0.15.1", "autogluon.core==1.6.4b20261109", "pandas==2.3.3", "pyarrow>=17"]
+imputation-extensions = ["tabpfn==10.3.0", "tabpfn-extensions==0.6.3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

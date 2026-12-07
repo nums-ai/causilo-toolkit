@@ -49,7 +49,8 @@
         "attack-angle"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "Amazon_employee_access",
@@ -100,7 +101,8 @@
         "ROLE_CODE"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "anneal",
@@ -174,7 +176,8 @@
         "packing"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "multiclass"
     },
     {
       "dataset_name": "Another-Dataset-on-used-Fiat-500",
@@ -217,7 +220,8 @@
         "model"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "APSFailure",
@@ -258,7 +262,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "bank-marketing",
@@ -307,7 +312,8 @@
         "contact"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "Bank_Customer_Churn",
@@ -353,7 +359,8 @@
         "active_member"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "Bioresponse",
@@ -394,7 +401,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "blood-transfusion-service-center",
@@ -435,7 +443,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "churn",
@@ -481,7 +490,8 @@
         "voice_mail_plan"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "coil2000_insurance_policies",
@@ -526,7 +536,8 @@
         "romanCatholic"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "concrete_compressive_strength",
@@ -567,7 +578,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "credit-g",
@@ -622,7 +634,8 @@
         "foreign_worker"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "credit_card_clients_default",
@@ -667,7 +680,8 @@
         "MARRIAGE"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "customer_satisfaction_in_airline",
@@ -725,7 +739,8 @@
         "Cleanliness"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "diabetes",
@@ -766,7 +781,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "Diabetes130US",
@@ -847,7 +863,8 @@
         "diabetesMed"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "diamonds",
@@ -892,7 +909,8 @@
         "clarity"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "E-CommereShippingData",
@@ -938,7 +956,8 @@
         "Gender"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "Fitness_Club",
@@ -983,7 +1002,8 @@
         "category"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "Food_Delivery_Time",
@@ -1028,7 +1048,8 @@
         "Type_of_vehicle"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "GiveMeSomeCredit",
@@ -1069,7 +1090,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "hazelnut-spread-contaminant-detection",
@@ -1110,7 +1132,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "healthcare_insurance_expenses",
@@ -1155,7 +1178,8 @@
         "region"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "heloc",
@@ -1196,7 +1220,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "hiva_agnostic",
@@ -2855,7 +2880,8 @@
         "molecule_structure_property_1617"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "multiclass"
     },
     {
       "dataset_name": "houses",
@@ -2896,7 +2922,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "HR_Analytics_Job_Change_of_Data_Scientists",
@@ -2947,7 +2974,8 @@
         "last_new_job"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "in_vehicle_coupon_recommendation",
@@ -3010,7 +3038,8 @@
         "direction_opp"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "Is-this-a-good-customer",
@@ -3060,7 +3089,8 @@
         "is_client"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "kddcup09_appetency",
@@ -3140,7 +3170,8 @@
         "Var229"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "Marketing_Campaign",
@@ -3190,7 +3221,8 @@
         "Complain"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "maternal_health_risk",
@@ -3231,7 +3263,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "multiclass"
     },
     {
       "dataset_name": "miami_housing",
@@ -3274,7 +3307,8 @@
         "avno60plus"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "MIC",
@@ -3410,7 +3444,8 @@
         "TRENT_S_n"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "multiclass"
     },
     {
       "dataset_name": "NATICUSdroid",
@@ -3538,7 +3573,8 @@
         "android.permission.PROCESS_INCOMING_CALLS"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "online_shoppers_intention",
@@ -3587,7 +3623,8 @@
         "Weekend"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "physiochemical_protein",
@@ -3628,7 +3665,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "polish_companies_bankruptcy",
@@ -3669,7 +3707,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "qsar-biodeg",
@@ -3716,7 +3755,8 @@
         "C026_chemical_substructure"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "QSAR-TID-11",
@@ -3757,7 +3797,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "QSAR_fish_toxicity",
@@ -3798,7 +3839,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "SDSS17",
@@ -3842,7 +3884,8 @@
         "fiber_ID"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "multiclass"
     },
     {
       "dataset_name": "seismic-bumps",
@@ -3887,7 +3930,8 @@
         "shift"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "splice",
@@ -3989,7 +4033,8 @@
         "position_30"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "multiclass"
     },
     {
       "dataset_name": "students_dropout_and_academic_success",
@@ -4048,7 +4093,8 @@
         "International"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "multiclass"
     },
     {
       "dataset_name": "superconductivity",
@@ -4089,7 +4135,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "taiwanese_bankruptcy_prediction",
@@ -4130,7 +4177,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     },
     {
       "dataset_name": "website_phishing",
@@ -4181,7 +4229,8 @@
         "having_IP_Address"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "multiclass"
     },
     {
       "dataset_name": "wine_quality",
@@ -4224,7 +4273,8 @@
         "wine_color"
       ],
       "eligible": true,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "regression"
     },
     {
       "dataset_name": "jm1",
@@ -4265,7 +4315,8 @@
       ],
       "categorical_predictors": [],
       "eligible": false,
-      "status": "ok"
+      "status": "ok",
+      "problem_type": "binary"
     }
   ]
 }

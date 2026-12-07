@@ -23,7 +23,7 @@ def operating_point(backend):
     return dict(mode='offline_train_median_mode')
 
 
-def make_predictor(backend, task, *, device, checkpoint_root: Path | None = None):
+def make_predictor(backend, task, *, device, checkpoint_root: Path | None = None, capture_provenance=False):
     if checkpoint_root is not None and backend != 'causilo':
         raise ValueError('checkpoint_root is currently supported for Causilo only.')
     if backend == 'demo':
@@ -33,11 +33,13 @@ def make_predictor(backend, task, *, device, checkpoint_root: Path | None = None
         if checkpoint_root is not None:
             folder = 'classifier' if task == 'classification' else 'regressor'
             options['checkpoint_path'] = str(checkpoint_root / folder / 'model.safetensors')
-        adapter = Causilo(task, **options)
+        adapter = Causilo(task, capture_provenance=capture_provenance, **options)
     elif backend == 'kumo':
-        adapter = KumoTabular(task, device=device, size='large', n_estimators=1, random_state=42)
+        adapter = KumoTabular(task, device=device, size='large', n_estimators=1, random_state=42,
+                              capture_provenance=capture_provenance)
     elif backend == 'tabpfn':
-        adapter = TabPFN(task, device=device, n_estimators=1, random_state=42)
+        adapter = TabPFN(task, device=device, n_estimators=1, random_state=42,
+                          capture_provenance=capture_provenance)
     else:
         raise ValueError('Unknown backend.')
     return Predictor(backend=adapter)

@@ -255,3 +255,78 @@ Do not release a managed hold manually or submit another job from this chat whil
 this handle is outstanding. Recheck this exact job through completion; reconcile
 through the normal Studio service if it remains held. Source has advanced since
 this smoke bundle; its results, if any, must be attributed to the recorded commit.
+
+## Mixed-type runnable audit
+
+Install the isolated official-scoring environment with
+`pip install -e '.[imputation-audit,causilo]'`. It pins OpenML 0.15.1,
+AutoGluon core 1.6.4b20261109 and pandas 2.3.3; the ordinary pandas 3.x development
+environment is not the official scorer environment. Optional comparator extra:
+`'.[imputation-extensions]'`. Run dataset preparation on an approved isolated CPU
+worker with declared resource bounds, after checking each dataset's recorded use
+terms. The following defaults cover all 34 eligible tasks:
+
+```sh
+python -m tfm_toolkit.tools.data.missing_value_imputation.mixed_data \
+  --output /results/tabarena-inputs --cache /scratch/openml
+python -m tfm_toolkit.tools.data.missing_value_imputation.mixed_benchmark \
+  --data-root /results/tabarena-inputs --output /results/mixed-causilo \
+  --backend causilo --device cuda --repeats 20
+```
+
+Repeat the same inputs/masks on Kumo and TabPFN. `--task-id` and `--pattern` select
+explicit pilots; defaults retain the full 102-mask denominator. The preparer
+checks dataset ID/version/MD5 metadata, native schemas, target separation and
+official repeat-0/fold-0 split positions. It hashes the actual downloaded source,
+split vectors, row order and all prepared files. The audit verifies this bound
+preparation before scoring. Train-only median/mode and the backend's native-missing
+route accompany toolkit and scoped comparator routes. Imputers never receive
+downstream targets. Predictions and completed tables are retained for CPU reuse.
+
+The audit uses the official AutoGluon label cleaner fitted only on training targets
+and `scorer.error`: ROC AUC loss is 1-AUC, alongside log loss and RMSE. Backend
+probabilities carry explicit class labels and are reordered before scoring.
+Categorical macro-F1 is averaged over masked held-out categorical columns, with
+per-column denominators retained. Dataset-level and per-mask results remain
+available; the final threshold aggregation is awaiting clarification.
+
+### Pinned comparator preflight
+
+- **HyperImpute 0.1.17:** its public plugin `_fit` is a no-op and `_transform`
+  calls `fit_transform` on its argument. It cannot supply a frozen held-out mixed
+  reference; the audit records `unsupported` without fitting test rows. It remains
+  applicable to numeric full-matrix comparison. Exact code revision:
+  [cbc4cc9](https://github.com/vanderschaarlab/hyperimpute/blob/cbc4cc9c5f7ab11eb2596d2e6331a7284dcfbe78/hyperimpute/plugins/imputers/plugin_hyperimpute.py),
+  MIT; wheel SHA256 `a856fa2b07592e9edbf69d4370d426b10e75487e2f28923970b6f5bbf391429b`.
+- **Extensions 0.6.3 / TabPFN V3_5:** the independent wrapper uses observed masked
+  training categories encoded contiguously, stored training reference, fixed seeds,
+  t=1e-9 and 10 permutations. It restores observed input scalars. Published routing
+  counts NaNs differently before/after target filtering; affected categorical
+  columns are recorded as unsupported. Categories routed to regression or invalid
+  categorical outputs are never rounded into a claimed categorical success.
+  [Pinned unsupervised runtime](https://github.com/PriorLabs/tabpfn-extensions/blob/v0.6.3/src/tabpfn_extensions/unsupervised/unsupervised.py)
+  (Apache-2.0 code; underlying model terms apply). No runtime was silently patched.
+
+The code and tiny CPU contracts do not prove full comparator coverage. Failures,
+unsupported cases, reconstruction and downstream status are reported separately.
+
+### Resolved backend identity
+
+Benchmark factories enable opt-in provenance capture: actual checkpoint/config
+file SHA256, installed Python-source tree SHA256, exact package version, resolved
+model configuration and TabPFN inference guards. Hashes are cached by file path,
+size and modification time within a run. Provider package pins are checked when
+capturing; an unresolved checkpoint fails explicitly. This changes no ordinary
+Series prediction contract. A prepared backend optionally exposes named class
+probabilities through `PreparedPrediction.predict_proba` for downstream auditing.
+
+### Studio milestone
+
+Job 4549 completed on an H100 with source commit `76e621e`, Causilo 1.5.1,
+checkpoint revision `4ca2275bae85014a19422e8c18fcf8f24c5c14e1`, torch 2.15.0,
+Python 3.12.3. Synthetic smoke: all four saved prediction batches preserve every
+observed query scalar and fill every supported missing cell. Re-evaluation from
+saved predictions gives masked RMSE 0.589377 versus 1.557434 for train median/mode
+on identical data/masks (62.16% lower). Cold call 14.073 s; warm p95 5.973 s over
+three calls. This is a synthetic milestone, not a MissBench/TabArena result or a
+matched-device comparative latency claim. Full adoption coverage remains zero.
