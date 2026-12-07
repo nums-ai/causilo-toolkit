@@ -396,3 +396,15 @@ checkpoint also passed. This is one measured cell, with negative candidate
 yield, not full-backend adoption evidence. Cold ranking times remain those
 measured in the original GPU/reference jobs; replay timing is recorded
 separately. Small private own-job artifacts were hash-checked before replay.
+
+Studio job 4602 completed the original Mushrooms/uniform15/seed42 cell in
+3m41s at `b1fac1b`: 6,905 training rows and budget70. Causilo v0 and all
+matched Cleanlab arms each found70/70 errors with AP1.0 and identical
+correction loss .1521415. CatBoost+Cleanlab also found70/70 (AP .9999644,
+loss .1522724). SimiFeat found11/70 (15.7143 per100), AP .1482983 and
+loss .1626807. Causilo v0 pipeline14.8532s; SimiFeat12.3702s.
+The frozen experimental channel and raw-disagreement control each found70/70
+with AP1.0. Experimental loss .1533360 (0.785% above matched SC), control
+loss .1521415. There is no review-yield gain at this cell's ceiling.
+The remote wheel build and public imports/protocol assets passed in this job.
+Full six-table/mechanism/rate/seed coverage remains unmeasured.
