@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 HF_HUB_OFFLINE=1
+export PYTHONPATH="$PWD/src:${TMPDIR}/native-overlay"
+PY=/opt/ts-eval/runtime/venv/bin/python
+/usr/local/bin/uv pip install --python "$PY" --no-deps --target "${TMPDIR}/native-overlay" \
+  'causilo@git+https://github.com/nums-ai/causilo.git@9507adc1a700b8f39a80355f7e18be3eb232b85c' \
+  scikit-learn==1.9.1 joblib==1.6.0 threadpoolctl==3.8.0 safetensors==0.9.0rc1 psutil==7.2.2 fev==0.10.0
+# Read the independently maintained, hash-pinned context dependency at runtime.
+# It is never merged into this tool's source tree.
+dependency_root="${TMPDIR}/forecast-context-dependency"
+git init "$dependency_root"
+git -C "$dependency_root" fetch --depth=1 https://github.com/nums-ai/tfm-toolkit.git b25e6e945d7c390f945d3f4b5e6aa1005097a1dd
+git -C "$dependency_root" checkout --detach FETCH_HEAD
+studio=src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/studio
+"$PY" -c 'import json,subprocess,sys; p=json.load(open(sys.argv[1])); p["toolkit_commit"]=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(); json.dump(p,open(sys.argv[2],"w"))' "$studio/native-dependencies.json" "${TMPDIR}/native-dependencies.json"
+"$PY" "$studio/native_workload.py" "${TMPDIR}/native-dependencies.json" "$dependency_root"

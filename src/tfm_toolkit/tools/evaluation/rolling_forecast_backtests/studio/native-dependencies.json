@@ -1,0 +1,16 @@
+{
+  "dependencies": {
+    "context": {
+      "git_commit": "b25e6e945d7c390f945d3f4b5e6aa1005097a1dd",
+      "repository": "https://github.com/nums-ai/tfm-toolkit",
+      "path": "src/tfm_toolkit/tools/context/time_series_forecasting_context/__init__.py",
+      "source_sha256": "2f4144c4e012fd5dba74c2fc4eebba975085a1fefdfdf5781e18e043e4338151"
+    },
+    "providers": {
+      "git_commit": "b25e6e945d7c390f945d3f4b5e6aa1005097a1dd",
+      "repository": "https://github.com/nums-ai/tfm-toolkit",
+      "path": "src/tfm_toolkit/tools/context/time_series_forecasting_context/provider_arms.py",
+      "source_sha256": "3efd4fac0bd73169505769f571e32292c2fa776965813d8d439f8ec3daf0140f"
+    }
+  }
+}
