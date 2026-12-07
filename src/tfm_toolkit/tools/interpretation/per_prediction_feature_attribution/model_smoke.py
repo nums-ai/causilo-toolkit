@@ -1,22 +1,159 @@
-"""Small local Causilo regression smoke; execute only in an allocated GPU job."""
+"""Two-task Causilo CUDA pilot for the existing 900-second Studio allocation.
+
+One query and five repeats per task provide model/game evidence, not full
+TabArena acceptance or a p95/30-percent speed claim. Saved coalition values
+support CPU replay without repeating model inference.
+"""
 
 import argparse
-import hashlib
+import gc
 from importlib.metadata import version
 import json
 import os
-import subprocess
 from pathlib import Path
+import resource
+import subprocess
 from time import perf_counter
+import traceback
 
 import numpy as np
 import pandas as pd
-import torch
 
 from tfm_toolkit import Predictor
 from tfm_toolkit.backends import Causilo
+from tfm_toolkit.backends.attribution import BoundScalar, _verify_causilo, prepare_attribution_backend
 from . import ExactShapley, validate_batch_game
-from .execution import verify_source, execution_identity
+from .benchmark import metrics, run_method
+from .execution import execution_identity, verify_source
+
+SEED, BUDGET, BATCH_SIZE, REPEATS = 42, 32, 256, 5
+METHODS = ("permutation", "no_reuse", "shap", "shapiq")
+MODEL_OPTIONS = {"n_estimators": 1, "model_version": "1.5",
+                 "use_kv_cache": True, "retain_preprocessing": True}
+
+
+def fixtures():
+    """Fixed original-column inputs with a categorical classification player."""
+    rng = np.random.default_rng(SEED)
+    regression = pd.DataFrame(rng.normal(size=(64, 3)), columns=["a", "b", "c"])
+    classification = pd.DataFrame({"a": rng.normal(size=64), "b": rng.normal(size=64),
+                                   "category": pd.Categorical(
+                                       np.where(np.arange(64) % 2, "high", "low"),
+                                       categories=["low", "high"])})
+    regression_y = regression.a * 2 + regression.b * regression.c
+    classification_y = pd.Series(np.where(
+        classification.a + .5 * classification.b + (classification.category == "high") > .5,
+        "positive", "negative"), index=classification.index)
+    return [("regression", regression, regression_y,
+             pd.DataFrame([[.4, -.2, .8]], columns=regression.columns)),
+            ("classification", classification, classification_y,
+             pd.DataFrame({"a": [.4], "b": [-.2], "category": pd.Categorical(
+                 ["high"], categories=classification.category.cat.categories)}))]
+
+
+class _SharedRegression:
+    """Count shared Predictor calls without changing its public implementation."""
+    def __init__(self, predictor, provenance):
+        self.predictor, self.provenance = predictor, provenance
+        self.requests = self.scored_rows = 0
+
+    def predict(self, queries):
+        self.requests += 1
+        self.scored_rows += len(queries)
+        return self.predictor.predict(queries)
+
+    def scalar_for(self, query):
+        return BoundScalar(self.predict)
+
+
+def _request(prepared, background, query, original_scalar, method, seed):
+    initial_requests, initial_rows = prepared.requests, prepared.scored_rows
+    start = perf_counter()
+    scalar = prepared.scalar_for(query)
+    if (scalar.class_index != original_scalar.class_index
+            or scalar.class_label != original_scalar.class_label):
+        raise ValueError("Class binding changed between warm requests.")
+    binding_ms = (perf_counter() - start) * 1000
+    binding_requests = prepared.requests - initial_requests
+    binding_rows = prepared.scored_rows - initial_rows
+    values, baseline, requests, rows, elapsed = run_method(
+        scalar, background, query, method, BUDGET, BATCH_SIZE, seed)
+    total_ms = (perf_counter() - start) * 1000
+    values = np.asarray(values, dtype=float)
+    if values.shape != (len(query.columns),) or not np.isfinite(values).all() or not np.isfinite(baseline):
+        raise ValueError("Warm request returned invalid attribution values/baseline.")
+    return {"method": method, "budget": BUDGET, "seed": seed, "values": values.tolist(),
+            "baseline": float(baseline), "requests": prepared.requests - initial_requests,
+            "scored_rows": prepared.scored_rows - initial_rows,
+            "game_requests": requests, "game_scored_rows": rows,
+            "binding_requests": binding_requests, "binding_scored_rows": binding_rows,
+            "binding_ms": binding_ms, "attribution_ms": elapsed * 1000, "elapsed_ms": total_ms}
+
+
+def audit_case(prepared, background, query, case, output, checkpoint=lambda: None):
+    """Exercise actual game contracts; run_method imports optional baselines lazily."""
+    dataset = case["dataset"]
+    case["stage"] = "original_prediction_and_mixed_mask_contract"
+    initial_requests, initial_rows = prepared.requests, prepared.scored_rows
+    start = perf_counter()
+    scalar = prepared.scalar_for(query)
+    prediction = float(scalar(query).iloc[0])
+    binding_seconds = perf_counter() - start
+    initial_cost = {"requests": prepared.requests - initial_requests,
+                    "scored_rows": prepared.scored_rows - initial_rows}
+    if not np.isfinite(prediction):
+        raise ValueError("Original prediction must be finite.")
+    parity = validate_batch_game(scalar, background, query,
+                                 samples=16, batch_size=BATCH_SIZE, seed=SEED)
+    case["game_parity"] = parity
+    if not parity["passed"]:
+        raise ValueError(f"Mixed-mask batching changes the game: {parity['max_absolute_error']}")
+    case["stage"] = "exact_enumeration"
+    start = perf_counter()
+    exact = ExactShapley(scalar, background, batch_size=BATCH_SIZE).explain(query)
+    if not np.isclose(exact.prediction, prediction, rtol=1e-5, atol=1e-6):
+        raise ValueError("Full-coalition game differs from the original prediction.")
+    if not np.isclose(exact.residual, 0., rtol=0., atol=1e-8):
+        raise ValueError("Exact Shapley reconstruction residual exceeds numerical tolerance.")
+    output["queries"].append({"dataset": dataset, "query": 0, "task": case["task"],
+        "class_index": scalar.class_index, "class_label": scalar.class_label,
+        "prediction": prediction, "binding_seconds": binding_seconds,
+        "initial_prediction_cost": initial_cost,
+        "baseline": exact.baseline, "oracle_values": exact.values.tolist(),
+        "coalition_values": list(exact.coalition_values), "reference_converged": True,
+        "game_parity": parity, "residual": exact.residual,
+        "oracle_cost": {"requests": exact.requests, "scored_rows": exact.scored_rows,
+                        "elapsed_seconds": perf_counter() - start}})
+    checkpoint()
+    case["stage"] = "warm_methods"
+    for method in METHODS:
+        try:
+            warmup = _request(prepared, background, query, scalar, method, SEED)
+            case.setdefault("warmup_costs", []).append({k: warmup[k] for k in
+                ("method", "requests", "scored_rows", "elapsed_ms")})
+            for repeat in range(REPEATS):
+                record = _request(prepared, background, query, scalar, method, SEED + repeat)
+                record.update(dataset=dataset, backend="causilo", task=case["task"],
+                              query=0, repeat=repeat, audit="exact", prediction=prediction,
+                              class_index=scalar.class_index, class_label=scalar.class_label,
+                              **metrics(record["values"], exact.values, prediction, record["baseline"]))
+                output["records"].append(record)
+        except Exception as error:
+            output["method_failures"].append({"dataset": dataset, "method": method,
+                "budget": BUDGET, "reason": f"{type(error).__name__}: {error}",
+                "traceback": traceback.format_exc()})
+        checkpoint()
+    case["status"] = ("completed_with_method_failures" if any(
+        failure["dataset"] == dataset for failure in output["method_failures"]) else "completed")
+    case["native_requests_total"] = prepared.requests
+    case["native_scored_rows_total"] = prepared.scored_rows
+    case["stage"] = "finished"
+
+
+def _save(path, payload):
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, indent=2, allow_nan=False, default=str) + "\n")
+    temporary.replace(path)
 
 
 def main():
@@ -26,68 +163,87 @@ def main():
     parser.add_argument("--source-sha256")
     parser.add_argument("--execution-id")
     args = parser.parse_args()
-    commit = args.commit or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    source = verify_source(commit, args.source_sha256)
-    probe = {"cuda_available": torch.cuda.is_available(), "cuda_device_count": torch.cuda.device_count(),
-             "torch_version": torch.__version__, "torch_cuda_version": torch.version.cuda,
-             "slurm_identity_present": bool(os.environ.get("SLURM_JOB_ID")),
-             "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES")}
-    print(json.dumps({"runtime_probe": probe}), flush=True)
-    execution = execution_identity("studio", args.execution_id)
-    if not probe["cuda_available"]:
-        Path(args.output).write_text(json.dumps({"status": "setup_failed", "source": source,
-                                               **execution, "runtime_probe": probe}, indent=2))
-        raise RuntimeError("Allocated Studio runtime has no accessible CUDA device.")
-    rng = np.random.default_rng(42)
-    context = pd.DataFrame(rng.normal(size=(64, 3)), columns=["a", "b", "c"])
-    labels = context.a * 2 + context.b * context.c
-    query = pd.DataFrame([[.4, -.2, .8]], columns=context.columns)
-    start = perf_counter()
-    predictor = Predictor(backend=Causilo("regression", device="cuda", model_version="1.5", random_state=42))
-    predictor.fit(context, labels)
-    singleton = float(predictor.predict(query).iloc[0])
-    setup_seconds = perf_counter() - start
-    repeated = predictor.predict(pd.concat([query] * 8, ignore_index=True)).to_numpy(dtype=float)
-    parity_error = float(np.max(np.abs(repeated - singleton)))
-    if not np.allclose(repeated, singleton, rtol=1e-5, atol=1e-6):
-        raise RuntimeError(f"Batching changes prediction: max discrepancy {parity_error}")
-    game_parity = validate_batch_game(predictor.predict, context.iloc[:32], query, batch_size=256)
-    if not game_parity["passed"]:
-        raise RuntimeError(f"Mixed-mask batching changes the game: {game_parity['max_absolute_error']}")
-    explainer = ExactShapley(predictor.predict, context.iloc[:32], batch_size=256)
-    explanation = explainer.explain(query)
-    if not np.isclose(explanation.prediction, singleton, rtol=1e-5, atol=1e-6):
-        raise RuntimeError("Full-coalition game differs from the returned prediction.")
-    revision = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
-    from huggingface_hub import try_to_load_from_cache
-    checkpoints = {}
-    for filename in ("regressor/config.json", "regressor/model.safetensors"):
-        cached = try_to_load_from_cache("nums-ai/causilo-1.5", filename, revision=revision)
-        if not isinstance(cached, str):
-            raise RuntimeError(f"Cannot verify pinned model artifact: {filename}")
-        digest = hashlib.sha256()
-        with open(cached, "rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
-        checkpoints[filename] = {"sha256": digest.hexdigest(), "bytes": Path(cached).stat().st_size}
-    output = {"scope": "Causilo synthetic regression smoke only", "seed": 42,
-              "checkpoint_revision": revision, "checkpoint_files": checkpoints,
-              **execution, "source": source,
-              "runtime_probe": probe,
-              "commit": source["commit"],
-              "versions": {p: version(p) for p in ("causilo", "torch", "numpy", "pandas")},
-              "device": torch.cuda.get_device_name(), "setup_seconds": setup_seconds,
-              "batch_parity_max_error": parity_error,
-              "game_parity": game_parity,
-              "prediction": singleton, "game_prediction": explanation.prediction,
-              "baseline": explanation.baseline, "values": explanation.values.to_dict(),
-              "coalition_values": list(explanation.coalition_values),
-              "residual": explanation.residual, "requests": explanation.requests,
-              "scored_rows": explanation.scored_rows,
-              "peak_cuda_bytes": torch.cuda.max_memory_allocated()}
-    with open(args.output, "w") as handle:
-        json.dump(output, handle, indent=2, allow_nan=False)
-    print(json.dumps(output, indent=2))
+    path = Path(args.output)
+    if path.exists():
+        parser.error("Output exists; choose a new pilot path.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    output = {"scope": "Causilo two-task synthetic pilot: one query and five repeats per task",
+              "acceptance": "not_assessed_no_full_scope_or_30_percent_claim", "seed": SEED,
+              "budget": BUDGET, "repeats": REPEATS, "batch_size": BATCH_SIZE,
+              "config": vars(args), "cases": [], "queries": [], "records": [], "method_failures": []}
+    try:
+        output["phase"] = "source_verification"
+        commit = args.commit or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        output["source"] = verify_source(commit, args.source_sha256)
+        output["commit"] = output["source"]["commit"]
+        output["phase"] = "cuda_probe"
+        import torch
+        probe = {"cuda_available": torch.cuda.is_available(), "cuda_device_count": torch.cuda.device_count(),
+                 "torch_version": torch.__version__, "torch_cuda_version": torch.version.cuda,
+                 "slurm_identity_present": bool(os.environ.get("SLURM_JOB_ID")),
+                 "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES")}
+        output["runtime_probe"] = probe
+        print(json.dumps({"runtime_probe": probe}), flush=True)
+        _save(path, output)
+        output["phase"] = "allocation_receipt"
+        output.update(execution_identity("studio", args.execution_id))
+        if not probe["cuda_available"] or probe["cuda_device_count"] != 1:
+            raise RuntimeError("Pilot requires exactly one accessible allocated CUDA device.")
+        output["device"] = torch.cuda.get_device_name(0)
+        output["phase"] = "dependency_contract"
+        output["versions"] = {p: version(p) for p in ("causilo", "torch", "numpy", "pandas", "shap", "shapiq")}
+        for package, expected in (("causilo", "1.5.1"), ("shap", "0.54.1"), ("shapiq", "1.9.0")):
+            if output["versions"][package] != expected:
+                raise RuntimeError(f"Pilot requires {package}=={expected}.")
+        for task, context, labels, query in fixtures():
+            output["phase"] = f"{task}_case"
+            case = {"dataset": f"causilo_synthetic_{task}", "task": task, "status": "started",
+                    "stage": "model_setup", "context_rows": 64, "background_rows": 32,
+                    "original_columns": list(context.columns),
+                    "original_dtypes": [str(t) for t in context.dtypes],
+                    "donor_indices": list(range(32)), "query_rows": 1}
+            output["cases"].append(case)
+            torch.cuda.reset_peak_memory_stats()
+            _save(path, output)
+            prepared = predictor = None
+            try:
+                start = perf_counter()
+                if task == "regression":
+                    backend = Causilo(task, device="cuda", random_state=SEED, **MODEL_OPTIONS)
+                    predictor = Predictor(backend=backend).fit(context, labels)
+                    provenance = {"backend": "causilo", "package_version": version("causilo"),
+                                  "task": task, "device": "cuda", "seed": SEED,
+                                  "effective_options": {"device": "cuda", "random_state": SEED, **MODEL_OPTIONS},
+                                  "route": "shared Predictor/Causilo.prepare", **_verify_causilo(task)}
+                    prepared = _SharedRegression(predictor, provenance)
+                else:
+                    prepared = prepare_attribution_backend("causilo", task, context, labels,
+                        device="cuda", seed=SEED, **MODEL_OPTIONS)
+                case["model_setup_seconds"] = perf_counter() - start
+                case["model"] = prepared.provenance
+                audit_case(prepared, context.iloc[:32], query, case, output,
+                           checkpoint=lambda: _save(path, output))
+            except Exception as error:
+                case.update(status="failed", reason=f"{type(error).__name__}: {error}",
+                            traceback=traceback.format_exc())
+            case["peak_cuda_bytes"] = torch.cuda.max_memory_allocated()
+            case["process_peak_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            _save(path, output)
+            prepared = predictor = None
+            gc.collect()
+            torch.cuda.empty_cache()
+        output["phase"] = "case_summary"
+        output["status"] = "completed" if all(c["status"] == "completed" for c in output["cases"]) else "failed"
+        _save(path, output)
+        if output["status"] != "completed":
+            raise RuntimeError("Pilot contains failed cases or baseline requests; inspect saved diagnostics.")
+        print(f"Saved two-task pilot: {len(output['queries'])} exact games, {len(output['records'])} timed requests.")
+    except Exception as error:
+        output.setdefault("status", "setup_failed")
+        output["failure"] = {"phase": output.get("phase"),
+                             "reason": f"{type(error).__name__}: {error}", "traceback": traceback.format_exc()}
+        _save(path, output)
+        raise
 
 
 if __name__ == "__main__":
