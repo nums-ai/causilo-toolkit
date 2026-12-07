@@ -1,6 +1,10 @@
 """Small actual-upstream noise contracts, not dataset/model-quality evidence."""
 import argparse
 import json
+import hashlib
+from importlib.metadata import version
+import platform
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +36,12 @@ def main():
                 runs.append(first.manifest)
     result = {'scope': 'generated-120-row exact upstream noise correctness only',
               'adoption_gate': 'not_evaluated', 'runs': runs,
+              'git_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+              'versions': {p: version(p) for p in ['numpy', 'pandas', 'scipy', 'scikit-learn']},
+              'python_version': platform.python_version(), 'device': 'cpu', 'job_id': None,
+              'execution_mode': 'small CPU correctness fixture',
+              'features_sha256': hashlib.sha256(X.to_csv(index=False).encode()).hexdigest(),
+              'untouched_test_sha256': hashlib.sha256((Xt.to_csv(index=False) + yt.to_csv(index=False)).encode()).hexdigest(),
               'missing_mechanisms': ['class_dependent', 'instance_dependent']}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + '\n')
