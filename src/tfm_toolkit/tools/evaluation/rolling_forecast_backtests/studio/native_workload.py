@@ -12,6 +12,7 @@ import types
 import datasets
 import numpy as np
 import pandas as pd
+import resource
 import torch
 import fev
 from gluonts.dataset.common import ListDataset
@@ -103,11 +104,14 @@ with tempfile.TemporaryDirectory() as scratch:
     assert sorted(official_factory()[0], key=lambda w: w.inputs.key) == sorted(fev_factory()[0], key=lambda w: w.inputs.key)
     def squared_error(window, prediction):
         return {"squared_error_sum": sum((a-b)**2 for a,b in zip(window.targets, prediction.point) if a is not None)}
+    Path("/results/native-windows.json").write_text(json.dumps(
+        {"schema": 1, "windows": [asdict(w) for w in official_factory()[0]]}, allow_nan=False) + "\n")
     report = run_model_workload(official_factory, fev_factory,
         forecasts=[configured(rows) for rows in (4,8,16)], changed_forecast=configured(24),
         output_root=Path("/results/native-forecast-cache"), repetitions=5,
         sync=torch.cuda.synchronize, changed_scorer=squared_error)
 
+report["process_peak_rss_linux_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
 report["provenance"] = dict(toolkit_commit=payload["toolkit_commit"], dependencies=dependencies,
     runtime=runtime, checkpoint_sha256=digest.hexdigest(), device=torch.cuda.get_device_name(),
     seed=seed, row_budgets=[4,8,16], changed_first_row_budget=24,
