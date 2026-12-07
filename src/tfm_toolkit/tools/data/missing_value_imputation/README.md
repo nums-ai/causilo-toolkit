@@ -568,3 +568,12 @@ the CPU Studio job requests 8 GiB physical memory and a 15-minute wall limit.
 It saves raw/exported predictions, model-search trace, code/input/version identity
 and exceptions. No exception-to-zero fallback is allowed. One cold pilot is an
 intermediate preflight, not complete conventional-reference coverage or p95 evidence.
+
+HyperImpute CPU pilot job 4618 at `79dfa08` completed cleanly. Its independently
+rechecked masked NRMSE is 0.969345 on the same EgyptianSkulls/MCAR input hashes;
+raw observed preservation and finite completion pass. Cold call 5.594 seconds,
+CPU-only, two-core affinity; no warm p95 or cross-device latency claim is made.
+The [cold-reference sweep](hyperimpute_sweep.py) applies this unchanged reference
+to every pinned pair in three private two-core subprocesses, with per-call
+CPU/wall caps and a streaming failure-aware journal. Full reference quality and
+warm timing are separate milestones; the sweep cannot certify the adoption goal.

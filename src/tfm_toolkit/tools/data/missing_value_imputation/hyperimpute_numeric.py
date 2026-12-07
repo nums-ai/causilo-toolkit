@@ -28,6 +28,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input-root',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--cpu-cores',help='One or two CPU IDs within this allocation')
     parser.add_argument('--pair',default='EgyptianSkulls/MCAR')
     parser.add_argument('--missing-sha256',required=True)
     parser.add_argument('--truth-sha256',required=True)
@@ -36,7 +37,13 @@ def main():
         parser.error('Set PYTHONHASHSEED=0 before starting this reference process')
     if not hasattr(os,'sched_getaffinity'):
         parser.error('This bounded CPU reference requires Linux affinity support')
-    allowed=sorted(os.sched_getaffinity(0));bound=allowed[:2]
+    allowed=sorted(os.sched_getaffinity(0))
+    try:
+        bound=[int(v) for v in args.cpu_cores.split(',')] if args.cpu_cores else allowed[:2]
+    except ValueError:
+        parser.error('CPU IDs must be integers')
+    if not 1<=len(bound)<=2 or len(set(bound))!=len(bound) or not set(bound)<=set(allowed):
+        parser.error('Require one or two distinct CPU IDs in this allocation')
     os.sched_setaffinity(0,set(bound))
     for name in ('OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS'):
         os.environ[name]='2'
@@ -82,8 +89,9 @@ def main():
         upstream_reference_revision=manifest['upstream_revision'],
         observed_export_policy='restore_original_observed_cells')
     (args.output/'run.json').write_text(json.dumps(run,indent=2)+'\n')
-    record=dict(pair=args.pair,repeat=0,phase='cold_sweep',status='failed',input_sha256=actual,
+    record=dict(pair=args.pair,repeat=0,phase='cold_sweep',status='running',input_sha256=actual,
                 shape=list(truth.shape),masked_cells=int(mask.sum()))
+    (args.output/'records.jsonl').write_text(json.dumps(record)+'\n')
     try:
         random.seed(0);np.random.seed(0);torch.manual_seed(0)
         start=time.perf_counter()
@@ -122,7 +130,7 @@ def main():
             source_tree_sha256=hashlib.sha256(json.dumps(hashes,separators=(',',':')).encode()).hexdigest(),
             empty_prior_columns=np.flatnonzero(empty_columns).tolist(),prefilled_empty_rows=int(empty_rows.sum()),**score)
     except Exception as error:
-        record.update(error_type=type(error).__name__,error=str(error))
+        record.update(status='failed',error_type=type(error).__name__,error=str(error))
     (args.output/'records.jsonl').write_text(json.dumps(record)+'\n')
     print(json.dumps(record,indent=2))
     return 0 if record['status']=='ok' else 1
