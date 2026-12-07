@@ -1,6 +1,6 @@
 """Two-task optional-backend CUDA pilot for the existing 900-second Studio allocation.
 
-One query and five repeats per task provide model/game evidence, not full
+One query per task and configurable repeats provide model/game evidence, not full
 TabArena acceptance or a p95/30-percent speed claim. Saved coalition values
 support CPU replay without repeating model inference.
 """
@@ -107,7 +107,7 @@ class _SharedRegression:
 
 
 def _request(prepared, background, query, original_scalar, method, seed, *,
-             expected_prediction=None, batch_size=BATCH_SIZE):
+             expected_prediction=None, batch_size=BATCH_SIZE, budget=BUDGET):
     initial_requests, initial_rows = prepared.requests, prepared.scored_rows
     start = perf_counter()
     scalar = prepared.scalar_for(query)
@@ -118,13 +118,13 @@ def _request(prepared, background, query, original_scalar, method, seed, *,
     binding_requests = prepared.requests - initial_requests
     binding_rows = prepared.scored_rows - initial_rows
     values, baseline, requests, rows, elapsed = run_method(
-        scalar, background, query, method, BUDGET, batch_size, seed,
+        scalar, background, query, method, budget, batch_size, seed,
         expected_prediction=expected_prediction)
     total_ms = (perf_counter() - start) * 1000
     values = np.asarray(values, dtype=float)
     if values.shape != (len(query.columns),) or not np.isfinite(values).all() or not np.isfinite(baseline):
         raise ValueError("Warm request returned invalid attribution values/baseline.")
-    return {"method": method, "budget": BUDGET, "seed": seed, "values": values.tolist(),
+    return {"method": method, "budget": budget, "seed": seed, "values": values.tolist(),
             "baseline": float(baseline), "requests": prepared.requests - initial_requests,
             "scored_rows": prepared.scored_rows - initial_rows,
             "game_requests": requests, "game_scored_rows": rows,
@@ -133,7 +133,7 @@ def _request(prepared, background, query, original_scalar, method, seed, *,
 
 
 def audit_case(prepared, background, query, case, output, checkpoint=lambda: None, *,
-               batch_size=BATCH_SIZE):
+               batch_size=BATCH_SIZE, budget=BUDGET, repeats=REPEATS):
     """Exercise actual game contracts; run_method imports optional baselines lazily."""
     dataset = case["dataset"]
     case["stage"] = "original_prediction_and_mixed_mask_contract"
@@ -179,12 +179,12 @@ def audit_case(prepared, background, query, case, output, checkpoint=lambda: Non
     for method in METHODS:
         try:
             warmup = _request(prepared, background, query, scalar, method, SEED,
-                              expected_prediction=prediction, batch_size=batch_size)
+                              expected_prediction=prediction, batch_size=batch_size, budget=budget)
             case.setdefault("warmup_costs", []).append({k: warmup[k] for k in
                 ("method", "requests", "scored_rows", "elapsed_ms")})
-            for repeat in range(REPEATS):
+            for repeat in range(repeats):
                 record = _request(prepared, background, query, scalar, method, SEED + repeat,
-                                  expected_prediction=prediction, batch_size=batch_size)
+                                  expected_prediction=prediction, batch_size=batch_size, budget=budget)
                 record.update(dataset=dataset, backend=case.get("backend", "causilo"), task=case["task"],
                               query=0, repeat=repeat, audit="exact", prediction=prediction,
                               class_index=scalar.class_index, class_label=scalar.class_label,
@@ -192,7 +192,7 @@ def audit_case(prepared, background, query, case, output, checkpoint=lambda: Non
                 output["records"].append(record)
         except Exception as error:
             output["method_failures"].append({"dataset": dataset, "method": method,
-                "budget": BUDGET, "reason": f"{type(error).__name__}: {error}",
+                "budget": budget, "reason": f"{type(error).__name__}: {error}",
                 "traceback": traceback.format_exc()})
         checkpoint()
     case["status"] = ("completed_with_method_failures" if any(
@@ -213,6 +213,8 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--backend", choices=tuple(BACKEND_PROFILES), default="causilo")
     parser.add_argument("--backend-options", default="{}", help="JSON overriding the selected smoke profile")
+    parser.add_argument("--budget", type=int, default=BUDGET)
+    parser.add_argument("--repeats", type=int, default=REPEATS)
     parser.add_argument("--batch-size", type=int, default=BATCH_SIZE,
                         help="Maximum requested rows per game call; use 1 for initial singleton audits")
     parser.add_argument("--commit")
@@ -225,6 +227,8 @@ def main():
         options = _backend_options(args.backend, args.backend_options)
     except (ValueError, TypeError) as error:
         parser.error(str(error))
+    if args.budget < 1 or args.repeats < 1:
+        parser.error("budget and repeats must be positive")
     if args.batch_size < 1:
         parser.error("batch-size must be positive")
     if args.native_batch_rows is not None and args.native_batch_rows < 1:
@@ -233,10 +237,10 @@ def main():
     if path.exists():
         parser.error("Output exists; choose a new pilot path.")
     path.parent.mkdir(parents=True, exist_ok=True)
-    output = {"scope": f"{args.backend} two-task synthetic pilot: one query and five repeats per task",
+    output = {"scope": f"{args.backend} two-task synthetic pilot: one query and {args.repeats} repeats per task at budget {args.budget}",
               "backend": args.backend,
               "acceptance": "not_assessed_no_full_scope_or_30_percent_claim", "seed": SEED,
-              "budget": BUDGET, "repeats": REPEATS, "batch_size": args.batch_size,
+              "budget": args.budget, "repeats": args.repeats, "batch_size": args.batch_size,
               "config": vars(args), "cases": [], "queries": [], "records": [], "method_failures": []}
     try:
         output["phase"] = "source_verification"
@@ -302,7 +306,8 @@ def main():
                 case["model_setup_seconds"] = perf_counter() - start
                 case["model"] = prepared.provenance
                 audit_case(prepared, context.iloc[:32], query, case, output,
-                           checkpoint=lambda: _save(path, output), batch_size=args.batch_size)
+                           checkpoint=lambda: _save(path, output), batch_size=args.batch_size,
+                           budget=args.budget, repeats=args.repeats)
             except Exception as error:
                 case.update(status="failed", reason=f"{type(error).__name__}: {error}",
                             traceback=traceback.format_exc())

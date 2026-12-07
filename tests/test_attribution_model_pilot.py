@@ -137,11 +137,12 @@ class GenericPilotTests(unittest.TestCase):
                 get_device_name=lambda i: "stub CUDA", reset_peak_memory_stats=lambda: None,
                 max_memory_allocated=lambda: 0, empty_cache=lambda: None))
         argv = ["pilot", "--backend", backend, "--batch-size", "1", "--commit", "a" * 40,
-                "--output", str(output)]
+                "--output", str(output), "--budget", "16", "--repeats", "1"]
         if fixed is not None:
             argv += ["--native-batch-rows", str(fixed)]
-        def audit(prepared, background, query, case, payload, checkpoint, *, batch_size):
+        def audit(prepared, background, query, case, payload, checkpoint, *, batch_size, budget, repeats):
             self.assertEqual(batch_size, 1)
+            self.assertEqual((budget, repeats), (16, 1))
             self.assertEqual(case["backend"], backend)
             self.assertTrue(case["dataset"].startswith(backend + "_synthetic_"))
             case["status"] = "completed"
@@ -179,10 +180,42 @@ class GenericPilotTests(unittest.TestCase):
                 self.assertEqual(output["backend"], backend)
                 self.assertIn(backend, output["scope"])
                 self.assertEqual(output["batch_size"], 1)
+                self.assertEqual((output["budget"], output["repeats"]), (16, 1))
+                self.assertIn("1 repeats per task at budget 16", output["scope"])
                 self.assertEqual(len(output["cases"]), 2)
                 package = pilot.BACKEND_PACKAGES[backend][0]
                 self.assertIn(package, output["versions"])
             self.run_main_stub(directory, "causilo", fixed=None)
+
+    def test_invalid_workload_controls_are_rejected_before_setup(self):
+        for flag, value in (("--budget", "0"), ("--budget", "-1"),
+                            ("--repeats", "0"), ("--repeats", "-1")):
+            with self.subTest(flag=flag, value=value), patch.object(sys, "argv", [
+                    "pilot", "--output", "unused.json", flag, value]), \
+                    patch.object(pilot, "verify_source") as source, \
+                    patch("sys.stderr"), self.assertRaises(SystemExit) as error:
+                pilot.main()
+            self.assertEqual(error.exception.code, 2)
+            source.assert_not_called()
+
+    def test_audit_propagates_budget_repeat_count_and_failure_evidence(self):
+        context = pd.DataFrame({"x": [0., 1.]})
+        query = pd.DataFrame({"x": [2.]})
+        prepared = PreparedAttributionBackend("regression", context.columns, lambda f: f.x)
+        case = {"dataset": "small", "task": "regression", "backend": "tabpfn"}
+        output = {"queries": [], "records": [], "method_failures": []}
+        def method(scalar, background, query, method, budget, batch_size, seed, *, expected_prediction):
+            self.assertEqual((budget, batch_size), (16, 1))
+            if method == "shapiq":
+                raise ImportError("stub unavailable")
+            return np.array([1.5]), .5, 0, 0, .001
+        with patch.object(pilot, "run_method", side_effect=method) as run:
+            pilot.audit_case(prepared, context, query, case, output, batch_size=1, budget=16, repeats=1)
+        self.assertEqual(run.call_count, 7)  # Three warmup+request pairs; one failed warmup.
+        self.assertEqual(len(output["records"]), 3)
+        self.assertEqual({r["repeat"] for r in output["records"]}, {0})
+        self.assertEqual({r["budget"] for r in output["records"]}, {16})
+        self.assertEqual(output["method_failures"][0]["budget"], 16)
 
     def test_tabpfn_checkpoint_resolution_occurs_only_after_runtime_checks(self):
         with tempfile.TemporaryDirectory() as directory:
