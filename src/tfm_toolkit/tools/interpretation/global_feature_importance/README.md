@@ -149,7 +149,10 @@ assigns disjoint official splits to the eight visible GPUs and saves each
 split, per-shard logs and a verified aggregate report under the result mount.
 A successful process exit alone does not establish benchmark coverage or
 acceptance. Inspect the report for missing or failed splits and every
-comparison threshold.
+comparison threshold. For an independent CPU audit, fetch shards from one
+completed Pool request. Save `nums status --json REQUEST_ID` alongside the
+artifacts and pass its path as `report --verify-predictions --pool-status FILE`.
+This records and checks the run's scheduler job and committed source revision.
 
 ### Measured results
 

@@ -100,7 +100,27 @@ def _paired_summary(datasets, comparator):
     return result
 
 
-def summarize(splits, directories: list[Path], verify_predictions: bool = False):
+def _completed_pool_receipt(status: dict) -> dict:
+    """Read only completion and source provenance from NUMS status JSON."""
+    summary = status.get("summary", {})
+    commit = summary.get("commit", "")
+    if (
+        status.get("action") != "status" or not status.get("terminal")
+        or status.get("state") != "COMPLETED"
+        or str(status.get("exit_code")) not in {"0", "0:0"}
+        or not status.get("run") or not status.get("job_id")
+        or len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit)
+    ):
+        raise ValueError("Expected NUMS status JSON from a successfully completed Pool run.")
+    return {"request_id": status["run"], "job_id": str(status["job_id"]), "git_commit": commit}
+
+
+def summarize(
+    splits, directories: list[Path], verify_predictions: bool = False, *, pool_status: dict | None = None
+):
+    receipt = _completed_pool_receipt(pool_status) if pool_status is not None else None
+    if receipt and not verify_predictions:
+        raise ValueError("Verify saved predictions when attaching a Pool receipt.")
     official = {split.key: split for split in splits}
     by_backend = defaultdict(dict)
     for directory in directories:
@@ -124,7 +144,21 @@ def summarize(splits, directories: list[Path], verify_predictions: bool = False)
                 raise ValueError(f"Unexpected split status in {path}.")
             if verify_predictions and record["status"] == "ok":
                 _verify_evidence(record, path)
+            if receipt:
+                execution = record["execution"]
+                if (
+                    execution["git_commit"] != receipt["git_commit"]
+                    or str(execution["slurm_job_id"] or receipt["job_id"]) != receipt["job_id"]
+                    or execution.get("git_source") == "checkout"
+                ):
+                    raise ValueError(f"{path} does not match the submitted Pool source archive.")
+                # Earlier container runs had no .git, which made the checkout
+                # probe report dirty despite NUMS shipping only committed files.
+                execution["git_dirty"] = False
+                execution["slurm_job_id"] = receipt["job_id"]
             by_backend[backend][key] = record
+    if receipt and len(by_backend) != 1:
+        raise ValueError("A Pool receipt applies to one backend and one run per report.")
     result = {
         "manifest_sha256": MANIFEST_SHA256,
         "official_splits": len(official),
@@ -134,6 +168,8 @@ def summarize(splits, directories: list[Path], verify_predictions: bool = False)
         "bootstrap_resamples": BOOTSTRAP_RESAMPLES,
         "backends": {},
     }
+    if receipt:
+        result["pool_receipt"] = receipt
     for backend in ("causilo", "kumo", "tabpfn"):
         records = by_backend[backend]
         config_ids = {record["config_sha256"] for record in records.values()}

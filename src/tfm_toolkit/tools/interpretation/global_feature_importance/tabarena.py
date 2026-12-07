@@ -402,12 +402,17 @@ def main():
     report = modes.add_parser("report")
     report.add_argument("inputs", type=Path, nargs="+")
     report.add_argument("--verify-predictions", action="store_true")
+    report.add_argument("--pool-status", type=Path, help="Attach saved NUMS status JSON for these results.")
     args = parser.parse_args()
     splits = load_manifest(args.manifest)
     if args.command == "report":
         from .tabarena_report import summarize
 
-        print(json.dumps(summarize(splits, args.inputs, args.verify_predictions), indent=2))
+        pool_status = json.loads(args.pool_status.read_text()) if args.pool_status else None
+        print(json.dumps(
+            summarize(splits, args.inputs, args.verify_predictions, pool_status=pool_status),
+            indent=2,
+        ))
         return
     if not 0 <= args.shard < args.shards:
         parser.error("--shard must be between 0 and --shards - 1")
