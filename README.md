@@ -68,6 +68,12 @@ expected outputs, and verified results.
 | [Per-Query Context Selection](src/tfm_toolkit/tools/context/per_query_context_selection/README.md) | You want each query to use a fixed budget of nearby labeled rows. | Implemented. Offline example and benchmark available. |
 | [Time-Series Forecasting Context](src/tfm_toolkit/tools/context/time_series_forecasting_context/README.md) | You want to turn timestamped history into TFM context and query rows for a forecast horizon. | Proposal. |
 
+### Complete data
+
+| Tool | Use it when | Status |
+| --- | --- | --- |
+| [Missing Value Imputation](src/tfm_toolkit/tools/data/missing_value_imputation/README.md) | You need completed numeric and categorical predictor tables using training-only context. | First implementation; full evaluation pending. |
+
 ### Understand predictions
 
 | Tool | Use it when | Status |
