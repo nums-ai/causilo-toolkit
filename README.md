@@ -1,3 +1,3 @@
 # Causilo Toolkit
 
-A collection of tools built around Causilo. More to come.
+An open-source toolkit for working with Causilo.
