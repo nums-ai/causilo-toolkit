@@ -4,7 +4,7 @@ Arrow is optional and imported only when opening a sink/reader. Rows, scores and
 Parquet footer metadata are bounded by batches and rotating parts; the caller's
 one Window/Forecast remains caller-owned. An 8 MiB SQLite index rejects duplicate
 forecast-window identities and supplies typed, append-order-independent digest
-ordering. No history or complete forecast tensor collection is retained.
+ordering. No history or complete forecast tensor collection is retained in memory.
 """
 
 from collections.abc import Mapping
@@ -14,6 +14,7 @@ import json
 from itertools import chain
 import os
 from pathlib import Path
+import re
 import sqlite3
 import tempfile
 
@@ -22,7 +23,7 @@ from .replay import Forecast, ForecastSpec, Window
 
 
 COMMIT_MARKER = "COMMITTED"
-FORMAT = "tfm-rolling-output-v1"
+FORMAT = "tfm-rolling-output-v2"
 _PART_BATCHES = 128
 _KEY_COLUMNS = "forecast_id, configuration, series_id, target, origin"
 
@@ -127,8 +128,10 @@ class StreamingOutputSink:
                 series_id TEXT NOT NULL, target TEXT NOT NULL, origin INTEGER NOT NULL,
                 rows_digest TEXT, scores_digest TEXT, tensors_digest TEXT,
                 row_count INTEGER, horizon INTEGER, target_nulls INTEGER,
+                tensor_json TEXT NOT NULL,
                 PRIMARY KEY (forecast_id, configuration, series_id, target, origin)
             ) WITHOUT ROWID""")
+            self._index.execute("PRAGMA user_version=2")
         except BaseException:
             self.abort()
             raise
@@ -202,10 +205,13 @@ class StreamingOutputSink:
                         series_id=x.series_id, target=x.target, origin=x.origin)
             score = dict(base, metrics=safe_metrics)
             score_digest = _value_digest(score)
-            tensor_digest = _value_digest(dict(forecast_id=identity, window_key=x.key,
-                forecast=dict(point=prediction.point, quantiles=prediction.quantiles)))
+            tensor_json = json.dumps(dict(forecast_id=identity, window_key=x.key,
+                forecast=dict(point=prediction.point, quantiles=prediction.quantiles)),
+                sort_keys=True, separators=(",", ":"), allow_nan=False, default=_scalar)
+            tensor_digest = sha256(tensor_json.encode()).hexdigest()
             try:
-                self._index.execute(f"INSERT INTO windows ({_KEY_COLUMNS}) VALUES (?, ?, ?, ?, ?)", key)
+                self._index.execute(f"INSERT INTO windows ({_KEY_COLUMNS}, tensor_json) VALUES (?, ?, ?, ?, ?, ?)",
+                                    (*key, tensor_json))
             except sqlite3.IntegrityError as error:
                 raise ValueError(f"Duplicate forecast window: {key}") from error
             row_digest = sha256(b"[")
@@ -300,11 +306,11 @@ class StreamingOutputSink:
                 schemas={name: [dict(name=f.name, type=str(f.type), nullable=f.nullable) for f in schema]
                          for name, schema in self._schemas.items()},
                 score_metrics_encoding="canonical JSON using model_workload nonfinite policy",
-                tensor_encoding="per-window canonical public forecast payload; tensors are not retained in memory",
+                tensor_encoding="canonical public forecast JSON retained per-window in the disk index; float64 JSON round trip",
                 parquet=dict(compression="zstd", use_dictionary=True, batch_rows=self.batch_rows,
                              max_row_groups_per_part=_PART_BATCHES),
                 max_buffered_records=deepcopy(self._max_buffered),
-                sqlite=dict(cache_size_KiB=8192, temp_store="FILE", mmap_size=0, without_rowid=True),
+                sqlite=dict(schema_version=2, cache_size_KiB=8192, temp_store="FILE", mmap_size=0, without_rowid=True),
                 versions=dict(pyarrow=self._pa.__version__, sqlite=sqlite3.sqlite_version))
             with tempfile.NamedTemporaryFile("w", dir=self.destination, prefix=".pending-", delete=False) as stream:
                 pending = Path(stream.name)
@@ -368,3 +374,93 @@ def iter_committed_rows(destination, *, batch_rows=2048, verify_files=True):
 def iter_committed_scores(destination, *, batch_rows=2048, verify_files=True):
     """Stream public per-window score dictionaries, decoding canonical metrics."""
     return _iter_table(destination, "scores", batch_rows=batch_rows, verify_files=verify_files)
+
+
+class CommittedForecastReader:
+    """Read frozen tensors by typed window key without models or Arrow scans.
+
+    Default construction checks every physical file against COMMITTED, including
+    the index. ``verify_files=False`` is only appropriate for the writer's just-
+    finished, trusted timed path. Every lookup still checks the stored canonical
+    tensor SHA, specification/key binding, and requested horizon. Missing keys
+    return None; malformed or corrupted records raise. Existing v1 outputs are
+    intentionally unsupported; new sinks use v2 without in-place migration.
+    """
+
+    def __init__(self, destination, *, verify_files=True):
+        self.destination = Path(destination).absolute()
+        self.manifest = read_committed_manifest(self.destination, verify_files=verify_files)
+        entries = [item for item in self.manifest["files"] if item["path"] == "index.sqlite"]
+        if len(entries) != 1 or self.manifest.get("sqlite", {}).get("schema_version") != 2:
+            raise ValueError("Committed output lacks a v2 frozen-forecast index.")
+        path = self.destination / "index.sqlite"
+        if not path.is_file() or path.is_symlink():
+            raise ValueError("Committed frozen-forecast index is missing or is a symlink.")
+        self._index = None
+        try:
+            self._index = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+            self._index.execute("PRAGMA query_only=ON")
+            self._index.execute("PRAGMA cache_size=-8192")
+            self._index.execute("PRAGMA temp_store=FILE")
+            self._index.execute("PRAGMA mmap_size=0")
+            if self._index.execute("PRAGMA user_version").fetchone()[0] != 2:
+                raise ValueError("Committed frozen-forecast index schema differs.")
+            self._index.execute(f"SELECT {_KEY_COLUMNS}, tensor_json, tensors_digest, horizon FROM windows LIMIT 0")
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        if self._index is None:
+            raise RuntimeError("Committed forecast reader is closed.")
+        return self
+
+    def __exit__(self, kind, value, traceback):
+        self.close()
+        return False
+
+    def close(self):
+        if self._index is not None:
+            self._index.close()
+            self._index = None
+
+    @staticmethod
+    def _key(spec_or_id, window_key, horizon):
+        identity = forecast_id(spec_or_id) if isinstance(spec_or_id, ForecastSpec) else spec_or_id
+        if not isinstance(identity, str) or re.fullmatch(r"[0-9a-f]{64}", identity) is None:
+            raise ValueError("Use a ForecastSpec or its canonical forecast_id.")
+        if (not isinstance(window_key, (tuple, list)) or len(window_key) != 4
+                or any(not isinstance(value, str) or not value for value in window_key[:3])
+                or type(window_key[3]) is not int or not -(1 << 63) <= window_key[3] < (1 << 63)):
+            raise ValueError("Window key must be (configuration, series_id, target, int64 origin).")
+        if type(horizon) is not int or horizon < 1:
+            raise ValueError("Forecast horizon must be a positive integer.")
+        return (identity, *window_key)
+
+    def get(self, spec_or_id, window_key, horizon):
+        if self._index is None:
+            raise RuntimeError("Committed forecast reader is closed.")
+        key = self._key(spec_or_id, window_key, horizon)
+        record = self._index.execute("""SELECT tensor_json, tensors_digest, horizon FROM windows
+            WHERE forecast_id=? AND configuration=? AND series_id=? AND target=? AND origin=?""", key).fetchone()
+        if record is None:
+            return None
+        encoded, checksum, stored_horizon = record
+        if type(stored_horizon) is not int or stored_horizon != horizon:
+            raise ValueError("Requested horizon differs from the committed forecast.")
+        if not isinstance(encoded, str) or sha256(encoded.encode()).hexdigest() != checksum:
+            raise ValueError("Committed frozen tensor checksum differs.")
+        try:
+            payload = json.loads(encoded)
+            if (not isinstance(payload, dict) or set(payload) != {"forecast_id", "window_key", "forecast"}
+                    or self._key(payload["forecast_id"], payload["window_key"], horizon) != key
+                    or _json(payload) != encoded):
+                raise ValueError("Committed frozen tensor key or canonical encoding differs.")
+            values = payload["forecast"]
+            if not isinstance(values, dict) or set(values) != {"point", "quantiles"}:
+                raise ValueError("Committed frozen tensor schema differs.")
+            prediction = Forecast(**values)
+            prediction.validate(horizon)
+        except (KeyError, TypeError, OverflowError, json.JSONDecodeError) as error:
+            raise ValueError("Invalid committed frozen forecast tensor.") from error
+        return prediction

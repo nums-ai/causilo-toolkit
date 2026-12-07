@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -193,6 +194,86 @@ class StreamingSinkTests(unittest.TestCase):
         first = output.finish()
         first["counts"]["rows"] = -1
         self.assertEqual(output.finish()["counts"]["rows"],20)
+
+    def test_frozen_reader_preserves_float64_bits_is_read_only_and_needs_no_models_or_arrow_scan(self):
+        path = self.root / "frozen"
+        value = window(timestamps=(11,12,13),targets=(4.,None,5.))
+        point = (.10000000000000002,-0.0,1.2345678901234567e100)
+        frozen = Forecast(point, ((.1,point),(.5,point),(.9,point)))
+        with sink_module.StreamingOutputSink(path,batch_rows=2) as output:
+            output.append(value,self.spec,frozen,{})
+            manifest = output.finish()
+        fingerprints = {item["path"]:sha256((path / item["path"]).read_bytes()).hexdigest() for item in manifest["files"]}
+        with patch.object(sink_module,"_arrow",side_effect=AssertionError("No Arrow scan allowed")), \
+                patch.dict("sys.modules",torch=None,causilo=None,sdm=None,tabpfn=None):
+            with sink_module.CommittedForecastReader(path) as reader:
+                loaded = reader.get(self.spec,value.inputs.key,3)
+                self.assertEqual(loaded,frozen)
+                self.assertEqual(reader.get(forecast_id(self.spec),value.inputs.key,3),frozen)
+                self.assertEqual([struct.pack(">d",v) for v in loaded.point], [struct.pack(">d",v) for v in point])
+                with self.assertRaises(sqlite3.OperationalError):
+                    reader._index.execute("DELETE FROM windows")
+        for name,digest in fingerprints.items():
+            self.assertEqual(sha256((path / name).read_bytes()).hexdigest(),digest)
+        with self.assertRaisesRegex(RuntimeError,"closed"):
+            reader.get(self.spec,value.inputs.key,3)
+
+    def test_frozen_reader_missing_keys_horizon_and_source_key_validation(self):
+        path = self.root / "lookup"
+        self.write(path,[window()])
+        with sink_module.CommittedForecastReader(path) as reader:
+            self.assertIsNone(reader.get(ForecastSpec("fixture:native","1","other"),window().inputs.key,2))
+            self.assertIsNone(reader.get(self.spec,("other/D/short","series","target",2),2))
+            self.assertIsNone(reader.get(self.spec,("fixture/D/short","other","target",2),2))
+            with self.assertRaisesRegex(ValueError,"horizon differs"):
+                reader.get(self.spec,window().inputs.key,1)
+            for identity,key,horizon in (("invalid",window().inputs.key,2),
+                    (self.spec,("fixture/D/short","series","target",True),2),
+                    (self.spec,("fixture/D/short","series","target",1 << 63),2),
+                    (self.spec,("fixture/D/short","series"),2),
+                    (self.spec,window().inputs.key,0)):
+                with self.subTest(key=key,horizon=horizon), self.assertRaises(ValueError):
+                    reader.get(identity,key,horizon)
+
+    def test_frozen_reader_default_index_checksum_and_per_lookup_payload_checksum(self):
+        path = self.root / "tensor-tamper"
+        self.write(path,[window()])
+        with sqlite3.connect(path / "index.sqlite") as index:
+            index.execute("UPDATE windows SET tensor_json=tensor_json || ' '")
+        with self.assertRaisesRegex(ValueError,"checksum differs: index.sqlite"):
+            sink_module.CommittedForecastReader(path)
+        with sink_module.CommittedForecastReader(path,verify_files=False) as reader:
+            with self.assertRaisesRegex(ValueError,"tensor checksum differs"):
+                reader.get(self.spec,window().inputs.key,2)
+
+    def test_frozen_reader_revalidates_payload_key_and_forecast_shape_even_with_matching_record_hash(self):
+        for change in ("key","shape"):
+            path = self.root / change
+            self.write(path,[window()])
+            with sqlite3.connect(path / "index.sqlite") as index:
+                payload = json.loads(index.execute("SELECT tensor_json FROM windows").fetchone()[0])
+                if change == "key":
+                    payload["window_key"][1] = "other-source"
+                else:
+                    payload["forecast"]["point"] = [1.]
+                encoded = json.dumps(payload,sort_keys=True,separators=(",",":"),allow_nan=False)
+                index.execute("UPDATE windows SET tensor_json=?, tensors_digest=?",(encoded,sha256(encoded.encode()).hexdigest()))
+            with sink_module.CommittedForecastReader(path,verify_files=False) as reader:
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    reader.get(self.spec,window().inputs.key,2)
+
+    def test_frozen_reader_rejects_missing_marker_or_wrong_index_schema(self):
+        path = self.root / "missing-marker"
+        self.write(path,[window()])
+        (path / sink_module.COMMIT_MARKER).unlink()
+        with self.assertRaisesRegex(ValueError,"COMMITTED"):
+            sink_module.CommittedForecastReader(path)
+        path = self.root / "bad-schema"
+        self.write(path,[window()])
+        with sqlite3.connect(path / "index.sqlite") as index:
+            index.execute("PRAGMA user_version=1")
+        with self.assertRaisesRegex(ValueError,"index schema differs"):
+            sink_module.CommittedForecastReader(path,verify_files=False)
 
 
 if __name__ == "__main__":
