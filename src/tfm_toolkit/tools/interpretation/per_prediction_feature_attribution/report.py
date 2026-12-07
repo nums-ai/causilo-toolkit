@@ -30,6 +30,38 @@ def _vector(value, width, label):
     return values
 
 
+def _cost_complete(cost):
+    if not isinstance(cost, dict):
+        return False
+    for field in ("requests", "scored_rows"):
+        value = cost.get(field)
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            return False
+    elapsed = cost.get("elapsed_seconds")
+    return (isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool)
+            and np.isfinite(elapsed) and elapsed > 0)
+
+
+def _accumulate_cost(cell, label, cost, *, prefer_native=False):
+    if not isinstance(cost, dict):
+        return
+    totals = cell.setdefault(label, {})
+    for field in ("requests", "scored_rows", "elapsed_seconds"):
+        source = f"native_{field}" if prefer_native and f"native_{field}" in cost else field
+        value = cost.get(source)
+        valid = (isinstance(value, (int, float)) and not isinstance(value, bool)
+                 and np.isfinite(value) and value >= 0)
+        if field != "elapsed_seconds":
+            valid = valid and isinstance(value, int)
+        if valid:
+            totals[field] = totals.get(field, 0) + value
+    if prefer_native:
+        for field in ("requests", "scored_rows"):
+            value = cost.get(f"game_{field}", cost.get(field))
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                totals[f"game_{field}"] = totals.get(f"game_{field}", 0) + value
+
+
 def _check_cached_oracle(query, expected):
     cached = query.get("oracle_values")
     if cached is not None:
@@ -56,6 +88,7 @@ def _oracle(query, width):
     recomputed = []
     expected = None
     baseline = None
+    reference_cost_complete = True
     original = float(query["prediction"])
     if not np.isfinite(original):
         raise ValueError("Saved original prediction must be finite.")
@@ -82,14 +115,19 @@ def _oracle(query, width):
             raise ValueError("Reference residuals disagree with saved endpoints and vectors.")
         if not np.allclose(residuals, 0., rtol=0., atol=1e-6 + 1e-5 * abs(original)):
             raise ValueError("Reference vectors do not reconstruct the original prediction.")
+        stage_cost_complete = _cost_complete(stage)
+        reference_cost_complete = reference_cost_complete and stage_cost_complete
         agreement = reference_agreement(vectors)
-        recomputed.append({"budget": stage["budget"], "seeds": list(REFERENCE_SEEDS), **agreement})
+        recomputed.append({"budget": stage["budget"], "seeds": list(REFERENCE_SEEDS),
+                           "cost_evidence_complete": stage_cost_complete, **agreement})
         if agreement["converged"]:
             expected = np.mean(vectors, axis=0)
             break
     _check_cached_oracle(query, expected)
     return expected, {"verified": expected is not None,
                       "reference_attempted": bool(history), "history": recomputed,
+                      "reference_protocol_complete": expected is not None or len(recomputed) == len(REFERENCE_BUDGETS),
+                      "reference_cost_evidence_complete": bool(recomputed) and reference_cost_complete,
                       **({"baseline": baseline} if baseline is not None else {}),
                       "reason": None if expected is not None else "missing_or_nonconverged_reference"}
 
@@ -117,9 +155,45 @@ def _active_datasets(run):
             active.add(item["dataset"])
         elif selected is None and item.get("status") == "not_run":
             active.add(item["dataset"])
-    for field in ("queries", "records", "method_failures"):
+    for field in ("queries", "records", "method_failures", "warmups"):
         active.update(item["dataset"] for item in run.get(field, []))
     return active
+
+
+def _full_width_local_coverage(cells, records):
+    required = {(query, repeat) for query in range(QUERIES) for repeat in range(REPEATS)}
+    groups = {}
+    for record in records:
+        if record["audit"] == "full_width" and record["repeat"] < REPEATS:
+            key = record["backend"], record["dataset"], record["method"], record["budget"]
+            groups.setdefault(key, []).append(record)
+    output = []
+    for cell in cells:
+        converged = set(cell["verified_oracle_queries"])
+        methods = {}
+        for method in ("permutation", "shap", "shapiq"):
+            points = []
+            for (backend, dataset, selected_method, budget), rows in groups.items():
+                if (backend, dataset, selected_method) != (cell["backend"], cell["dataset"], method):
+                    continue
+                if {(r["query"], r["repeat"]) for r in rows} != required:
+                    continue
+                scored = [r for r in rows if r["query"] in converged
+                          and r.get("reference_converged") and all(field in r for field in
+                              ("normalized_l1", "absolute_l1", "top3_ndcg"))]
+                points.append({"budget": budget, "timed_requests": len(rows),
+                    "fidelity_scored_requests": len(scored),
+                    "required_fidelity_scored_requests": len(converged) * REPEATS,
+                    "fidelity_complete_on_converged_queries": len(scored) == len(converged) * REPEATS,
+                    "warm_single_row_p95_ms": float(np.percentile([r["elapsed_ms"] for r in rows], 95)),
+                    "requests": sum(r["requests"] for r in rows),
+                    "scored_rows": sum(r["scored_rows"] for r in rows)})
+            methods[method] = {"complete_local_operating_points": sorted(points, key=lambda p: p["budget"]),
+                "complete_timing_coverage": bool(points),
+                "complete_converged_fidelity_coverage": any(p["fidelity_complete_on_converged_queries"] for p in points)}
+        output.append({"dataset": cell["dataset"], "required_timed_tuples_per_method": len(required),
+                       "converged_reference_queries": len(converged), "methods": methods})
+    return output
 
 
 def build_report(runs, manifest_path=None):
@@ -132,7 +206,8 @@ def build_report(runs, manifest_path=None):
              "task_id": int(row["task_id_str"]), "original_features": int(row["num_features"]),
              "audit": "exact" if int(row["num_features"]) <= 10 else "full_width",
              "status": "absent", "finite_candidate_queries": [], "verified_oracle_queries": [],
-             "reference_attempted_queries": [], "invalid_records": [], "method_failures": []}
+             "reference_attempted_queries": [], "reference_protocol_complete_queries": [],
+             "complete_oracle_cost_queries": [], "invalid_records": [], "method_failures": []}
              for backend in BACKENDS for name, row in by_name.items()}
     active_cells, query_keys, timing_keys = set(), set(), set()
     scored_records, verified_queries, input_receipts = [], {}, []
@@ -140,6 +215,8 @@ def build_report(runs, manifest_path=None):
         backend = run.get("config", {}).get("backend")
         if backend not in BACKENDS:
             raise ValueError("Each input must identify a supported backend in config.backend.")
+        if (run.get("config", {}).get("oracle_only") is True or run.get("scope") == "oracle_collection") and run.get("records"):
+            raise ValueError("Declared oracle-only shards cannot contain timed records.")
         active = _active_datasets(run)
         if active - set(by_name):
             raise ValueError("Shard contains a dataset outside the pinned manifest.")
@@ -159,7 +236,8 @@ def build_report(runs, manifest_path=None):
                 # Preserve setup, memory, model, split and failure receipts,
                 # without treating their presence as independent verification.
                 saved_fields = ("status", "queries_completed", "model_setup_seconds", "model", "data",
-                                "reason", "game_parity", "process_peak_rss_kib", "peak_cuda_bytes")
+                                "reason", "game_parity", "process_peak_rss_kib", "peak_cuda_bytes",
+                                "attribution_endpoint_totals")
                 cells[backend, name].update({k: item[k] for k in saved_fields if k in item})
         input_receipts.append({"shard": shard, "backend": backend, "scope": run.get("scope"),
                                "commit": run.get("commit"), "job_id": run.get("job_id"),
@@ -179,21 +257,34 @@ def build_report(runs, manifest_path=None):
             prediction = float(query["prediction"])
             if not np.isfinite(prediction):
                 raise ValueError("Saved original prediction must be finite.")
+            evidence["oracle_cost_evidence_complete"] = (_cost_complete(query.get("oracle_cost"))
+                and (cell["audit"] == "exact" or evidence.get("reference_cost_evidence_complete", False)))
             verified_queries[key] = (expected, prediction, evidence)
             if evidence["verified"]:
                 cell["verified_oracle_queries"].append(position)
             if evidence.get("reference_attempted"):
                 cell["reference_attempted_queries"].append(position)
+            if evidence.get("reference_protocol_complete"):
+                cell["reference_protocol_complete_queries"].append(position)
+            if evidence["oracle_cost_evidence_complete"]:
+                cell["complete_oracle_cost_queries"].append(position)
             cell.setdefault("oracle_evidence", []).append({"query": position, **evidence})
-            for cost_name, cost in (("oracle_cost", query.get("oracle_cost")),
-                                    ("parity_cost", query.get("game_parity"))):
-                if cost:
-                    totals = cell.setdefault(cost_name, {})
-                    for field in ("requests", "scored_rows", "elapsed_seconds"):
-                        if field in cost:
-                            totals[field] = totals.get(field, 0) + cost[field]
+            for cost_name in ("oracle_cost", "initial_prediction_cost", "repeated_query_parity_cost"):
+                _accumulate_cost(cell, cost_name, query.get(cost_name))
+            _accumulate_cost(cell, "parity_cost", query.get("game_parity"), prefer_native=True)
         for failure in run.get("method_failures", []):
             cells[backend, failure["dataset"]]["method_failures"].append(failure)
+        for warmup in run.get("warmups", []):
+            cell = cells[backend, warmup["dataset"]]
+            totals = cell.setdefault("warmup_cost", {"warmup_attempts": 0, "completed_warmups": 0, "failed_warmups": 0})
+            totals["warmup_attempts"] += 1
+            if warmup.get("status") in ("completed", "failed"):
+                totals[f"{warmup['status']}_warmups"] += 1
+            _accumulate_cost(cell, "warmup_cost", warmup)
+            for field in ("elapsed_ms", "game_requests", "game_scored_rows", "attribution_ms"):
+                value = warmup.get(field)
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and np.isfinite(value) and value >= 0:
+                    totals[field] = totals.get(field, 0) + value
         for record in run.get("records", []):
             name = record["dataset"]
             if record.get("backend") != backend:
@@ -222,16 +313,20 @@ def build_report(runs, manifest_path=None):
                              requests=_position(record["requests"], "request count"),
                              scored_rows=_position(record["scored_rows"], "scored-row count"),
                              residual=float(prediction - baseline - values.sum()))
+                if clean["requests"] <= 0 or clean["scored_rows"] <= 0:
+                    raise ValueError("Live requests and scored rows must be positive integers.")
+                if not np.isfinite(clean["residual"]):
+                    raise ValueError("Attribution reconstruction residual must be finite.")
                 query_evidence = verified_queries.get((backend, name, position))
                 if query_evidence is not None:
                     expected, original, evidence = query_evidence
                     if not np.isclose(prediction, original, rtol=1e-5, atol=1e-6):
                         raise ValueError("Timed request uses another original prediction.")
                     clean["reference_converged"] = expected is not None
+                    if ("baseline" in evidence and not np.isclose(
+                            baseline, evidence["baseline"], rtol=1e-5, atol=1e-6)):
+                        raise ValueError("Timed request baseline differs from the verified masking game.")
                     if expected is not None:
-                        if ("baseline" in evidence and not np.isclose(
-                                baseline, evidence["baseline"], rtol=1e-5, atol=1e-6)):
-                            raise ValueError("Timed request baseline differs from the verified masking game.")
                         clean.update(metrics(values, expected, original, baseline))
                 else:
                     clean["reference_converged"] = False
@@ -252,12 +347,14 @@ def build_report(runs, manifest_path=None):
     for backend in BACKENDS:
         selected = [cells[backend, name] for name in by_name]
         for cell in selected:
-            for field in ("finite_candidate_queries", "verified_oracle_queries", "reference_attempted_queries"):
+            for field in ("finite_candidate_queries", "verified_oracle_queries", "reference_attempted_queries",
+                          "reference_protocol_complete_queries", "complete_oracle_cost_queries"):
                 cell[field] = sorted(set(cell[field]))
             cell["finite_query_count"] = len(cell["finite_candidate_queries"])
             cell["verified_oracle_query_count"] = len(cell["verified_oracle_queries"])
         exact = [c for c in selected if c["audit"] == "exact"]
         wide = [c for c in selected if c["audit"] == "full_width"]
+        wide_coverage = _full_width_local_coverage(wide, scored_records)
         setup = _measurements(selected, "model_setup_seconds")
         cuda = _measurements(selected, "peak_cuda_bytes")
         rss = _measurements(selected, "process_peak_rss_kib")
@@ -267,6 +364,12 @@ def build_report(runs, manifest_path=None):
                  "finite_candidate_on_all_51x32_queries": all(c["finite_query_count"] == QUERIES for c in selected),
                  "verified_exact_on_all_18x32_queries": all(c["verified_oracle_query_count"] == QUERIES for c in exact),
                  "full_width_reference_attempted_on_all_33x32_queries": all(len(c["reference_attempted_queries"]) == QUERIES for c in wide),
+                 "full_width_reference_protocol_complete_on_all_33x32_queries": all(len(c["reference_protocol_complete_queries"]) == QUERIES for c in wide),
+                 "oracle_cost_evidence_complete_on_all_51x32_queries": all(len(c["complete_oracle_cost_queries"]) == QUERIES for c in selected),
+                 "all_full_width_methods_have_complete_local_timing_coverage": all(
+                     method["complete_timing_coverage"] for dataset in wide_coverage for method in dataset["methods"].values()),
+                 "full_width_fidelity_scored_on_all_converged_queries": all(
+                     method["complete_converged_fidelity_coverage"] for dataset in wide_coverage for method in dataset["methods"].values()),
                  "full_width_fidelity_has_converged_cases": any(c["verified_oracle_query_count"] for c in wide),
                  "both_exact_baselines_have_full_timing_coverage": all(
                      any(p["backend"] == backend and p["audit"] == "exact" and p["method"] == method
@@ -283,6 +386,8 @@ def build_report(runs, manifest_path=None):
                                             "all_reference_queries_converged": all(c["verified_oracle_query_count"] == QUERIES for c in wide),
                                             "reference_queries_converged": sum(c["verified_oracle_query_count"] for c in wide),
                                             "reference_queries_attempted": sum(len(c["reference_attempted_queries"]) for c in wide),
+                                            "reference_protocols_completed": sum(len(c["reference_protocol_complete_queries"]) for c in wide),
+                                            "dataset_local_timing_coverage": wide_coverage,
                                             "convergence_fraction_of_required_queries": sum(c["verified_oracle_query_count"] for c in wide) / (len(wide) * QUERIES),
                                             "required_reference_queries": len(wide) * QUERIES},
                              "finite_candidate_queries": sum(c["finite_query_count"] for c in selected),
