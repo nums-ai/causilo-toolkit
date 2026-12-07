@@ -132,3 +132,54 @@ class MixedFeatureContext:
                 yield cover_classes(ranking, labels, self.n_neighbors, self.classification)
 
         return select
+
+
+class LeafContext:
+    """Supervised equal-weight tree-leaf similarity using CatBoost 1.2.10.
+
+    Fit a fresh policy on each inner training fold when tuning; preparing this
+    policy on outer training and scoring inner validation would leak labels.
+    """
+
+    def __init__(self, n_neighbors, *, classification=False, seed=42,
+                 iterations=64, depth=6, thread_count=1):
+        self.n_neighbors = _budget(n_neighbors)
+        self.classification = classification
+        self.options = dict(iterations=iterations, depth=depth, random_seed=seed,
+                            thread_count=thread_count, verbose=False,
+                            allow_writing_files=False, task_type="CPU")
+
+    def prepare(self, X_context, y_context):
+        from importlib.metadata import version
+        if version("catboost") != "1.2.10":
+            raise RuntimeError("LeafContext requires catboost==1.2.10.")
+        from catboost import CatBoostClassifier, CatBoostRegressor
+        numeric = list(X_context.select_dtypes(include="number", exclude="complex").columns)
+        categorical = [c for c in X_context if c not in numeric]
+        medians = {c: X_context[c].median() if X_context[c].notna().any() else 0 for c in numeric}
+        categories = {c: list(pd.unique(X_context[c].dropna())) for c in categorical}
+
+        def encode(frame):
+            encoded = frame.copy()
+            for c in numeric:
+                encoded[c] = encoded[c].fillna(medians[c])
+                if not np.isfinite(encoded[c].to_numpy(float)).all():
+                    raise ValueError("LeafContext requires finite or missing numeric values.")
+            for c in categorical:
+                encoded[c] = pd.Categorical(encoded[c], categories=categories[c]).codes.astype(str)
+            return encoded
+
+        model_type = CatBoostClassifier if self.classification else CatBoostRegressor
+        model = model_type(**self.options)
+        encoded = encode(X_context)
+        model.fit(encoded, y_context, cat_features=categorical)
+        leaves = model.calc_leaf_indexes(encoded)
+        labels = y_context.reset_index(drop=True).copy()
+
+        def select(queries):
+            for leaf in model.calc_leaf_indexes(encode(queries)):
+                matches = np.sum(leaves == leaf, axis=1)
+                ranking = np.argsort(-matches, kind="stable")
+                yield cover_classes(ranking, labels, self.n_neighbors, self.classification)
+
+        return select

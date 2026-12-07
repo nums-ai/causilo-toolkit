@@ -67,7 +67,7 @@ def run(args):
         raise ValueError("Regression labels must be finite.")
     backend = (ContextMean() if args.backend == "demo" else
                Causilo("regression", device=args.device, model_version="1.5",
-                       mode="Light", random_state=args.seed, use_kv_cache=True))
+                       mode="light", random_state=args.seed, use_kv_cache=True))
     policies = {"global": None, "fixed": FixedContext(args.k, seed=args.seed),
                 "numeric": NearestContext(args.k), "mixed": MixedFeatureContext(args.k)}
     output = Path(args.output)
