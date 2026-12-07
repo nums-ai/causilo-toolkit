@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from tfm_toolkit import Predictor
-from tfm_toolkit.backends import Causilo
+from tfm_toolkit.backends import Causilo, Kumo, TabPFN
 from . import FixedContext, LeafContext, MixedFeatureContext, NearestContext, ProbabilityPredictor
 from .example import ContextMean
 from .metrics import score_predictions
@@ -85,6 +85,31 @@ def synchronize(device):
         torch.cuda.synchronize(torch.device(device))
 
 
+def make_backend(args, classification):
+    task = "classification" if classification else "regression"
+    expected = getattr(args, "checkpoint_sha256", None)
+    if args.backend in ("kumo", "tabpfn") and (not args.checkpoint or not expected):
+        raise ValueError("Kumo/TabPFN require an explicit approved checkpoint and --checkpoint-sha256.")
+    if expected is not None:
+        if not args.checkpoint or digest(Path(args.checkpoint)) != expected:
+            raise ValueError("Checkpoint does not match the declared SHA256.")
+    if args.backend == "demo":
+        return ContextMean()
+    if args.backend == "causilo":
+        return Causilo(task, device=args.device, model_version="1.5", mode=args.model_mode,
+                       random_state=args.seed, use_kv_cache=True, checkpoint_path=args.checkpoint,
+                       reuse_model=args.reuse_model)
+    if args.backend == "kumo":
+        return Kumo(task, checkpoint_path=args.checkpoint, device=args.device, seed=args.seed,
+                    size=args.kumo_size, num_estimators=8, estimator_batch_size=1,
+                    regression_summary=args.regression_summary, reuse_model=args.reuse_model)
+    if args.backend == "tabpfn":
+        return TabPFN(task, checkpoint_path=args.checkpoint, checkpoint_sha256=expected,
+                      device=args.device, random_state=args.seed, n_estimators=8,
+                      fit_mode=args.tabpfn_fit_mode, reuse_model=args.reuse_model)
+    raise ValueError("Unknown backend.")
+
+
 def run(args, *, backend_override=None):
     code = code_provenance(args)
     train, test, metadata = load_split(args)
@@ -102,11 +127,7 @@ def run(args, *, backend_override=None):
         raise ValueError("Pilot labels must be finite numeric values (classification uses declared class codes).")
     if classification and args.backend == "demo":
         raise ValueError("The label-mean demo is regression-only; use a real classification provider.")
-    backend = backend_override if backend_override is not None else (ContextMean() if args.backend == "demo" else
-               Causilo("classification" if classification else "regression", device=args.device, model_version="1.5",
-                       mode=args.model_mode, random_state=args.seed, use_kv_cache=True,
-                       checkpoint_path=args.checkpoint,
-                       reuse_model=args.reuse_model))
+    backend = backend_override if backend_override is not None else make_backend(args, classification)
     policies = {"global": None, "fixed": FixedContext(args.k, seed=args.seed, classification=classification),
                 "numeric": NearestContext(min(args.k, len(train)), classification=classification),
                 "mixed": MixedFeatureContext(args.k, classification=classification)}
@@ -144,6 +165,7 @@ def run(args, *, backend_override=None):
         return {"arm": name, "query_position": i, "target": float(y_test.iloc[i]),
                 "prediction": json.dumps(value) if classification else float(value),
                 "latency_ms": latency, "task_type": task,
+                "probability_normalization": "float64_rows" if classification else "none",
                 "classes": json.dumps(classes) if classification else ""}
 
     baseline_selection = None
@@ -237,9 +259,10 @@ def run(args, *, backend_override=None):
     except PackageNotFoundError:
         versions["tfm-toolkit"] = "source checkout; see git_commit and package_source_sha256"
     device = {"requested": args.device}
-    if args.backend == "causilo":
+    packages = {"causilo": "causilo", "kumo": "structured-data-models", "tabpfn": "tabpfn"}
+    if args.backend in packages:
         import torch
-        versions.update({p: version(p) for p in ("causilo", "torch", "scikit-learn")})
+        versions.update({p: version(p) for p in (packages[args.backend], "torch", "scikit-learn")})
         device.update({"name": torch.cuda.get_device_name(torch.device(args.device)) if args.device.startswith("cuda") else platform.processor()})
     result = {"schema_version": 2, "scope": f"{task}-pilot-not-Core2K-gate", "config": vars(args),
               "split": metadata, **code,
@@ -247,7 +270,16 @@ def run(args, *, backend_override=None):
               "device": device, "results": records}
     result["retrieval_checks"] = retrieval_checks
     result["baseline_selection"] = baseline_selection
+    result["probability_normalization"] = "float64_rows" if classification else "none"
     result["excluded_arms"] = {"numeric": "Explicit --skip-numeric; not part of required mixed-feature baseline set"} if getattr(args, "skip_numeric", False) else {}
+    if args.backend == "kumo":
+        result["backend_execution"] = {"mode": "local-cached", "num_estimators": 8,
+            "estimator_batch_size": 1, "size": args.kumo_size, "regression_summary": args.regression_summary}
+    elif args.backend == "tabpfn":
+        result["backend_execution"] = {"mode": args.tabpfn_fit_mode, "num_estimators": 8,
+            "auto_scale_n_estimators": False, "regression_summary": "mean"}
+    elif args.backend == "causilo":
+        result["backend_execution"] = {"mode": args.model_mode, "use_kv_cache": True, "model_version": "1.5"}
     result["checkpoint_sha256"] = digest(Path(args.checkpoint)) if args.checkpoint else None
     if args.checkpoint:
         model_config = Path(args.checkpoint).with_name("config.json")
@@ -261,12 +293,16 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--smoke", action="store_true")
     source.add_argument("--bundle")
-    parser.add_argument("--backend", choices=("demo", "causilo"), default="causilo")
+    parser.add_argument("--backend", choices=("demo", "causilo", "kumo", "tabpfn"), default="causilo")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--code-revision", help="Frozen source commit when running a packed source tree or wheel without .git")
     parser.add_argument("--task", choices=("regression", "binary", "multiclass"), help="Smoke task or explicit bundle task check")
     parser.add_argument("--reuse-model", action="store_true", help="Reuse resident Causilo weights across context refits")
     parser.add_argument("--checkpoint", help="Explicit approved task checkpoint file; hash recorded")
+    parser.add_argument("--checkpoint-sha256", help="Expected approved checkpoint hash (required for Kumo/TabPFN)")
+    parser.add_argument("--kumo-size", choices=("small", "medium", "large"), default="small")
+    parser.add_argument("--regression-summary", choices=("mean", "median"), default="mean", help="Kumo quantile reduction")
+    parser.add_argument("--tabpfn-fit-mode", choices=("fit_with_cache", "fit_preprocessors"), default="fit_with_cache")
     parser.add_argument("--include-leaf", action="store_true", help="Also measure the pinned CatBoost leaf selector")
     parser.add_argument("--select-baseline", action="store_true", help="Fresh-fit fixed/mixed/leaf on source-derived inner validation")
     parser.add_argument("--skip-numeric", action="store_true", help="Omit the optional numeric-only reference arm")

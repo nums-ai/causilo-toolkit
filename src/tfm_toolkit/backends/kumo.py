@@ -75,7 +75,8 @@ class Kumo:
             raise RuntimeError("Kumo adapter requires structured-data-models==0.3.0.")
         features, labels = X_context.copy(), y_context.copy()
         stypes = sdm.infer_stypes(features)
-        if set(stypes) != set(features.columns) or any(str(t) not in ("numerical", "categorical") for t in stypes.values()):
+        if set(stypes) != set(features.columns) or any(
+                t not in (sdm.Stype.numerical, sdm.Stype.categorical) for t in stypes.values()):
             raise ValueError("Kumo adapter supports numerical and categorical features without dropped columns.")
         classes = None
         if self.task == "classification":

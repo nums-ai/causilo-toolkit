@@ -4,12 +4,13 @@ import numpy as np
 import pandas as pd
 
 
-def score_predictions(expected, prediction, *, task, classes=None):
+def score_predictions(expected, prediction, *, task, classes=None, normalize_probabilities=True):
     """Score aligned Series (regression) or explicit-class probability frames.
 
     Binary positive class is classes[1]. Class labels, including their order,
     must come from the training-side task metadata or prepared model. Values
-    are checked, never silently renormalized or replaced after a model failure.
+    are checked before optional, explicitly reported float64 row normalization.
+    Invalid output is never repaired or replaced after a model failure.
     """
     if not isinstance(expected, pd.Series) or expected.empty or expected.isna().any():
         raise ValueError("Expected labels must be a nonempty Series without missing values.")
@@ -37,6 +38,8 @@ def score_predictions(expected, prediction, *, task, classes=None):
     if (not np.isfinite(probabilities).all() or (probabilities < 0).any()
             or (probabilities > 1).any() or not np.allclose(probabilities.sum(axis=1), 1, rtol=0, atol=1e-6)):
         raise ValueError("Probability rows must be finite, nonnegative, and sum to one.")
+    if normalize_probabilities:
+        probabilities = probabilities / probabilities.sum(axis=1, keepdims=True)
     from sklearn.metrics import log_loss, roc_auc_score
     # Encode explicitly so sklearn's sorted label conventions cannot reorder
     # arbitrary class labels relative to the supplied probability columns.
@@ -56,5 +59,6 @@ def score_predictions(expected, prediction, *, task, classes=None):
     ece = sum(float(np.mean(bins == i)) * abs(float(correct[bins == i].mean()) - float(confidence[bins == i].mean()))
               for i in range(15) if np.any(bins == i))
     return {"metric": metric, "error": error, "log_loss": calibration_loss,
+            "probability_normalization": "float64_rows" if normalize_probabilities else "none",
             "multiclass_brier_sum": brier, "confidence_ece_15_equal_width": ece,
             "classes": list(classes), "queries": len(expected)}

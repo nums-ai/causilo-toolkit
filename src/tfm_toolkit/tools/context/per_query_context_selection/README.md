@@ -14,8 +14,8 @@ Status: Reference implemented; GPU pilot measured. Full adoption evaluation pend
   passes `k` labeled rows to the backend for each query and returns one
   prediction per query in input order. The offline evaluation shows lower
   error on a synthetic local signal and higher runtime. Quality and latency
-  on official held-out TFM benchmarks remain pending; the generated-data GPU
-  smoke above measures worse quality and latency than cached global context.
+  for full-suite adoption remain unverified; the measured GPU/official pilots
+  below do not establish the declared quality and latency thresholds.
 
 The [example](example.py) compares full context with per-query selection.
 Run it after installing the toolkit.
@@ -122,7 +122,8 @@ task designed to have it. The per-query route took longer on this workload.
 With the optional Causilo extra, append `--backend causilo --repeats 1` to run
 the same synthetic cases on CPU. A model adoption benchmark still needs
 representative held-out datasets, a strong matched-size retrieval baseline,
-and a predeclared quality and latency target. Model-backed results are pending.
+and the full predeclared quality and latency target. Model-backed pilot results
+are recorded later in this document; complete adoption evidence remains pending.
 
 Development branch: `codex/context-selection-tool`, based on
 `7298e17a1b3a0b32458431c3c008e7572b51177f`. This branch adds a real GPU
@@ -194,7 +195,50 @@ classes, invalid probability rows, or index changes raise errors. Duplicate
 query indices are preserved. `predict` returns class labels. Run the small
 offline probability example with `python -m tfm_toolkit.tools.context.per_query_context_selection.example --task classification`.
 This contract path is CPU tested; checkpoint-backed classification measurement
+now exists for the Blood Transfusion pilot below. Full classification coverage
 is still pending.
+
+### Additional local backend providers
+
+The same point/probability workflow can construct `Kumo` and `TabPFN` from
+`tfm_toolkit.backends`. These providers are independently authored SDK adapters
+with CPU contract evidence only; neither has a completed model benchmark yet.
+They require explicit local approved checkpoints and do not ask their SDKs
+to download weights. The benchmark requires a declared checkpoint SHA256 for
+both, and records SDK versions, execution modes and output reductions.
+
+| Provider | Pinned runtime/model | Execution |
+| --- | --- | --- |
+| Kumo | `structured-data-models==0.3.0`, Python >=3.11; Kumo Tabular v1.0.1 at `3c3e10bbdb590ace29e7026847f92db3c603096d` | Local cached fit; 8 estimators, batch size 1, seed 42; train-only schema inference. Native regression returns 999 quantiles; `mean` averages them as an approximate predictive mean, while `median` selects q500. |
+| TabPFN | `tabpfn==10.3.0`; TabPFN-3.5 at `06bf2ba35c80a92a3b9abb436b99cf49e7a0365e` | Local `fit_with_cache` by default; 8 estimators with auto scaling disabled, one preprocessing worker, seed 42; regression uses the SDK mean. Preserve the official v3.5 checkpoint filename. |
+
+TabPFN's standard checkpoint `tabpfn-v3.5-20260909.safetensors` has SHA256
+`ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3`.
+Its public repository is not gated, but availability does not remove its
+[noncommercial/nonproduction model and output terms](https://huggingface.co/Prior-Labs/tabpfn_3_5/blob/06bf2ba35c80a92a3b9abb436b99cf49e7a0365e/LICENSE).
+The SDK's license checks remain intact. The license's biometric-processing
+restriction requires an applicability decision for ancestry/voice tasks
+before full-suite coverage can be claimed; those cases remain unverified.
+Kumo's SDK is [Apache-2.0 at the reviewed source](https://github.com/NVIDIA/structured-data-models/tree/c4e648505c09bbd54768618223b0b8f91b296313);
+its weights use [OpenMDW-1.1](https://huggingface.co/nvidia/Kumo-Tabular/blob/3c3e10bbdb590ace29e7026847f92db3c603096d/LICENSE).
+TabPFN's SDK is Apache-2.0; wheel SHA256 is
+`dc49b759919214c3db55dfc4c4f6b13b475bbff7a45f52f3003eae4054fcef22`.
+
+Use the same approved bundle and budget, for example:
+
+```sh
+python -m tfm_toolkit.tools.context.per_query_context_selection.gpu_benchmark \
+  --bundle /path/to/approved/bundle --backend tabpfn --device cuda --k 1024 \
+  --checkpoint /path/to/tabpfn-v3.5-20260909.safetensors \
+  --checkpoint-sha256 ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3 \
+  --reuse-model --skip-numeric --output /path/to/fresh/result
+```
+
+For Kumo, select `--backend kumo`, provide that checkpoint's declared hash,
+and record `--kumo-size` and `--regression-summary`. Preserve unsupported
+schema/input-limit cases and model failures rather than substituting another
+predictor. Serial refit support does not establish resident-weight speed;
+that benefit must be measured per SDK/backend.
 
 ### GPU regression and classification pilot
 
@@ -240,6 +284,33 @@ invalidates prior prepared prediction closures when a context is replaced;
 use separate backend instances for simultaneously prepared contexts. Defaults
 retain the previous independent-context behavior. Both global/fixed arms
 reported batch-versus-single prediction differences, which remain disclosed.
+
+Studio job **4566** completed 0:0 in 8m54 on the registered image (torch
+2.15.0, Causilo 1.5.1, Data Foundry `0.0.6.dev20261130213201`), frozen source
+`c4a0b766cfbe27c4983cfd8dc6209e34fb89d977`. It ran matched generated
+direct/resident phases and two complete official test folds at K=256. Saved
+predictions reproduce the primary errors and p95 values on CPU. Table entries
+are **error / warmed p95 milliseconds**; kNN timing was not measured.
+
+| Official split / metric | Pool / test rows | Global | Fixed K256 | Mixed K256 | Matched-neighbor kNN error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Concrete r0/f0 · RMSE | 686 / 344 | 3.28005 / 38.61 | 4.79441 / 36.03 | 3.36680 / 100.59 | 13.39113 |
+| Blood Transfusion r0/f0 · 1-AUROC | 498 / 250 | 0.205789 / 35.96 | 0.225044 / 38.60 | 0.226711 / 99.86 | 0.202895 |
+
+Mixed retrieval reduces error versus fixed sampling by 29.78% on Concrete,
+but is 2.64% worse than global. On Blood it is 10.17% worse than global and
+0.74% worse than fixed. Mixed p95 is 2.61x/2.78x global on these folds. On the
+matched generated task, resident refits reduce mixed p95 from 1968.30 to
+136.81 ms (93.05%), while global resident p95 is 38.64 ms. Weight reloads are
+an avoidable cost, but this does not establish the cached-global latency gate.
+
+This is **two of 2,000 official splits**, both below the >=8,192-row regime,
+and K=256 rather than the primary K=1,024. Supervised-leaf/inner-selected
+strongest-baseline comparisons, Default sensitivity and other backends were
+not measured in this job. No adoption threshold is established. The raw
+archive process did not expose `SLURM_JOB_ID`; job 4566's request/result
+artifact hashes are bound in a separate provenance receipt rather than
+rewriting original measurements.
 
 For approved held-out data, replace `--smoke` with `--bundle DIR`.
 The bundle contains `train.csv`, `test.csv`, and `metadata.json`. CSVs share
@@ -385,8 +456,8 @@ training-side positions, disjoint rows, group boundaries and strict temporal
 ordering. Callers remain responsible for the benchmark's temporal gaps and
 calendar policy. It records each candidate's inner-fold errors and resolves
 ties by stable name; its score uses geometric mean official error across the
-declared inner folds. It never receives outer-test labels. Model-backed
-end-to-end integration is pending.
+declared inner folds. It never receives outer-test labels. The source-plan
+integration is implemented; model-backed inner selection remains unmeasured.
 
 Recompute saved pilot measurements without a model or GPU:
 
@@ -410,6 +481,12 @@ uses `scikit-learn==1.9.1` for official AUROC/log loss and additionally reports
 sum-over-classes Brier score and 15 equal-width confidence ECE. These helpers
 have CPU contract evidence, not completed model/backend coverage.
 Install that optional scorer with `python -m pip install scikit-learn==1.9.1`.
+Valid probability rows may differ from unit mass by float32 roundoff. Scoring
+first rejects deviations above 1e-6, then explicitly normalizes in float64 for
+all arms and reports `probability_normalization=float64_rows`. Saved vectors
+remain raw and declare this scoring convention. Legacy artifacts without the
+field replay with their original `none` convention, preserving job 4566's
+published measurements; that binary pilot's primary metric is 1-AUROC.
 
 ### Run ledger and remaining acceptance work
 
@@ -425,6 +502,7 @@ or deployment has been performed.
 | `5a559ccbea174a138423b36733524f03` | Rejected, no job | Frozen portable preview changed; a fresh preview was reviewed before the next request. |
 | 4552 / `65fd69aadb864884adcfbdf1c94992c3` | Failed 1:0, 42 seconds | Direct script launch let the tool's `selectors.py` shadow the Python standard-library module. Probe manifest now uses isolated Python mode (`-I`); a launch regression check covers this failure. No model inference attempted. |
 | 4561 / `57f3380afa464c2281ec9fe208d214b6` | Completed 0:0, 41 seconds | Fixed portable CPU runtime probe at `1440dab`; measured the interpreter/dependency versions used above. |
+| 4566 / `ebb2d248722e4c339622626564d7f3e4` | Completed 0:0, 8m54 | Generated direct/resident and full official Concrete/Blood r0/f0 pilots completed; measured results above. |
 
 The successful smoke used installed Causilo 1.5.1 from source commit
 `5caa7c834fdd9ab3ceaf51d4bdb30d50b1b769f1`, torch 2.14.1 and the offline
@@ -437,8 +515,8 @@ revision did not hash its auto-resolved checkpoint in-process. Later runner
 revisions accept an explicit checkpoint and record both hashes.
 
 The Concrete Compressive Strength official r0/f0 bundle is prepared through
-Data Foundry `0.0.6.dev20261130213201`; no successful official model benchmark
-has run yet. Attribution: Yeh, I. (1998),
+Data Foundry `0.0.6.dev20261130213201` and evaluated in job 4566.
+Attribution: Yeh, I. (1998),
 [Concrete Compressive Strength](https://doi.org/10.24432/C5PK67), UCI Machine
 Learning Repository, CC BY 4.0. No real-data per-row predictions or weights
 are distributed in this repository.

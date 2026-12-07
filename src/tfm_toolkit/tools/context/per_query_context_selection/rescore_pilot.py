@@ -43,7 +43,12 @@ def rescore(path):
             classes = json.loads(rows.classes.iloc[0])
             prediction = pd.DataFrame([json.loads(value) for value in rows.prediction],
                                       index=rows.index, columns=classes)
-        result = score_predictions(rows.target, prediction, task=task, classes=classes)
+        normalization = (rows.probability_normalization.unique().tolist()
+                         if "probability_normalization" in rows else ["none"])
+        if len(normalization) != 1 or normalization[0] not in ("none", "float64_rows"):
+            raise ValueError("Prediction artifacts must declare one known probability normalization.")
+        result = score_predictions(rows.target, prediction, task=task, classes=classes,
+                                   normalize_probabilities=normalization[0] == "float64_rows")
         if task == "regression":
             result["rmse"] = result["error"]
         scores[arm] = {**result,

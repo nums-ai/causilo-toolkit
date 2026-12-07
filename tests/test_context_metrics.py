@@ -1,5 +1,6 @@
 import importlib.util
 import unittest
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -37,6 +38,16 @@ class MetricTests(unittest.TestCase):
         for values in ([[.7, .7], [.1, .9]], [[np.nan, .2], [.1, .9]], [[-.1, 1.1], [.1, .9]]):
             with self.assertRaisesRegex(ValueError, "Probability rows"):
                 score_predictions(y, pd.DataFrame(values), task="binary", classes=[0, 1])
+
+    @unittest.skipUnless(importlib.util.find_spec("sklearn"), "Optional benchmark scikit-learn dependency")
+    def test_valid_float32_rows_are_canonicalized_explicitly(self):
+        y = pd.Series([0, 1, 2])
+        p = pd.DataFrame(np.tile(np.array([.2, .2, .6], dtype=np.float32), (3, 1)))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            score = score_predictions(y, p, task="multiclass", classes=[0, 1, 2])
+        self.assertEqual(score["probability_normalization"], "float64_rows")
+        self.assertFalse(any("sum to one" in str(w.message) for w in caught))
 
 
 if __name__ == "__main__":
