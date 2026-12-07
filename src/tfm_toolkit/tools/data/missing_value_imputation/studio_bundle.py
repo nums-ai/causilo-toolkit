@@ -29,20 +29,36 @@ def main():
 set -euo pipefail
 export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4
 export HF_HUB_DISABLE_TELEMETRY=1 TRITON_DEFAULT_FP_FUSION=1
-export TRITON_CACHE_DIR="$TMPDIR/triton-cache"
+export TRITON_CACHE_DIR="$TMPDIR/triton-cache" UV_CACHE_DIR="$TMPDIR/uv-cache"
 git clone --quiet --no-checkout SOURCE_URL "$TMPDIR/checkout"
 cd "$TMPDIR/checkout"
 git checkout --quiet COMMIT
 export TFM_TOOLKIT_COMMIT=COMMIT
 export PYTHONPATH="$PWD/src"
-python3 -m venv "$TMPDIR/audit-venv"
+if command -v uv >/dev/null 2>&1; then
+ UV=$(command -v uv)
+else
+ python3 - <<'BOOTSTRAP'
+import hashlib,io,os,pathlib,tarfile,urllib.request
+blob=urllib.request.urlopen('https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-unknown-linux-gnu.tar.gz', timeout=60).read()
+assert hashlib.sha256(blob).hexdigest()=='9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6'
+with tarfile.open(fileobj=io.BytesIO(blob),mode='r:gz') as archive:
+ binary=archive.extractfile('uv-x86_64-unknown-linux-gnu/uv').read()
+path=pathlib.Path(os.environ['TMPDIR'])/'uv'
+path.write_bytes(binary)
+path.chmod(0o755)
+BOOTSTRAP
+ UV="$TMPDIR/uv"
+fi
+"$UV" --version > "$NUMS_RESULT_DIR/installer.txt"
+"$UV" venv --python python3 "$TMPDIR/audit-venv"
 PY="$TMPDIR/audit-venv/bin/python"
-"$PY" -m pip install --disable-pip-version-check \\
+"$UV" pip install --python "$PY" --index-url https://pypi.org/simple \\
   'torch==2.15.0' 'causilo==1.5.1' 'numpy==2.5.5' 'pandas==2.3.3' \\
   'scipy==1.18.1' 'scikit-learn==1.9.1' 'pyarrow==24.0.0' 'openml==0.15.1' \\
   'autogluon.core==1.6.4b20261109' 'autogluon.common==1.6.4b20261109' \\
   'autogluon.features==1.6.4b20261109'
-"$PY" -m pip freeze > "$NUMS_RESULT_DIR/dependencies.txt"
+"$UV" pip freeze --python "$PY" > "$NUMS_RESULT_DIR/dependencies.txt"
 export HF_HOME="$TMPDIR/hf-home"
 export HF_HUB_CACHE=/inputs/checkpoints/data/hub
 export HF_HUB_OFFLINE=1
