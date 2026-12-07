@@ -23,6 +23,7 @@ from .benchmark import BUDGETS, metrics, run_method
 from .evaluation import REFERENCE_SEEDS, REFERENCE_BUDGETS, reference_agreement
 from .workload import manifest, load_task
 from .execution import verify_source, execution_identity
+from .journal import EventJournal
 
 
 def save(path, payload):
@@ -59,11 +60,17 @@ def reference(predict, background, query, batch_size, *, expected_prediction=Non
     return None, history
 
 
-def run_dataset(row, args, payload):
+def _event(journal, kind, data):
+    if journal is not None:
+        journal.append(kind, data)
+
+
+def run_dataset(row, args, payload, *, journal=None):
     import torch
     torch.cuda.reset_peak_memory_stats()
     status = next(r for r in payload["coverage"] if r["dataset"] == row["dataset_name"])
     status["status"] = "started"
+    _event(journal, "dataset_start", status)
     save(Path(args.output), payload)
     prepared, endpoint_start = None, None
     endpoint_requests = endpoint_rows = 0
@@ -76,6 +83,7 @@ def run_dataset(row, args, payload):
                      device="cuda", seed=42, **args.resolved_backend_options[task])
         status["model_setup_seconds"] = perf_counter() - start
         status["model"] = prepared.provenance
+        _event(journal, "dataset_fit", status)
         endpoint_start = perf_counter()
         endpoint_requests, endpoint_rows = prepared.requests, prepared.scored_rows
         n = len(X.columns)
@@ -138,8 +146,11 @@ def run_dataset(row, args, payload):
                             "coalition_values": list(oracle.coalition_values) if n <= 10 else None,
                             "oracle_values": expected.tolist() if expected is not None else None}
             payload["queries"].append(query_record)
+            _event(journal, "query", query_record)
             if getattr(args, "oracle_only", False):
                 status["queries_completed"] += 1
+                _event(journal, "query_complete", {"dataset": row["dataset_name"], "query": position,
+                                                  "queries_completed": status["queries_completed"]})
                 save(Path(args.output), payload)
                 continue
             for method in ("permutation", "no_reuse", "shap", "shapiq"):
@@ -148,6 +159,7 @@ def run_dataset(row, args, payload):
                         payload["method_failures"].append({"dataset": row["dataset_name"],
                             "query": position, "method": method, "budget": budget,
                             "reason": "budget_below_one_complete_path"})
+                        _event(journal, "failure", payload["method_failures"][-1])
                         continue
                     try:
                         warm_requests, warm_rows = prepared.requests, prepared.scored_rows
@@ -170,6 +182,7 @@ def run_dataset(row, args, payload):
                                           scored_rows=prepared.scored_rows - warm_rows,
                                           elapsed_ms=(perf_counter() - warm_start) * 1000)
                             payload.setdefault("warmups", []).append(warmup)
+                            _event(journal, "warmup", warmup)
                         for repeat in range(args.repeats):
                             initial_requests, initial_rows = prepared.requests, prepared.scored_rows
                             request_start = perf_counter()
@@ -199,11 +212,15 @@ def run_dataset(row, args, payload):
                                 "binding_requests": binding_requests, "binding_scored_rows": binding_rows,
                                 "binding_ms": binding_ms, "attribution_ms": elapsed * 1000,
                                 "elapsed_ms": end_to_end_ms, **score})
+                            _event(journal, "record", payload["records"][-1])
                     except Exception as error:
                         payload["method_failures"].append({"dataset": row["dataset_name"],
                             "query": position, "method": method, "budget": budget,
                             "reason": f"{type(error).__name__}: {error}"})
+                        _event(journal, "failure", payload["method_failures"][-1])
             status["queries_completed"] += 1
+            _event(journal, "query_complete", {"dataset": row["dataset_name"], "query": position,
+                                              "queries_completed": status["queries_completed"]})
             save(Path(args.output), payload)
         failures = [r for r in payload["method_failures"] if r["dataset"] == row["dataset_name"]
                     and r["reason"] != "budget_below_one_complete_path"]
@@ -219,6 +236,7 @@ def run_dataset(row, args, payload):
             "elapsed_scope": "post_fit_attribution_wall_time"}
     status["process_peak_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     status["peak_cuda_bytes"] = torch.cuda.max_memory_allocated()
+    _event(journal, "dataset_close", status)
     save(Path(args.output), payload)
 
 
@@ -254,8 +272,9 @@ def main():
                                          "classification": {**maps[0], **maps[2]}}
     except (ValueError, TypeError) as error:
         parser.error(f"Invalid backend options: {error}")
-    if Path(args.output).exists():
-        parser.error("Output exists; use a new run path to preserve previous evidence")
+    args.journal_path = args.output + ".journal.jsonl"
+    if Path(args.output).exists() or Path(args.journal_path).exists():
+        parser.error("Output or journal exists; use a new run path to preserve previous evidence")
     if not 1 <= args.queries <= 32 or args.repeats < 1:
         parser.error("queries must be 1..32 and repeats positive")
     execution = execution_identity(args.execution_target, args.execution_id)
@@ -283,9 +302,12 @@ def main():
                               "status": "not_run" if r in selected else "not_selected", "queries_completed": 0}
                              for r in rows],
                "queries": [], "records": [], "warmups": [], "method_failures": []}
+    payload["journal_path"] = args.journal_path
+    journal = EventJournal.create(args.journal_path, payload)
     save(Path(args.output), payload)
     for row in selected:
-        run_dataset(row, args, payload)
+        run_dataset(row, args, payload, journal=journal)
+    journal.append("run_complete", {})
     if args.oracle_only:
         print(f"Saved {len(payload['queries'])} oracle queries; 0 timed records intentional; scope=oracle_collection")
     else:
