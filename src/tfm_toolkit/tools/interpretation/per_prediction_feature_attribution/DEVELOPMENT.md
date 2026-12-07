@@ -147,3 +147,21 @@ Submit fixed256 from clean committed source with fresh fingerprint/request;
 check squeue, one outstanding job only, monitor to terminal. Next require
 actual model baselines, other backends, and full TabArena benchmark. No mode
 compatibility or attribution speed claim follows solely from the padding probe.
+
+## Completed first attribution model pilot
+
+Job4607 / request73dfd1ee3b604d6892121f5c08a51af6 completed0:0 in1m24s.
+Source1bc6bd796734771d3f5d12470caf89518f6604d9 passed88 remote tests.
+Both fixednative256 Causilo exact games and all40 timed requests succeeded.
+Candidate L1=0/nDCG=1 on both one-query fixtures. Versus fastest qualifying
+shapiq, measured p95 reduction was2.16% regression and-1.00% classification;
+30% target not met. Keep goal active. Numerical exact tables independently
+recomputed from saved values in a tiny CPU check; no backend rerun was needed.
+
+Generic smoke now supports pinned Kumo and TabPFN with explicit profiles and
+positive budget/repeat controls. Next initial singleton runs budget16/repeats1
+under900s, one outstanding Studiojob only. Full non-Torch Linux dependencies
+are locked; selected SDK installs no-deps preserve image Torch. Approved
+TabPFN checkpoint876MB is fetched remotely after allocation checks; Kumo
+small chosen onlyforpilot. No current Kumo/TabPFN live result yet. Pool runner
+is integrated but must finish lead resource review before actual submission.

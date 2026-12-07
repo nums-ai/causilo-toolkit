@@ -338,3 +338,36 @@ they do not explain an earlier prediction obtained with native singleton
 dispatch. The residual guard uses the same numerical endpoint tolerance as
 parity, and retains the measured residual. Every live workload must still
 validate mixed masks for its fitted model and queries.
+
+## Actual-model pilot and remaining scope
+
+Managed Studio job 4607 (source `1bc6bd796734771d3f5d12470caf89518f6604d9`)
+passed all 88 remote tests and completed two exact Causilo fixed-native256
+games plus 40 timed requests on an NVIDIA H100 80GB. Each task used one query,
+32 donors, 64 synthetic context rows, one estimator, budget32 and five repeats.
+Candidate normalized L1 was zero and nDCG was1 on both queries. Its measured
+p95 was 75.70ms versus shapiq77.37ms for regression, and157.20ms versus
+shapiq155.65ms for classification. Thus this pilot did not meet the30% target;
+five repeats cannot support full-workload p95 acceptance. No TabArena result
+is implied. Raw games, native counts, model/source and scheduler receipts are
+retained in the implementation chat's outputs.
+
+The common smoke accepts `--backend`, JSON `--backend-options`, `--batch-size`,
+`--native-batch-rows`, `--budget` and `--repeats`. Launcher modes `kumo` and
+`tabpfn` start with native singleton calls, budget16 and one timed repeat;
+these bound initial compatibility work rather than estimating p95. Kumo uses
+small/one-estimator/q500. TabPFN uses one estimator and fit_with_cache, with
+auto ensemble scaling and Torch compilation disabled. Its approved multitask
+base checkpoint is fetched at the immutable revision above only after CUDA,
+source, allocation and package checks. Causilo batching results do not establish
+other backends' conformance.
+
+Linux Python3.12 non-Torch dependencies are frozen in
+[requirements-benchmark.lock](requirements-benchmark.lock) and
+[requirements-tabpfn.lock](requirements-tabpfn.lock); their input roots remain
+separate for review. The launcher resolves no Torch dependency and installs
+the pinned selected SDK with --no-deps, preserving image CUDA Torch. The
+TabPFN runtime pins skrub0.10.1 to satisfy its <0.11 constraint. Record actual
+installed versions as well as these locks. Models and outputs are used for
+noncommercial research evaluation under the pinned model terms; no checkpoint
+or raw TabArena data is included in this implementation.

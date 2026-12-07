@@ -13,9 +13,17 @@ PY=/opt/ts-eval/runtime/venv/bin/python
 export PYTHONPATH="$PWD/src:$TMPDIR/attribution-deps"
 OUTPUT_DIR="${NUMS_RESULT_DIR:-${RESULT_DIR:-/results/output}}"
 mkdir -p "$OUTPUT_DIR"
+ATTRIBUTION_RUN_MODE="${4:-pilot}"
+ATTRIBUTION_REQUIREMENTS=src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-benchmark.lock
+ATTRIBUTION_SDK=causilo==1.5.1
+case "$ATTRIBUTION_RUN_MODE" in
+  kumo) ATTRIBUTION_SDK=structured-data-models==0.3.0 ;;
+  tabpfn) ATTRIBUTION_SDK=tabpfn==10.3.0
+    ATTRIBUTION_REQUIREMENTS=src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-tabpfn.lock ;;
+esac
 uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" \
-  -r src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-benchmark.txt
-uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" --no-deps causilo==1.5.1 .
+  -r "$ATTRIBUTION_REQUIREMENTS"
+uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" --no-deps "$ATTRIBUTION_SDK" .
 "$PY" - <<'PY'
 import importlib.metadata as metadata
 import json, os
@@ -33,7 +41,9 @@ case "$ATTRIBUTION_RUN_MODE" in
   precision) ATTRIBUTION_ENTRY=precision_diagnostic ;;
   fixed32) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--native-batch-rows 32) ;;
   fixed256) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--native-batch-rows 256) ;;
-  *) echo "Mode must be pilot, precision, fixed32, or fixed256" >&2; exit 2 ;;
+  kumo) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--backend kumo --batch-size 1 --budget 16 --repeats 1) ;;
+  tabpfn) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--backend tabpfn --batch-size 1 --budget 16 --repeats 1) ;;
+  *) echo "Mode must be pilot, precision, fixed32, fixed256, kumo, or tabpfn" >&2; exit 2 ;;
 esac
 "$PY" -m "tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.$ATTRIBUTION_ENTRY" \
   --commit "${1:?Pass the full committed source revision}" \
