@@ -1,0 +1,17 @@
+version: 2
+workspace: /workspace
+results: /results
+environment: tabular-eval-runtime:v1
+command:
+  - bash
+  - -ec
+  - |
+    runtime=/opt/tabular-eval/runtime
+    python="$($runtime/controller/bin/python -c 'import json,sys; print(json.load(open(sys.argv[1]))["beyondarena"]["python"])' "$runtime/registry.json")"
+    export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
+    dependency_root="$(mktemp -d /tmp/outlier-cpu-deps.XXXXXX)"
+    "$python" -m pip install --no-input --disable-pip-version-check --target "$dependency_root" 'pyod==3.6.9' 'scikit-learn==1.9.1'
+    export PYTHONPATH="$PWD/src:$dependency_root${PYTHONPATH:+:$PYTHONPATH}"
+    destination="${RESULT_DIR:-/results}"
+    data_root="$(mktemp -d /tmp/outlier-adbench.XXXXXX)"
+    timeout --signal=TERM 10800s "$python" -u -m tfm_toolkit.tools.decision.tabular_outlier_detection.run_suite --routes pyod-knn pyod-iforest --data-root "$data_root" --output-root "$destination/cpu-full57" --execute --download-approved-data --seconds-per-case 180 --repeats 3
