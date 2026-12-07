@@ -110,6 +110,33 @@ comparisons by backend, including dataset-paired uncertainty and split coverage.
 The latency includes grouping and ranking, with retained-feature retraining
 reported separately.
 
+### Managed Studio pilot
+
+From the submission host, activate the scheduler environment and pick the
+committed pilot manifest. The Causilo pilot uses the prepared
+`causilo-1-5-checkpoints:v1` input. For Kumo, select `nums-studio-kumo.yaml`
+and pass `kumo` after the script path.
+
+```sh
+source /opt/gpu-studio/use.sh
+squeue --me
+tool=src/tfm_toolkit/tools/interpretation/global_feature_importance
+nums submit --target studio --gpus 1 --manifest "$tool/nums-studio.yaml" --dry-run -- env GFI_GIT_COMMIT="$(git rev-parse HEAD)" timeout 25m bash "$tool/studio-pilot.sh"
+```
+
+After a ready preview, repeat the command without `--dry-run`. Monitor the
+returned request with `nums status` and `nums logs`. The smoke uses generated
+regression, binary and multiclass workloads. The pilot runs one official binary
+split and recomputes each arm's test loss from retained prediction evidence.
+
+### Measured results
+
+The CPU run at `a779c1e405a070d8029bcbfabcc3b4150bbd0b01` completed all
+60 exact fixtures. Mean nDCG@5 was 0.99936 on independent fixtures (minimum
+0.99308) and 0.99948 on correlated fixtures (minimum 0.99375). These fixtures
+measure ranking fidelity to their empirical coalition game. Official
+retained-feature loss and backend latency require separate model runs.
+
 ## Sources & license
 
 - [SAGE](https://github.com/iancovert/sage) is a method reference. Toolkit
