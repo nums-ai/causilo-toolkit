@@ -569,3 +569,21 @@ generator for CUDA tensors. SDK imports (torch 2.15.0+cu132, pyarrow 24.0.0)
 and the pinned regressor load succeeded. The adapter now creates its seeded
 generator on the configured tensor device; this fix needs a real-model retry.
 No quality or latency result is inferred from this failure.
+
+`--tune-selectors --select-baseline --include-leaf --include-hybrid` runs the
+prespecified modality grid `(1,1,1), (2,1,1), (1,2,1), (1,1,2)` and fusion grid
+`0.25, 0.5, 0.75` using fresh predictors on source-derived inner folds. The
+selected mixed geometry is shared by the mixed baseline, hybrid candidate and
+matched-neighbor control. Every validation prediction is a single query;
+invalid boundaries or any configuration failure stop the run. Full candidate
+scores and configurations are saved in `inner-tuning.json`; baseline selection
+is saved separately. This is implemented and CPU-contract tested, but no tuned
+real-model quality result has yet been measured. Use NUMS Pool for these longer
+runs and the full official suite.
+
+New runs time the matched-neighbor CPU control from retrieval through label
+assembly and reduction, reporting warmed single-query p95 and batch32 times.
+Historical saved predictions retain their original timing and normalization
+conventions. Static hybrid rankers are built during setup; dynamic eligibility
+may defer training until the first query requiring retrieval, so its cold cost
+must be retained separately before any adoption claim.

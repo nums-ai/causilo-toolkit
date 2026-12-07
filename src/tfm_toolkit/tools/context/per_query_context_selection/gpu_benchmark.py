@@ -26,6 +26,7 @@ from . import FixedContext, HybridContext, LeafContext, MixedFeatureContext, Nea
 from .example import ContextMean
 from .metrics import score_predictions
 from .inner_validation import choose_baseline, validate_folds
+from .tuning import tune_mixed_weights, tune_fusion_weights
 
 
 def digest(path):
@@ -171,7 +172,10 @@ def run(args, *, backend_override=None):
                 "probability_normalization": "float64_rows" if classification else "none",
                 "classes": json.dumps(classes) if classification else ""}
 
-    baseline_selection = None
+    baseline_selection, tuning = None, {}
+    tune = getattr(args, "tune_selectors", False)
+    if tune and not getattr(args, "select_baseline", False):
+        raise ValueError("Selector tuning requires --select-baseline and source-derived inner folds.")
     if getattr(args, "select_baseline", False):
         if not args.include_leaf:
             raise ValueError("Inner baseline selection requires --include-leaf for the full baseline set.")
@@ -182,9 +186,27 @@ def run(args, *, backend_override=None):
         boundaries = plan.get("boundary_groups", {})
         for boundary in boundaries.values():
             validate_folds(len(train), folds, groups=boundary)
+        mixed_options = {"n_neighbors": args.k, "classification": classification}
+        if tune:
+            inner_options = dict(folds=folds,
+                score=lambda expected, prediction: score_predictions(expected, prediction, task=task, classes=classes)["error"],
+                regime=plan["regime"], groups=next(iter(boundaries.values()), None), times=plan.get("times"),
+                prediction_method="predict_proba" if classification else "predict")
+            tuning["mixed"] = tune_mixed_weights(train, y_train, n_neighbors=args.k,
+                classification=classification, predictor_factory=make_predictor, **inner_options)
+            mixed_options = tuning["mixed"]["selected_configuration"]
+            policies["mixed"] = MixedFeatureContext(**mixed_options)
+            if getattr(args, "include_hybrid", False):
+                modality_options = {k: mixed_options[k] for k in
+                    ("numeric_weight", "categorical_weight", "text_weight")}
+                tuning["hybrid"] = tune_fusion_weights(train, y_train, n_neighbors=args.k,
+                    classification=classification, predictor_factory=make_predictor,
+                    policy_options={**modality_options, "seed": args.seed, "thread_count": 1}, **inner_options)
+                policies["hybrid"] = HybridContext(**tuning["hybrid"]["selected_configuration"])
+            (output / "inner-tuning.json").write_text(json.dumps(tuning, indent=2) + "\n")
         candidates = {
             "fixed": lambda: make_predictor(FixedContext(args.k, seed=args.seed, classification=classification)),
-            "mixed": lambda: make_predictor(MixedFeatureContext(args.k, classification=classification)),
+            "mixed": lambda: make_predictor(MixedFeatureContext(**mixed_options)),
             "leaf": lambda: make_predictor(LeafContext(args.k, seed=args.seed, thread_count=1, classification=classification)),
         }
         baseline_selection = choose_baseline(train, y_train, candidates=candidates, folds=folds,
@@ -250,7 +272,7 @@ def run(args, *, backend_override=None):
         pd.DataFrame(predictions).to_csv(output / "predictions.csv", index=False)
     # CPU matched-neighbor control includes retrieval, assembly and reduction.
     start = perf_counter()
-    selector = MixedFeatureContext(args.k, classification=classification).prepare(train, y_train)
+    selector = policies["mixed"].prepare(train, y_train)
     knn_setup_ms = (perf_counter() - start) * 1000
 
     def knn(queries):
@@ -297,6 +319,7 @@ def run(args, *, backend_override=None):
               "device": device, "results": records}
     result["retrieval_checks"] = retrieval_checks
     result["baseline_selection"] = baseline_selection
+    result["inner_tuning"] = tuning
     result["probability_normalization"] = "float64_rows" if classification else "none"
     result["excluded_arms"] = {"numeric": "Explicit --skip-numeric; not part of required mixed-feature baseline set"} if getattr(args, "skip_numeric", False) else {}
     if args.backend == "kumo":
@@ -333,6 +356,7 @@ def main():
     parser.add_argument("--include-hybrid", action="store_true", help="Measure the unverified geometry/leaf RRF candidate")
     parser.add_argument("--fusion-weight", type=float, default=0.5, help="Prespecified mixed-rank weight; never tune on outer labels")
     parser.add_argument("--include-leaf", action="store_true", help="Also measure the pinned CatBoost leaf selector")
+    parser.add_argument("--tune-selectors", action="store_true", help="Tune modality/fusion weights on source-derived inner folds only")
     parser.add_argument("--select-baseline", action="store_true", help="Fresh-fit fixed/mixed/leaf on source-derived inner validation")
     parser.add_argument("--skip-numeric", action="store_true", help="Omit the optional numeric-only reference arm")
     parser.add_argument("--model-mode", choices=("light", "default"), default="light")
