@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from tfm_toolkit.tools.decision.classification_probability_calibration.benchmark import (
-    classwise_reliability, metrics, paired_relative, summarize, validate_record,
+    aggregate_datasets, classwise_reliability, metrics, paired_relative, summarize, validate_record,
 )
 
 
@@ -20,6 +20,16 @@ def record():
             "budget_exclusions": {"512": "Official train cannot supply 512 held-out rows."},
             "provenance": {"model_version": "fixture", "execution_mode": "saved",
                            "device": "cpu", "job_id": "fixture", "git_commit": "fixture", "seed": 19}}
+
+
+def noniid_record(regime):
+    fixture = record()
+    fixture["regime"] = regime
+    fixture["calibration_ids"] = list(range(100, 106))
+    fixture["p_calibration"] = fixture["p_calibration"][:6]
+    fixture["y_calibration"] = fixture["y_calibration"][:6]
+    fixture["budgets"] = {"128": [4, 5, 0, 1], "full": list(range(6))}
+    return fixture
 
 
 class SavedProbabilityBenchmarkContracts(unittest.TestCase):
@@ -76,6 +86,68 @@ class SavedProbabilityBenchmarkContracts(unittest.TestCase):
                  "budget": "128", "log_loss": value} for policy, value in (("raw", 0.), ("blend", 1e-13))]
         result = paired_relative(rows, ("blend", "128"), ("raw", "128"), bootstrap=10)
         self.assertAlmostEqual(result["macro_relative_change"], .1)
+        self.assertEqual(result["near_zero_reference_splits"], 1)
+        self.assertEqual(result["near_zero_reference_datasets"], 1)
+
+    def test_non_iid_folds_require_full_pool_metadata(self):
+        for regime, field in (("grouped", "calibration_groups"), ("temporal", "calibration_times")):
+            fixture = noniid_record(regime)
+            fixture["selection_folds"] = {"128": [{"train": [0, 1], "valid": [2, 3]}]}
+            with self.subTest(regime=regime), self.assertRaisesRegex(ValueError, field):
+                validate_record(fixture)
+            fixture[field] = ["a", "b"]
+            with self.subTest(regime=regime), self.assertRaisesRegex(ValueError, "complete calibration_ids"):
+                validate_record(fixture)
+
+    def test_group_folds_use_budget_local_to_full_pool_mapping(self):
+        fixture = noniid_record("grouped")
+        fixture["calibration_groups"] = ["a", "a", "b", "b", "c", "c"]
+        fixture["selection_folds"] = {"128": [{"train": [0, 1], "valid": [2, 3]}]}
+        validate_record(fixture)  # c trains; a validates, despite pool reordering.
+        fixture["calibration_groups"][4] = "a"
+        with self.assertRaisesRegex(ValueError, "groups must be disjoint"):
+            validate_record(fixture)
+
+    def test_temporal_folds_reject_future_training_after_budget_reordering(self):
+        fixture = noniid_record("temporal")
+        fixture["calibration_times"] = [1, 2, 3, 4, 5, 6]
+        fixture["selection_folds"] = {"128": [{"train": [2, 3], "valid": [0, 1]}]}
+        validate_record(fixture)
+        fixture["selection_folds"]["128"] = [{"train": [0, 1], "valid": [2, 3]}]
+        with self.assertRaisesRegex(ValueError, "every train time before valid"):
+            validate_record(fixture)
+
+    def test_temporal_folds_reject_equal_times_in_different_timezones(self):
+        fixture = noniid_record("temporal")
+        fixture["calibration_times"] = ["2026-01-01T00:00:00Z"] * 6
+        fixture["calibration_times"][4] = "2026-01-01T09:00:00+09:00"
+        fixture["selection_folds"] = {"128": [{"train": [2, 3], "valid": [0, 1]}]}
+        with self.assertRaisesRegex(ValueError, "every train time before valid"):
+            validate_record(fixture)
+        fixture["calibration_times"][4] = "NaT"
+        with self.assertRaisesRegex(ValueError, "missing timestamps"):
+            validate_record(fixture)
+
+    def test_invalid_local_fold_positions_are_rejected_before_indexing(self):
+        fixture = noniid_record("grouped")
+        fixture["calibration_groups"] = ["a", "a", "b", "b", "c", "c"]
+        for invalid in ([-1], [4], [True], [0, 0]):
+            fixture["selection_folds"] = {"128": [{"train": invalid, "valid": [2, 3]}]}
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "budget-local integers"):
+                validate_record(fixture)
+
+    def test_per_dataset_aggregates_keep_each_baseline_absolute_score(self):
+        rows = []
+        for policy, values in (("raw", [.2, .4]), ("temperature", [.1, .3])):
+            for value in values:
+                rows.append({"backend": "causilo", "regime": "iid", "dataset": "fixture",
+                             "budget": "128", "policy": policy, "log_loss": value,
+                             "brier": value / 2, "accuracy": .75,
+                             "n_calibration_labels": 128, "fallback_reason": None})
+        results = {row["policy"]: row for row in aggregate_datasets(rows)}
+        self.assertAlmostEqual(results["raw"]["log_loss"], .3)
+        self.assertAlmostEqual(results["temperature"]["log_loss"], .2)
+        self.assertEqual(results["raw"]["splits"], 2)
 
     def test_pilot_and_unreported_backends_cannot_meet_full_criterion(self):
         result = summarize([], [record()], [], bootstrap=10)

@@ -6,6 +6,8 @@ model_fit_ids/calibration_ids/test_ids, p_calibration/y_calibration/p_test/y_tes
 budgets (128/512/full -> calibration positions), and provenance. Failure records
 declare status=failed|ineligible and reason instead of probability arrays.
 Optional selection_folds maps each budget to [{train: [...], valid: [...]}].
+Non-IID folds additionally require calibration_groups or calibration_times,
+respectively, aligned to the complete calibration_ids (not budget-local order).
 No inference or model fitting occurs here. Run large evaluations on bounded
 remote CPU allocations, not the control machine.
 """
@@ -56,6 +58,85 @@ def _ids(values, name):
     return index
 
 
+def _selection_metadata(record, size):
+    """Parse only explicitly provided metadata; never infer groups or time."""
+    result = {}
+    for key in ("calibration_groups", "calibration_times"):
+        if key not in record:
+            continue
+        values = record[key]
+        if not isinstance(values, list) or len(values) != size:
+            raise ValueError(f"{key} must align to the complete calibration_ids.")
+        if pd.Series(values).isna().any():
+            raise ValueError(f"{key} must not contain missing values.")
+        if key == "calibration_groups":
+            try:
+                set(values)
+            except TypeError as error:
+                raise ValueError("calibration_groups must contain hashable group IDs.") from error
+            result[key] = np.asarray(values, dtype=object)
+        else:
+            numeric = [isinstance(value, (int, float)) and not isinstance(value, bool)
+                       for value in values]
+            if all(numeric):
+                parsed = np.asarray(values, dtype=float)
+                if not np.isfinite(parsed).all():
+                    raise ValueError("calibration_times must be finite.")
+            elif not any(numeric) and all(isinstance(value, str) for value in values):
+                try:
+                    parsed = pd.to_datetime(values, utc=True, errors="raise").to_numpy()
+                except (ValueError, TypeError) as error:
+                    raise ValueError("calibration_times must be comparable timestamps.") from error
+                if pd.isna(parsed).any():
+                    raise ValueError("calibration_times must not contain missing timestamps.")
+            else:
+                raise ValueError("calibration_times must be all numeric or all timestamp strings.")
+            result[key] = parsed
+    return result
+
+
+def _validate_selection_folds(record, budget, selected, metadata):
+    """Check budget-local positions against full-pool group/time metadata."""
+    folds_by_budget = record.get("selection_folds", {})
+    if set(folds_by_budget) - set(record["budgets"]):
+        raise ValueError("selection_folds must refer to declared calibration budgets.")
+    if budget not in folds_by_budget:
+        return
+    folds = folds_by_budget[budget]
+    if not isinstance(folds, list) or not folds:
+        raise ValueError("selection_folds must contain nonempty train/valid folds.")
+    regime = record["regime"]
+    required = {"grouped": "calibration_groups", "temporal": "calibration_times"}.get(regime)
+    if required and required not in metadata:
+        raise ValueError(f"{regime} selection_folds require {required}.")
+    selected = np.asarray(selected, dtype=int)
+    seen_validation = set()
+    for fold in folds:
+        if not isinstance(fold, dict) or set(fold) != {"train", "valid"}:
+            raise ValueError("Each selection fold must declare only train and valid positions.")
+        for name in ("train", "valid"):
+            positions = fold[name]
+            if (not isinstance(positions, list) or not positions
+                    or any(isinstance(value, bool) or not isinstance(value, int) for value in positions)
+                    or len(set(positions)) != len(positions)
+                    or min(positions) < 0 or max(positions) >= len(selected)):
+                raise ValueError("Selection fold positions must be unique budget-local integers.")
+        train, valid = set(fold["train"]), set(fold["valid"])
+        if train & valid or seen_validation & valid:
+            raise ValueError("Selection folds must be disjoint with no repeated validation rows.")
+        seen_validation |= valid
+        train_pool = selected[fold["train"]]
+        valid_pool = selected[fold["valid"]]
+        if regime == "grouped":
+            groups = metadata[required]
+            if set(groups[train_pool]) & set(groups[valid_pool]):
+                raise ValueError("Selection fold train and valid groups must be disjoint.")
+        elif regime == "temporal":
+            times = metadata[required]
+            if times[train_pool].max() >= times[valid_pool].min():
+                raise ValueError("Temporal selection folds require every train time before valid time.")
+
+
 def validate_record(record):
     """Validate leakage and shape before any calibration or test scoring."""
     for key in ("backend", "dataset", "split_id", "regime", "provenance"):
@@ -89,6 +170,7 @@ def validate_record(record):
     budgets = record["budgets"]
     if set(budgets) - set(BUDGETS):
         raise ValueError("Unknown calibration budget.")
+    selection_metadata = _selection_metadata(record, len(calibration))
     previous = set()
     for budget in BUDGETS:
         if budget not in budgets:
@@ -112,6 +194,7 @@ def validate_record(record):
             raise ValueError("Grouped/temporal realized labels must not exceed the budget.")
         if budget == "full" and selected != set(range(len(calibration))):
             raise ValueError("full must use the complete eligible calibration pool.")
+        _validate_selection_folds(record, budget, positions, selection_metadata)
         previous = selected
     return fit, pc, yc, pt, yt
 
@@ -208,19 +291,25 @@ def paired_relative(rows, candidate, reference, *, metric="log_loss", seed=19, b
                       if (row["policy"], row["budget"]) == reference}
     common = sorted(candidate_rows.keys() & reference_rows.keys())
     by_dataset = {}
+    near_zero = set()
     for key in common:
         a, b = candidate_rows[key][metric], reference_rows[key][metric]
+        if b <= EPSILON:
+            near_zero.add(key)
         by_dataset.setdefault(key[0], []).append((a-b) / max(b, EPSILON))
     means = np.array([np.mean(values) for values in by_dataset.values()])
     if not len(means):
-        return {"macro_relative_change": None, "ci95": None, "datasets": 0, "splits": 0}
+        return {"macro_relative_change": None, "ci95": None, "datasets": 0, "splits": 0,
+                "near_zero_reference_splits": 0, "near_zero_reference_datasets": 0}
     rng = np.random.default_rng(seed)
     # Small batches avoid a bootstrap x dataset temporary for huge manifests.
     samples = [float(rng.choice(means, size=len(means), replace=True).mean())
                for _ in range(bootstrap)]
     return {"macro_relative_change": float(means.mean()),
             "ci95": np.quantile(samples, [.025, .975]).tolist(),
-            "datasets": len(means), "splits": len(common)}
+            "datasets": len(means), "splits": len(common),
+            "near_zero_reference_splits": len(near_zero),
+            "near_zero_reference_datasets": len({dataset for dataset, _ in near_zero})}
 
 
 def _common_rows(rows, budget):
@@ -251,6 +340,24 @@ def aggregate_scores(scores):
         for metric in ("log_loss", "brier", "accuracy", "fit_seconds", "warm_batch_seconds_median"):
             result[metric] = float(np.mean([np.mean([row[metric] for row in rows if row["dataset"] == dataset])
                                             for dataset in datasets]))
+        results.append(result)
+    return results
+
+
+def aggregate_datasets(scores):
+    """Keep every fixed baseline's absolute per-dataset scores visible."""
+    keys = ("backend", "regime", "dataset", "budget", "policy")
+    groups = {}
+    for row in scores:
+        key = tuple(row[name] for name in keys)
+        groups.setdefault(key, []).append(row)
+    results = []
+    for key, rows in sorted(groups.items()):
+        result = dict(zip(keys, key))
+        result["splits"] = len(rows)
+        result["fallback_events"] = sum(row["fallback_reason"] is not None for row in rows)
+        for metric in ("log_loss", "brier", "accuracy", "n_calibration_labels"):
+            result[metric] = float(np.mean([row[metric] for row in rows]))
         results.append(result)
     return results
 
@@ -334,7 +441,9 @@ def summarize(scores, records, failures, expected=None, *, seed=19, bootstrap=20
                                 else "not_met",
             "backends": reports,
             "aggregates_by_backend_regime_budget_policy": aggregate_scores(scores),
+            "per_dataset_scores": aggregate_datasets(scores),
             "relative_rule": "mean within dataset of split relative changes, then equal dataset mean; denominator max(reference,1e-12)",
+            "near_zero_reference_rule": "reference <= 1e-12; counts reported for each paired comparison",
             "brier_definition": "mean over rows of sum over classes squared probability error; range [0,2]",
             "bootstrap": {"unit": "paired dataset", "replicates": bootstrap, "seed": seed},
             "reliability_bins": BIN_EDGES.tolist(), "epsilon": EPSILON}
