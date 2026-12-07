@@ -302,6 +302,29 @@ It requires a measured allocation of at least 32 CPUs and 256 GiB RAM, pins four
 CPUs per child and bounds native thread pools. NUMS selects its allocation
 profile; the manifest does not invent CPU/RAM scheduler overrides.
 
+The concrete [runtime bootstrap](pool_runtime.py) prepares all three private
+SDKs and external providers with hash-locked dependencies. It verifies the
+allocated runtime and tool contracts, then captures and source-verifies fresh
+official churn probabilities for every backend at 128/512/full. A failed check
+stops before the full sweep. The launcher bounds setup, pilots and capture
+together to eight hours including forced termination. Submit the concrete path:
+
+```sh
+calibration_revision="$(git -C "$calibration_project" rev-parse HEAD)"
+calibration_request="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+nums submit --project "$calibration_project" --target pool --gpus 8 --site vessl \
+  --manifest src/tfm_toolkit/tools/decision/classification_probability_calibration/nums-pool.yaml \
+  --request-id "$calibration_request" --dry-run -- \
+  bash src/tfm_toolkit/tools/decision/classification_probability_calibration/pool_runtime.sh \
+  --source-commit "$calibration_revision" --request-id "$calibration_request"
+```
+
+Review the pins/profile and repeat without `--dry-run`. SDKs, model weights and
+predictions remain private under `/results/calibration-pool`; no shared image
+is modified. Live phase/task events and retained receipts support monitoring.
+Full calibration replay runs later on bounded remote CPU resources. An eight-GPU
+capture finishing successfully alone does not establish the quality criterion.
+
 Supply prepared, approved backend runtimes and stable model/provenance JSON
 paths using the module's documented config schema. Freeze the plan before
 launching model work:

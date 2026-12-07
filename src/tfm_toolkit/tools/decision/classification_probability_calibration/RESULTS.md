@@ -215,3 +215,12 @@ The primary HF tree API confirms that hash at classifier revision
 `4ca2275bae85014a19422e8c18fcf8f24c5c14e1` (1,100,272,392 bytes).
 Four small checkpoint fixtures pass, including bounded lookup, altered bytes,
 escaped symlinks and preserving original filenames through internal cache links.
+
+The three-backend Pool bootstrap is integrated. Thirteen targeted runtime,
+continuation, live-output and owned-process termination fixtures pass, along
+with shell syntax and diff checks. Its private overlay pins Causilo 1.5.1,
+SDM 0.3.0 and TabPFN 10.3.0 with the exact original 3.5 checkpoint; source and
+dependency-lock hashes are recorded in the module. A tool-only CPU contract
+preflight and fresh official calibration pilots precede full dispatch. Setup,
+pilots and capture share one original eight-hour deadline. No Pool job has yet
+been submitted; actual combined runtime/model verification remains required.
