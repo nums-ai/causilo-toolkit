@@ -2,6 +2,7 @@
 
 Defaults retain the complete 51-dataset scope. Smaller runs are explicitly pilots.
 Every method uses one fitted model, donor table and scalar game per query.
+Oracle-only mode collects replay evidence without warmups or timed methods.
 """
 
 import argparse
@@ -120,6 +121,10 @@ def run_dataset(row, args, payload):
                             "coalition_values": list(oracle.coalition_values) if n <= 10 else None,
                             "oracle_values": expected.tolist() if expected is not None else None}
             payload["queries"].append(query_record)
+            if getattr(args, "oracle_only", False):
+                status["queries_completed"] += 1
+                save(Path(args.output), payload)
+                continue
             for method in ("permutation", "no_reuse", "shap", "shapiq"):
                 for budget in budgets:
                     if method in ("permutation", "no_reuse") and budget < 2 * (n + 1):
@@ -183,6 +188,8 @@ def main():
                         help="JSON options overriding common options for regression tasks")
     parser.add_argument("--classification-options", default="{}",
                         help="JSON options overriding common options for binary/multiclass tasks")
+    parser.add_argument("--oracle-only", action="store_true",
+                        help="Collect oracle evidence only; intentionally skip all method warmups and timings")
     parser.add_argument("--manifest")
     parser.add_argument("--dataset", action="append")
     parser.add_argument("--queries", type=int, default=32)
@@ -224,8 +231,9 @@ def main():
     import torch
     payload = {"config": vars(args), "commit": args.commit,
                "source": source, **execution,
-               "scope": "full_requested" if len(selected) == 51 and args.queries == 32 and args.repeats >= 20 else "pilot",
-               "acceptance": "not_assessed", "device": torch.cuda.get_device_name(),
+               "scope": ("oracle_collection" if args.oracle_only else
+                         "full_requested" if len(selected) == 51 and args.queries == 32 and args.repeats >= 20 else "pilot"),
+               "acceptance": "not_assessed_oracle_collection_no_timings" if args.oracle_only else "not_assessed", "device": torch.cuda.get_device_name(),
                "python": platform.python_version(),
                "versions": {p: version(p) for p in ("numpy", "pandas", "shap", "shapiq", "openml")},
                "coverage": [{"dataset": r["dataset_name"], "task_id": int(r["task_id_str"]),
@@ -236,7 +244,10 @@ def main():
     save(Path(args.output), payload)
     for row in selected:
         run_dataset(row, args, payload)
-    print(f"Saved {len(payload['records'])} timed records; scope={payload['scope']}")
+    if args.oracle_only:
+        print(f"Saved {len(payload['queries'])} oracle queries; 0 timed records intentional; scope=oracle_collection")
+    else:
+        print(f"Saved {len(payload['records'])} timed records; scope={payload['scope']}")
 
 
 if __name__ == "__main__":

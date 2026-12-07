@@ -1,6 +1,10 @@
 """Tiny CPU contracts for the received-prediction execution path."""
 
+from copy import deepcopy
+import io
+from pathlib import Path
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -109,6 +113,100 @@ class ReceivedPredictionTests(unittest.TestCase):
         self.assertEqual(payload["coverage"][0]["status"], "completed")
         self.assertTrue(sizes)
         self.assertEqual(set(sizes), {1})
+
+
+    def test_oracle_only_saves_exact_and_full_width_evidence_without_any_method_calls(self):
+        for width in (1, 11):
+            with self.subTest(width=width):
+                background = pd.DataFrame({"x": [0., 1.], **{f"z{i}": [0., 0.] for i in range(width - 1)}})
+                query = background.iloc[[0]].copy()
+                query["x"] = 2.
+                prepared = PreparedAttributionBackend("regression", background.columns, lambda f: f.x)
+                args = SimpleNamespace(output="unused.json", cache=None, backend="causilo",
+                    resolved_backend_options={"regression": {}}, queries=1, repeats=20, batch_size=1,
+                    oracle_only=True)
+                payload = {"coverage": [{"dataset": "tiny", "queries_completed": 0}],
+                           "queries": [], "records": [], "method_failures": []}
+                snapshots = []
+                history = [{"requests": 3, "scored_rows": 6, "elapsed_seconds": .01}]
+                torch = SimpleNamespace(cuda=SimpleNamespace(reset_peak_memory_stats=lambda: None,
+                                                             max_memory_allocated=lambda: 0))
+                with patch.dict(sys.modules, {"torch": torch}), \
+                     patch.object(runner, "load_task", return_value=(background, pd.Series([0., 1.]),
+                                  background, query, {"split": "official_stub"})), \
+                     patch.object(runner, "prepare_attribution_backend", return_value=prepared), \
+                     patch.object(runner, "reference", return_value=(np.array([1.5] + [0.] * (width - 1)), history)) as reference, \
+                     patch.object(runner, "run_method") as methods, \
+                     patch.object(runner, "save", side_effect=lambda path, data: snapshots.append(deepcopy(data))):
+                    runner.run_dataset({"dataset_name": "tiny", "problem_type": "regression"}, args, payload)
+                methods.assert_not_called()  # Includes warmups, not just timed repeats.
+                status = payload["coverage"][0]
+                self.assertEqual((status["status"], status["queries_completed"]), ("completed", 1))
+                self.assertEqual((payload["records"], payload["method_failures"]), ([], []))
+                saved = payload["queries"][0]
+                self.assertEqual(saved["prediction"], 2.)
+                self.assertTrue(saved["game_parity"]["passed"])
+                self.assertGreater(saved["oracle_cost"]["requests"], 0)
+                self.assertTrue(any(len(s["queries"]) == 1 and s["coverage"][0]["queries_completed"] == 1
+                                    for s in snapshots))
+                if width == 1:
+                    reference.assert_not_called()
+                    np.testing.assert_allclose(saved["coalition_values"], [.5, 2.])
+                else:
+                    reference.assert_called_once()
+                    self.assertEqual(reference.call_args.kwargs["expected_prediction"], 2.)
+                    self.assertIsNone(saved["coalition_values"])
+                    self.assertEqual(saved["reference_history"], history)
+
+    def test_oracle_only_keeps_completed_query_when_later_original_prediction_is_nonfinite(self):
+        queries = pd.DataFrame({"x": [2., float("nan")]})
+        args = SimpleNamespace(output="unused.json", cache=None, backend="causilo",
+            resolved_backend_options={"regression": {}}, queries=2, repeats=20, batch_size=1,
+            oracle_only=True)
+        prepared = PreparedAttributionBackend("regression", self.background.columns, lambda f: f.x)
+        payload = {"coverage": [{"dataset": "tiny", "queries_completed": 0}],
+                   "queries": [], "records": [], "method_failures": []}
+        torch = SimpleNamespace(cuda=SimpleNamespace(reset_peak_memory_stats=lambda: None,
+                                                     max_memory_allocated=lambda: 0))
+        with patch.dict(sys.modules, {"torch": torch}), \
+             patch.object(runner, "load_task", return_value=(self.background, pd.Series([0., 1.]),
+                          self.background, queries, {})), \
+             patch.object(runner, "prepare_attribution_backend", return_value=prepared), \
+             patch.object(runner, "run_method") as methods, patch.object(runner, "save"):
+            runner.run_dataset({"dataset_name": "tiny", "problem_type": "regression"}, args, payload)
+        self.assertEqual(payload["coverage"][0]["status"], "failed")
+        self.assertEqual(payload["coverage"][0]["queries_completed"], 1)
+        self.assertIn("finite", payload["coverage"][0]["reason"])
+        self.assertEqual(len(payload["queries"]), 1)
+        self.assertEqual(payload["records"], [])
+        methods.assert_not_called()
+
+    def test_oracle_only_cli_retains_51_coverage_cells_and_explicit_non_timing_scope(self):
+        rows = [{"dataset_name": f"dataset_{i}", "task_id_str": str(i + 1), "num_features": "1"}
+                for i in range(51)]
+        snapshots = []
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(sys, "argv", ["runner", "--backend", "causilo", "--oracle-only",
+                  "--commit", "a" * 40, "--output", str(Path(directory) / "run.json")]), \
+             patch.dict(sys.modules, {"torch": SimpleNamespace(cuda=SimpleNamespace(get_device_name=lambda: "stub CUDA"))}), \
+             patch.object(runner, "manifest", return_value=rows), \
+             patch.object(runner, "execution_identity", return_value={"job_id": "stub"}), \
+             patch.object(runner, "verify_source", return_value={"commit": "a" * 40}), \
+             patch.object(runner, "version", side_effect=lambda p: {"shap": "0.54.1", "shapiq": "1.9.0",
+                         "openml": "0.15.1", "numpy": "2.5.5", "pandas": "2.3.3"}[p]), \
+             patch.object(runner, "run_dataset") as run, \
+             patch.object(runner, "save", side_effect=lambda path, data: snapshots.append(deepcopy(data))), \
+             patch("sys.stdout", new_callable=io.StringIO) as log:
+            runner.main()
+        self.assertEqual(run.call_count, 51)
+        payload = snapshots[0]
+        self.assertEqual(len(payload["coverage"]), 51)
+        self.assertEqual(payload["scope"], "oracle_collection")
+        self.assertEqual(payload["acceptance"], "not_assessed_oracle_collection_no_timings")
+        self.assertTrue(payload["config"]["oracle_only"])
+        self.assertEqual(payload["source"]["commit"], "a" * 40)
+        self.assertIn("0 timed records intentional", log.getvalue())
+
 
 
 if __name__ == "__main__":
