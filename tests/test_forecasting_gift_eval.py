@@ -48,12 +48,24 @@ class OfficialWindowTests(unittest.TestCase):
             {"total_groups": 3, "group_indices": [1], "first_batch_seconds": 2,
              "untimed_warmup_seconds": 2, "warm_blocks_seconds": [[5, 6], [7, 8]]},
         ]
-        timing = _combine_shard_timing(parts, repeats=2, windows=2)
+        timing = _combine_shard_timing(parts, repeats=2, windows=2, total_groups=3)
         self.assertEqual(timing["warm_blocks_seconds"], np.arange(1, 13).reshape(-1, 2).tolist())
         self.assertEqual(timing["samples"], 12)
         parts[1]["group_indices"] = [2]
         with self.assertRaisesRegex(ValueError, "official series groups"):
-            _combine_shard_timing(parts, repeats=2, windows=2)
+            _combine_shard_timing(parts, repeats=2, windows=2, total_groups=3)
+
+    def test_single_run_checks_every_official_timing_sample(self):
+        timing = {"first_batch_seconds": 4.0, "warm_blocks_seconds": [[1.0, 2.0], [1.5, 2.5]],
+                  "samples": 10}
+        expected = {"repeats": 2, "windows": 2, "total_groups": 1}
+        complete = _combine_shard_timing([timing], **expected)
+        self.assertEqual(complete["samples"], 4)
+        self.assertEqual(complete["first_batch_seconds"], 4.0)
+        with self.assertRaisesRegex(ValueError, "every repeat and origin"):
+            _combine_shard_timing([{**timing, "warm_blocks_seconds": [[1.0, 2.0]]}], **expected)
+        with self.assertRaisesRegex(ValueError, "finite and positive"):
+            _combine_shard_timing([{**timing, "warm_blocks_seconds": [[1.0, 0.0], [1.5, 2.5]]}], **expected)
 
     @unittest.skipUnless(find_spec("gluonts"), "optional official scoring dependency")
     def test_official_scorer_matches_keys_after_reordering(self):

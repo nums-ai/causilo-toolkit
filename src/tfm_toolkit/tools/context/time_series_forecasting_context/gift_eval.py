@@ -216,23 +216,30 @@ def official_aggregate(repository, results):
 
 
 
-def _combine_shard_timing(parts, *, repeats, windows):
+def _combine_shard_timing(parts, *, repeats, windows, total_groups):
     """Restore group-major, repeat-major replay order without averaging shard p95s."""
-    total = parts[0]["total_groups"]
+    if len(parts) == 1:
+        # Runs before group sharding kept only the warm replay blocks.
+        parts = [{"total_groups": total_groups, "group_indices": list(range(total_groups)), **parts[0]}]
     groups = {}
     for shard_index, part in enumerate(parts):
-        expected = list(range(shard_index, total, len(parts)))
+        expected = list(range(shard_index, total_groups, len(parts)))
         blocks = part["warm_blocks_seconds"]
-        if part["total_groups"] != total or part["group_indices"] != expected:
+        if part["total_groups"] != total_groups or part["group_indices"] != expected:
             raise ValueError("Timing shards disagree on the official series groups")
         if len(blocks) != len(expected) * repeats or any(len(block) != windows for block in blocks):
             raise ValueError("Timing shard does not cover every repeat and origin")
         for position, group in enumerate(expected):
             groups[group] = blocks[position * repeats:(position + 1) * repeats]
-    blocks = [block for group in range(total) for block in groups[group]]
+    blocks = [block for group in range(total_groups) for block in groups[group]]
+    samples = np.asarray([elapsed for block in blocks for elapsed in block], dtype=float)
+    if not samples.size or not np.isfinite(samples).all() or (samples <= 0).any():
+        raise ValueError("Warm replay samples must be finite and positive")
+    summary = timing_summary(samples)
+    if len(parts) == 1:
+        return {**parts[0], **summary, "warm_blocks_seconds": blocks}
     return {
-        **timing_summary([elapsed for block in blocks for elapsed in block]),
-        "warm_blocks_seconds": blocks, "total_groups": total,
+        **summary, "warm_blocks_seconds": blocks, "total_groups": total_groups,
         "first_batch_seconds_by_shard": [p["first_batch_seconds"] for p in parts],
         "untimed_warmup_seconds": sum(p["untimed_warmup_seconds"] for p in parts),
     }
@@ -274,10 +281,8 @@ def main():
         split, plan, total = _signature(data, name, metadata["batch_size"], include_groups=True)
         if any((split, plan) != (p["split_sha256"], p["batch_plan_sha256"]) for p in parts):
             raise ValueError(f"Scoring inputs or the batch plan differ for {name}")
-        if any("total_groups" in p and p["total_groups"] != total for p in parts):
-            raise ValueError(f"Timing group count differs from the official split for {name}")
-        timing = parts[0] if count == 1 else _combine_shard_timing(
-            parts, repeats=metadata["repeats"], windows=data.windows,
+        timing = _combine_shard_timing(
+            parts, repeats=metadata["repeats"], windows=data.windows, total_groups=total,
         )
         rows[name] = {
             **timing, "split_sha256": split, "batch_plan_sha256": plan,
