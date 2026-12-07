@@ -1,4 +1,5 @@
 import unittest
+from itertools import permutations
 
 import numpy as np
 import pandas as pd
@@ -91,9 +92,30 @@ class AttributionTest(unittest.TestCase):
         def predict(x):
             return x.a * x.b * x.c
         oracle = ExactShapley(predict, background).explain(query)
+        np.testing.assert_allclose(oracle.values, [1 / 3] * 3, atol=1e-12)
         for reuse in (True, False):
             result = PermutationShapley(predict, background, permutations=32, reuse=reuse).explain(query)
             np.testing.assert_allclose(result.values, oracle.values, atol=1e-12)
+
+    def test_exact_weights_match_independent_complete_permutation_definition(self):
+        table = np.array([0., .2, -.4, .7, 1.1, -.8, .5, 1.7,
+                          -.3, .9, 1.4, -1.2, .6, 2., -.1, 1.3])
+        truth = np.zeros(4)
+        orders = list(permutations(range(4)))
+        for order in orders:
+            mask = 0
+            for feature in order:
+                previous = mask
+                mask |= 1 << feature
+                truth[feature] += table[mask] - table[previous]
+        truth /= len(orders)
+        background = pd.DataFrame(np.zeros((1, 4)), columns=list("abcd"))
+        query = pd.DataFrame(np.ones((1, 4)), columns=background.columns)
+        def predict(frame):
+            masks = frame.to_numpy(dtype=int) @ (1 << np.arange(4))
+            return pd.Series(table[masks], index=frame.index)
+        result = ExactShapley(predict, background, batch_size=16).explain(query)
+        np.testing.assert_allclose(result.values, truth, atol=1e-12)
 
     def test_categorical_code_order_cannot_silently_change_game(self):
         background = pd.DataFrame({"cat": pd.Categorical(["a", "b"], categories=["a", "b"])})

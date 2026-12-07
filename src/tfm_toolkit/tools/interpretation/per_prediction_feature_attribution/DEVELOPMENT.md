@@ -131,3 +131,23 @@ CPU mode can use a bounded isolated Studio0GPU allocation while GPU readiness
 is unavailable; keep the one-outstanding-Studio-job rule. Full-table prediction
 outputs and bulk fidelity analysis must remain on approved remote compute. Fetch
 only small aggregates/receipts to the control Mac, not bulk tables or datasets.
+
+## Current checked CPU evidence and report gates
+
+Job4628 /94d5d477ff4f4592b8277c89341b1953 completed0:0 in4m03s,0GPU/6CPU.
+Source42d2a37 passed127 remote tests and produced756 synthetic measurements.
+Budget128 candidate matched every exact fixture/query. Budget32 interaction
+median L1=.75147, mean nDCG=.93899: retain asfailedoperatingpoint. No TFM
+latency adoption follows. New synthetic artifacts retain rawvectors and exact
+tables; an independent all-permutation four-player test audits exactweights.
+
+Report now checks per-wide-dataset/method full32x20 local-budget coverage,
+completed reference stages and actual positivecost evidence. Oracle-only
+records cannot masquerade as timings; partial reference attempts cannot pass
+completed-protocol gates. Nonconverged baselines remain anchored to knownf0.
+Native padded paritycosts are distinct from logical gamecosts. Fullrunner
+records initial prediction/repeat-parity/warmups and total wrapperendpoint
+traffic; fit-internal passes are excluded. Current focused report19, runner9,
+syntheticmetadata6 and core19 checks passed locally; current fullsuite/model
+verification still required. Pooljob3321 is still an accepted queued request,
+never resubmit it to bypass queueing or API limits.

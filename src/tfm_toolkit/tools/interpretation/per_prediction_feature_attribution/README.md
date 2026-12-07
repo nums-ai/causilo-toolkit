@@ -443,3 +443,18 @@ original path. Contract tests compare all small subsets and exact bit patterns,
 including uint64 above2**53; scorer calls, masks and games are unchanged.
 The optimization also applies to the shared KernelSHAP/reference masker. No
 latency improvement is claimed before actual remote measurement.
+
+CPU-only Studio job4628 (source42d2a37) passed127 tests and saved756 synthetic
+measurements in4m03s. Candidate budget128 matched every exact fixture/query
+(L1=0, nDCG=1); budget32 failed the interaction fixture, median L1=.75147 and
+mean nDCG=.93899. Keep that failure visible. These function-only measurements
+do not establish a TFM latency result. Synthetic outputs now also retain raw
+attribution vectors and exact coalition tables for independent recomputation.
+
+Full-scope reporting additionally requires complete dataset-local full-width
+operating points (32queries x20 repeats for candidate and each baseline),
+completed reference protocols and positive oracle/live cost evidence. A single
+wide timing per query cannot pass. Nonconverged references remain unscored
+coverage, without invented full-width accuracy targets. Declared oracle-only
+shards cannot contain timed records. Native parity padding costs, initial
+prediction, warmups and post-fit endpoint totals are reported separately.

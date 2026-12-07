@@ -134,12 +134,16 @@ def main():
             raise RuntimeError(f"Expected {package}=={required}")
     runtime = {"python": platform.python_version(), "platform": platform.platform()}
     background, queries, predictors = fixtures()
-    records = []
+    records, oracle_records = [], []
     for fixture, predict in predictors.items():
         for position in range(args.queries):
             query = queries.iloc[[position]]
             oracle = ExactShapley(predict, background).explain(
                 query, expected_prediction=float(predict(query).iloc[0]))
+            oracle_records.append({"dataset": f"synthetic_{fixture}", "fixture": fixture,
+                "query": position, "feature_names": list(query.columns),
+                "oracle_values": oracle.values.tolist(), "coalition_values": list(oracle.coalition_values),
+                "baseline": oracle.baseline, "prediction": oracle.prediction, "residual": oracle.residual})
             for method, budget in [("exact", 16)] + [(m, b) for m in ("permutation", "no_reuse", "shap", "shap_game", "shapiq") for b in BUDGETS]:
                 # One warmup followed by fresh request state every timed repeat.
                 run_method(predict, background, query, method, budget, args.batch_size, SEED,
@@ -153,13 +157,14 @@ def main():
                     records.append({"fixture": fixture, "query": position, "repeat": repeat,
                                     "method": method, "budget": budget,
                                     "requests": requests, "scored_rows": scored_rows,
-                                    "elapsed_ms": elapsed * 1000,
+                                    "elapsed_ms": elapsed * 1000, "values": np.asarray(values).tolist(),
+                                    "baseline": float(baseline), "prediction": oracle.prediction,
                                     **metrics(values, oracle.values, oracle.prediction, baseline)})
     output = {"scope": "synthetic development audit only", "seed": SEED,
               "floor": FLOOR, "budgets": BUDGETS, "config": vars(args),
               **identity, **runtime,
-              "versions": versions,
-              "records": records}
+              "versions": versions, "commit": identity["git_commit"],
+              "queries": oracle_records, "records": records}
     with open(args.output, "w") as handle:
         json.dump(output, handle, indent=2, allow_nan=False)
     print(f"Saved {len(records)} paired measurements to {args.output}")

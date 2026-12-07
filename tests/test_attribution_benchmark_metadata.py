@@ -6,6 +6,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+import numpy as np
+import pandas as pd
 from unittest.mock import patch
 
 from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution import benchmark
@@ -49,6 +52,30 @@ class SyntheticMetadataTests(unittest.TestCase):
         self.assertEqual(saved["request_id"], "c" * 32)
         self.assertEqual(saved["versions"], self.versions)
         self.assertEqual(saved["scope"], "synthetic development audit only")
+
+    def test_saved_raw_vectors_and_oracles_allow_independent_fidelity_recomputation(self):
+        background = pd.DataFrame({"x": [0., 1.]})
+        query = pd.DataFrame({"x": [2.]})
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "audit.json"
+            with patch.object(sys, "argv", ["benchmark", "--output", str(output),
+                    "--queries", "1", "--repeats", "1", "--commit", "a" * 40]), \
+                 patch.object(benchmark, "verify_source", return_value=self.source), \
+                 patch.object(benchmark, "execution_identity", return_value=self.receipt), \
+                 patch.object(benchmark, "version", side_effect=lambda p: self.versions[p]), \
+                 patch.object(benchmark, "fixtures", return_value=(background, query, {"linear": lambda f: f.x})), \
+                 patch.object(benchmark, "BUDGETS", (4,)), \
+                 patch.object(benchmark, "run_method", return_value=(np.array([1.5]), .5, 1, 1, .001)), \
+                 patch("sys.stdout"):
+                benchmark.main()
+            saved = json.loads(output.read_text())
+        self.assertEqual(saved["commit"], "a" * 40)
+        self.assertEqual(saved["queries"][0]["coalition_values"], [.5, 2.])
+        self.assertEqual(saved["queries"][0]["oracle_values"], [1.5])
+        for record in saved["records"]:
+            self.assertEqual(record["values"], [1.5])
+            self.assertEqual(record["baseline"], .5)
+            self.assertEqual(record["prediction"], 2.)
 
     def test_pool_target_forwarding_and_source_or_receipt_failures_precede_work(self):
         with tempfile.TemporaryDirectory() as directory:
