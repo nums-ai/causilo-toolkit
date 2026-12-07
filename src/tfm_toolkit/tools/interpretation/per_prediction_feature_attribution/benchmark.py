@@ -11,7 +11,7 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 
-from . import ExactShapley, PermutationShapley, ReplacementGame
+from . import ExactShapley, PermutationShapley, ReplacementGame, _check_received_prediction
 
 SEED = 42
 FLOOR = 1e-8
@@ -46,21 +46,29 @@ def boolean_game(game):
     return evaluate
 
 
-def run_method(predict, background, query, method, budget, batch_size, seed):
+def run_method(predict, background, query, method, budget, batch_size, seed, *,
+               expected_prediction=None):
+    # Every method validates one received scalar inside its measured request.
+    # Core explainers count this call internally; baseline wrappers count it here.
+    start = perf_counter()
     if method == "shap":
         from .shap_baseline import run_shap
-        return run_shap(predict, background, query, budget, batch_size, seed)
-    start = perf_counter()
+        check = ReplacementGame(predict, background, query, batch_size=batch_size)
+        _check_received_prediction(check, query, expected_prediction)
+        values, baseline, requests, rows, _ = run_shap(
+            predict, background, query, budget, batch_size, seed)
+        return values, baseline, requests + check.requests, rows + check.scored_rows, perf_counter() - start
     if method == "exact":
-        result = ExactShapley(predict, background, batch_size=batch_size).explain(query)
+        result = ExactShapley(predict, background, batch_size=batch_size).explain(query, expected_prediction=expected_prediction)
         return result.values.to_numpy(), result.baseline, result.requests, result.scored_rows, perf_counter() - start
     if method in ("permutation", "no_reuse"):
         pairs = max(1, budget // (2 * (len(background.columns) + 1)))
         result = PermutationShapley(predict, background, permutations=pairs,
                                     seed=seed, batch_size=batch_size,
-                                    reuse=method == "permutation").explain(query)
+                                    reuse=method == "permutation").explain(query, expected_prediction=expected_prediction)
         return result.values.to_numpy(), result.baseline, result.requests, result.scored_rows, perf_counter() - start
     game = ReplacementGame(predict, background, query, batch_size=batch_size)
+    _check_received_prediction(game, query, expected_prediction)
     evaluate = boolean_game(game)
     n = game.n_features
     if method == "shap_game":
@@ -109,14 +117,17 @@ def main():
     for fixture, predict in predictors.items():
         for position in range(args.queries):
             query = queries.iloc[[position]]
-            oracle = ExactShapley(predict, background).explain(query)
+            oracle = ExactShapley(predict, background).explain(
+                query, expected_prediction=float(predict(query).iloc[0]))
             for method, budget in [("exact", 16)] + [(m, b) for m in ("permutation", "no_reuse", "shap", "shap_game", "shapiq") for b in BUDGETS]:
                 # One warmup followed by fresh request state every timed repeat.
-                run_method(predict, background, query, method, budget, args.batch_size, SEED)
+                run_method(predict, background, query, method, budget, args.batch_size, SEED,
+                           expected_prediction=oracle.prediction)
                 latencies = []
                 for repeat in range(args.repeats):
                     values, baseline, requests, scored_rows, elapsed = run_method(
-                        predict, background, query, method, budget, args.batch_size, SEED + repeat)
+                        predict, background, query, method, budget, args.batch_size, SEED + repeat,
+                        expected_prediction=oracle.prediction)
                     latencies.append(elapsed * 1000)
                     records.append({"fixture": fixture, "query": position, "repeat": repeat,
                                     "method": method, "budget": budget,

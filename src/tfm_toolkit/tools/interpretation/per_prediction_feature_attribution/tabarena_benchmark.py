@@ -31,13 +31,13 @@ def save(path, payload):
     temporary.replace(path)
 
 
-def reference(predict, background, query, batch_size):
+def reference(predict, background, query, batch_size, *, expected_prediction=None):
     history = []
     for budget in REFERENCE_BUDGETS:
         start = perf_counter()
         explanations = [PermutationShapley(predict, background,
                     permutations=max(1, budget // (2 * (len(background.columns) + 1))),
-                    seed=seed, batch_size=batch_size).explain(query)
+                    seed=seed, batch_size=batch_size).explain(query, expected_prediction=expected_prediction)
                    for seed in REFERENCE_SEEDS]
         vectors = [r.values.to_numpy() for r in explanations]
         agreement = reference_agreement(vectors)
@@ -77,7 +77,10 @@ def run_dataset(row, args, payload):
             scalar = prepared.scalar_for(query)
             prediction = float(scalar(query).iloc[0])
             binding_seconds = perf_counter() - bind_start
-            repeated = scalar(pd.concat([query] * 8, ignore_index=True)).to_numpy()
+            # Test the selected dispatch mode, including singleton-only execution.
+            repeated_rows = pd.concat([query] * 8, ignore_index=True)
+            repeated = np.concatenate([scalar(repeated_rows.iloc[first:first + args.batch_size]).to_numpy()
+                                       for first in range(0, len(repeated_rows), args.batch_size)])
             parity = float(np.max(np.abs(repeated - prediction)))
             if not np.allclose(repeated, prediction, rtol=1e-5, atol=1e-6):
                 raise ValueError(f"Singleton/batch prediction mismatch: {parity}")
@@ -87,14 +90,14 @@ def run_dataset(row, args, payload):
                 raise ValueError(f"Mixed-mask batching changes the game: {game_parity['max_absolute_error']}")
             if n <= 10:
                 oracle_start = perf_counter()
-                oracle = ExactShapley(scalar, donors, batch_size=args.batch_size).explain(query)
+                oracle = ExactShapley(scalar, donors, batch_size=args.batch_size).explain(query, expected_prediction=prediction)
                 if not np.isclose(oracle.prediction, prediction, rtol=1e-5, atol=1e-6):
                     raise ValueError("Full-coalition prediction differs from the returned prediction.")
                 expected, history = oracle.values.to_numpy(), None
                 oracle_cost = {"requests": oracle.requests, "scored_rows": oracle.scored_rows,
                                "elapsed_seconds": perf_counter() - oracle_start}
             else:
-                expected, history = reference(scalar, donors, query, args.batch_size)
+                expected, history = reference(scalar, donors, query, args.batch_size, expected_prediction=prediction)
                 oracle_cost = {k: sum(stage[k] for stage in history)
                                for k in ("requests", "scored_rows", "elapsed_seconds")}
             query_record = {"dataset": row["dataset_name"], "query": position,
@@ -115,7 +118,8 @@ def run_dataset(row, args, payload):
                             "reason": "budget_below_one_complete_path"})
                         continue
                     try:
-                        run_method(scalar, donors, query, method, budget, args.batch_size, 42)
+                        run_method(scalar, donors, query, method, budget, args.batch_size, 42,
+                                   expected_prediction=prediction)
                         for repeat in range(args.repeats):
                             initial_requests, initial_rows = prepared.requests, prepared.scored_rows
                             request_start = perf_counter()
@@ -126,7 +130,8 @@ def run_dataset(row, args, payload):
                             binding_requests = prepared.requests - initial_requests
                             binding_rows = prepared.scored_rows - initial_rows
                             values, baseline, requests, scored_rows, elapsed = run_method(
-                                request_scalar, donors, query, method, budget, args.batch_size, 42 + repeat)
+                                request_scalar, donors, query, method, budget, args.batch_size, 42 + repeat,
+                                expected_prediction=prediction)
                             end_to_end_ms = (perf_counter() - request_start) * 1000
                             if not np.isfinite(values).all():
                                 raise ValueError("Nonfinite attribution")
@@ -172,7 +177,7 @@ def main():
     parser.add_argument("--dataset", action="append")
     parser.add_argument("--queries", type=int, default=32)
     parser.add_argument("--repeats", type=int, default=20)
-    parser.add_argument("--batch-size", type=int, default=1024)
+    parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--cache")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--source-sha256")

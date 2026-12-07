@@ -55,6 +55,10 @@ def _oracle(query, width):
     history = query.get("reference_history") or []
     recomputed = []
     expected = None
+    baseline = None
+    original = float(query["prediction"])
+    if not np.isfinite(original):
+        raise ValueError("Saved original prediction must be finite.")
     for position, stage in enumerate(history):
         if (position >= len(REFERENCE_BUDGETS)
                 or stage.get("budget") != REFERENCE_BUDGETS[position]
@@ -63,6 +67,21 @@ def _oracle(query, width):
         vectors = [_vector(v, width, "Reference vector") for v in stage.get("vectors", [])]
         if len(vectors) != len(REFERENCE_SEEDS):
             raise ValueError("Reference history is missing independent seeded vectors.")
+        endpoints = {}
+        for field in ("predictions", "baselines", "residuals"):
+            endpoints[field] = _vector(stage.get(field, []), len(REFERENCE_SEEDS),
+                                       f"Reference {field}")
+        if not np.allclose(endpoints["predictions"], original, rtol=1e-5, atol=1e-6):
+            raise ValueError("Reference predictions differ from the saved original prediction.")
+        if baseline is None:
+            baseline = float(endpoints["baselines"][0])
+        if not np.allclose(endpoints["baselines"], baseline, rtol=1e-5, atol=1e-6):
+            raise ValueError("Reference baselines differ across seeded masking games.")
+        residuals = endpoints["predictions"] - endpoints["baselines"] - np.sum(vectors, axis=1)
+        if not np.allclose(endpoints["residuals"], residuals, rtol=1e-5, atol=1e-8):
+            raise ValueError("Reference residuals disagree with saved endpoints and vectors.")
+        if not np.allclose(residuals, 0., rtol=0., atol=1e-6 + 1e-5 * abs(original)):
+            raise ValueError("Reference vectors do not reconstruct the original prediction.")
         agreement = reference_agreement(vectors)
         recomputed.append({"budget": stage["budget"], "seeds": list(REFERENCE_SEEDS), **agreement})
         if agreement["converged"]:
@@ -71,6 +90,7 @@ def _oracle(query, width):
     _check_cached_oracle(query, expected)
     return expected, {"verified": expected is not None,
                       "reference_attempted": bool(history), "history": recomputed,
+                      **({"baseline": baseline} if baseline is not None else {}),
                       "reason": None if expected is not None else "missing_or_nonconverged_reference"}
 
 
@@ -211,7 +231,7 @@ def build_report(runs, manifest_path=None):
                     if expected is not None:
                         if ("baseline" in evidence and not np.isclose(
                                 baseline, evidence["baseline"], rtol=1e-5, atol=1e-6)):
-                            raise ValueError("Timed request baseline differs from the exact masking game.")
+                            raise ValueError("Timed request baseline differs from the verified masking game.")
                         clean.update(metrics(values, expected, original, baseline))
                 else:
                     clean["reference_converged"] = False

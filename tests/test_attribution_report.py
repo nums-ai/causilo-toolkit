@@ -29,7 +29,9 @@ def shard(index=0, *, backend="causilo", converged=True):
             vectors = [values, [0., 1.] + [0.] * 9, [0., 0., 1.] + [0.] * 8]
             query["oracle_values"] = None
         query["reference_history"] = [{"budget": 4096, "seeds": list(REFERENCE_SEEDS),
-                                        "vectors": vectors, "converged": True}]
+                                        "vectors": vectors, "predictions": [1.] * 3,
+                                        "baselines": [0.] * 3, "residuals": [0.] * 3,
+                                        "converged": True}]
     records = [{"dataset": name, "backend": backend, "query": 0, "repeat": 0,
                 "audit": "exact" if width <= 10 else "full_width", "method": method,
                 "budget": 128, "values": values, "baseline": 0., "prediction": 1.,
@@ -109,6 +111,22 @@ class AttributionReportTests(unittest.TestCase):
         run = shard(18)
         run["queries"][0]["oracle_values"][0] = 9.
         with self.assertRaisesRegex(ValueError, "Cached oracle disagrees"):
+            self.build(run)
+
+    def test_full_width_reference_endpoint_tampering_is_rejected(self):
+        for field, bad in (("predictions", [2.] * 3), ("baselines", [0., .1, 0.]),
+                           ("residuals", [.1] * 3), ("predictions", []),
+                           ("baselines", [float("nan")] * 3)):
+            with self.subTest(field=field, bad=bad):
+                run = shard(18)
+                run["queries"][0]["reference_history"][0][field] = bad
+                with self.assertRaises(ValueError):
+                    self.build(run)
+        run = shard(18)
+        stage = run["queries"][0]["reference_history"][0]
+        stage["vectors"] = [[2.] + [0.] * 10] * 3
+        stage["residuals"] = [-1.] * 3  # Internally consistent, wrong reconstruction.
+        with self.assertRaisesRegex(ValueError, "do not reconstruct"):
             self.build(run)
 
     def test_nonfinite_candidate_and_wrong_baseline_cannot_count_as_valid_coverage(self):

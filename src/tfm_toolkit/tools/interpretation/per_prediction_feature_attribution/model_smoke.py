@@ -66,7 +66,8 @@ class _SharedRegression:
         return BoundScalar(self.predict)
 
 
-def _request(prepared, background, query, original_scalar, method, seed):
+def _request(prepared, background, query, original_scalar, method, seed, *,
+             expected_prediction=None):
     initial_requests, initial_rows = prepared.requests, prepared.scored_rows
     start = perf_counter()
     scalar = prepared.scalar_for(query)
@@ -77,7 +78,8 @@ def _request(prepared, background, query, original_scalar, method, seed):
     binding_requests = prepared.requests - initial_requests
     binding_rows = prepared.scored_rows - initial_rows
     values, baseline, requests, rows, elapsed = run_method(
-        scalar, background, query, method, BUDGET, BATCH_SIZE, seed)
+        scalar, background, query, method, BUDGET, BATCH_SIZE, seed,
+        expected_prediction=expected_prediction)
     total_ms = (perf_counter() - start) * 1000
     values = np.asarray(values, dtype=float)
     if values.shape != (len(query.columns),) or not np.isfinite(values).all() or not np.isfinite(baseline):
@@ -110,7 +112,7 @@ def audit_case(prepared, background, query, case, output, checkpoint=lambda: Non
         raise ValueError(f"Mixed-mask batching changes the game: {parity['max_absolute_error']}")
     case["stage"] = "exact_enumeration"
     start = perf_counter()
-    exact = ExactShapley(scalar, background, batch_size=BATCH_SIZE).explain(query)
+    exact = ExactShapley(scalar, background, batch_size=BATCH_SIZE).explain(query, expected_prediction=prediction)
     if not np.isclose(exact.prediction, prediction, rtol=1e-5, atol=1e-6):
         raise ValueError("Full-coalition game differs from the original prediction.")
     if not np.isclose(exact.residual, 0., rtol=0., atol=1e-8):
@@ -128,11 +130,13 @@ def audit_case(prepared, background, query, case, output, checkpoint=lambda: Non
     case["stage"] = "warm_methods"
     for method in METHODS:
         try:
-            warmup = _request(prepared, background, query, scalar, method, SEED)
+            warmup = _request(prepared, background, query, scalar, method, SEED,
+                              expected_prediction=prediction)
             case.setdefault("warmup_costs", []).append({k: warmup[k] for k in
                 ("method", "requests", "scored_rows", "elapsed_ms")})
             for repeat in range(REPEATS):
-                record = _request(prepared, background, query, scalar, method, SEED + repeat)
+                record = _request(prepared, background, query, scalar, method, SEED + repeat,
+                                  expected_prediction=prediction)
                 record.update(dataset=dataset, backend="causilo", task=case["task"],
                               query=0, repeat=repeat, audit="exact", prediction=prediction,
                               class_index=scalar.class_index, class_label=scalar.class_label,

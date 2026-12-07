@@ -38,7 +38,8 @@ class ModelPilotTests(unittest.TestCase):
             classes=["no", "yes"], predict_label=lambda frame: ["yes"] * len(frame))
         original = prepared.scalar_for(context.iloc[[0]])
 
-        def fake_method(scalar, background, query, method, budget, batch_size, seed):
+        def fake_method(scalar, background, query, method, budget, batch_size, seed, *,
+                        expected_prediction=None):
             scalar(query)
             return np.array([0.]), .8, 1, 1, .002
 
@@ -67,7 +68,8 @@ class ModelPilotTests(unittest.TestCase):
         output = {"queries": [], "records": [], "method_failures": []}
         checkpoints = []
 
-        def fake_method(scalar, background, query, method, budget, batch_size, seed):
+        def fake_method(scalar, background, query, method, budget, batch_size, seed, *,
+                        expected_prediction=None):
             if method == "shapiq":
                 raise ImportError("deliberately unavailable baseline")
             scalar(query)
