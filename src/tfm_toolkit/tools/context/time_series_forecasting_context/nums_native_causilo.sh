@@ -5,7 +5,8 @@ output=$1
 mkdir -p "$output"
 exec >"$output/causilo-pilot.log" 2>&1
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/tfm-causilo.XXXXXXXX")
-base=/opt/ts-eval/runtime/venv/bin/python
+base=${TFM_PILOT_PYTHON:-/opt/ts-eval/runtime/venv/bin/python}
+uv_bin=${TFM_PILOT_UV:-uv}
 deps="$scratch/python"
 gift="$scratch/gift"
 export HF_HOME="$scratch/hf" UV_CACHE_DIR="$scratch/uv"
@@ -18,11 +19,11 @@ module=tfm_toolkit.tools.context.time_series_forecasting_context
 
 # Keep the registered CUDA torch. Resolve the scientific overlay together so
 # NumPy 1.26 from the GIFT scorer never shadows an incompatible SciPy build.
-uv pip install --target "$deps" --python "$base" \
+"$uv_bin" pip install --target "$deps" --python "$base" \
     'numpy==1.26.4' 'pandas==2.2.3' 'scipy==1.15.3' 'scikit-learn==1.7.2' \
     'pyarrow==20.0.0' 'gluonts==0.15.1' 'datasets==3.6.0' 'python-dotenv==1.1.1' \
     'toolz==0.12.1' 'packaging==26.4' 'safetensors>=0.8' psutil
-uv pip install --target "$deps" --python "$base" --no-deps \
+"$uv_bin" pip install --target "$deps" --python "$base" --no-deps \
     "git+https://github.com/nums-ai/causilo.git@$causilo_revision"
 for file in src/gift_eval/data.py src/gift_eval/__init__.py src/gift_eval/__about__.py scripts/dataset_configurations.csv; do
     mkdir -p "$gift/$(dirname "$file")"
