@@ -19,12 +19,12 @@ def _quantile_levels(levels):
 
 
 class CausiloCapture:
-    def __init__(self, X_context, y_context, *, checkpoint, seed=42, device="cuda"):
+    def __init__(self, X_context, y_context, *, checkpoint, seed=42, device="cuda",max_context=200000):
         if version("causilo") != "1.5.1":
             raise ValueError("Capture requires causilo==1.5.1.")
         from causilo import CausiloRegressor
         self.config = dict(mode="light", model_version="1.5", random_state=seed,
-                           device=device, checkpoint_path=str(checkpoint))
+                           device=device, checkpoint_path=str(checkpoint),max_context=max_context)
         self.model = CausiloRegressor(**self.config)
         self.model.fit(X_context,y_context)
 

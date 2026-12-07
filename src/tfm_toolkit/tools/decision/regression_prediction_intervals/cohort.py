@@ -55,6 +55,18 @@ def evaluate_cohort(ledger, root):
             else:
                 record["provenance_audit"] = "unverified: descriptive replay only"
             result = evaluate(frame)
+            grid_audit=metadata.get("quantile_grid_audit")
+            if grid_audit:
+                result["capture_quantile_grid_audit"]=grid_audit
+                if grid_audit.get("status")!="verified" or "native_nested" not in result["results"]:
+                    reason=("live grid audit has no complete saved grid" if grid_audit.get("status")=="verified" else
+                        f"live grid capture {grid_audit.get('status')}: {grid_audit.get('reason','incomplete coherence audit')}")
+                    result["results"]["native_nested"]={"uncertainty_source":"native_quantiles",
+                        "tool":{"rejected":reason}}
+                    result["diagnostic_operating_grid"]["native_nested"]=[{"nominal":v,"rejected":reason}
+                        for v in (.8,.85,.875,.9,.925,.95)]
+                    result["matched_coverage_width_diagnostic"]["native_nested"]={"coverage":.9,"unavailable":reason}
+                    result["slices"].pop("native_nested",None)
             record.update(status="evaluated", evaluation=result, provenance=metadata)
             for route, values in result["results"].items():
                 if "rejected" in values:

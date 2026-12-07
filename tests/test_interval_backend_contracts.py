@@ -173,6 +173,20 @@ class BackendContractTests(unittest.TestCase):
         self.assertEqual(capture.model.options["model_path"],str(self.tabpfn_checkpoint))
         self.assertEqual(self.tabpfn_checkpoint.resolve().suffix,".safetensors")
 
+    def test_tabpfn_records_checkpoint_resolved_limits_instead_of_generic_defaults(self):
+        original=TabPFNModel.fit
+        def fit(model,X,y):
+            original(model,X,y)
+            model.inference_config_=SimpleNamespace(MAX_NUMBER_OF_SAMPLES=1000000,
+                MAX_NUMBER_OF_FEATURES=20000,SUBSAMPLE_SAMPLES=None)
+            model.n_estimators_=2
+        with patch.object(TabPFNModel,"fit",fit):
+            capture=self.make("tabpfn")
+        self.assertEqual(capture.config["resolved_inference_limits"]["MAX_NUMBER_OF_SAMPLES"],1000000)
+        self.assertEqual(capture.config["resolved_inference_limits"]["MAX_NUMBER_OF_FEATURES"],20000)
+        self.assertIsNone(capture.config["resolved_inference_limits"]["SUBSAMPLE_SAMPLES"])
+        self.assertEqual(capture.config["resolved_n_estimators"],2)
+
     def test_native_outputs_reject_crossing_and_nonfinite(self):
         for backend in ("kumo", "tabpfn"):
             for invalid in ("cross", "nan"):
@@ -210,6 +224,16 @@ class BackendContractTests(unittest.TestCase):
             kumo.KumoCapture(objects, self.y)
         explicit = kumo.KumoCapture(objects, self.y, stypes={"x":"numerical","category":"categorical"})
         self.assertEqual(explicit.config["schema"]["category"], "categorical")
+
+    def test_kumo_wide_native_profile_requires_explicit_opt_in_and_preserves_inputs(self):
+        wide=self.X.copy()
+        extra=pd.DataFrame(np.zeros((len(wide),499)),index=wide.index,columns=[f"extra{i}" for i in range(499)])
+        wide=pd.concat([wide,extra],axis=1)
+        capture=kumo.KumoCapture(wide,self.y,allow_feature_subsampling=True)
+        pd.testing.assert_frame_equal(capture.model.fit_x.frame,wide)
+        self.assertEqual(capture.config["input_feature_count"],501)
+        self.assertEqual(capture.config["estimator_feature_cap"],500)
+        self.assertTrue(capture.config["allow_feature_subsampling"])
 
     def test_wrong_sdk_or_checkpoint_fails_before_fit(self):
         with patch.object(kumo, "version", return_value="0.2.0"):

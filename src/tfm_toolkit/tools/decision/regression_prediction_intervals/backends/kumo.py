@@ -39,14 +39,15 @@ class KumoCapture:
     """Fit Kumo small once on proper train, exposing its native median and bands.
 
     SDK 0.3.0 internally selects at most 500 features per estimator. This
-    adapter rejects wider inputs rather than silently losing features. Numeric
+    adapter rejects wider inputs by default. Explicit opt-in records the SDK's
+    native feature-selection profile without claiming every feature is used. Numeric
     and pandas categorical columns are inferred; object/string columns require
     an explicit complete ``stypes`` mapping to declare categorical semantics.
     Datetime/text transformations are not inferred. No download is performed.
     """
 
     def __init__(self, X_context, y_context, *, seed=42, device="cuda",
-                 n_estimators=1, stypes=None):
+                 n_estimators=1, stypes=None,allow_feature_subsampling=False):
         if version("structured-data-models") != "0.3.0":
             raise ValueError("Capture requires structured-data-models==0.3.0.")
         if isinstance(n_estimators, bool) or not isinstance(n_estimators, int) or n_estimators < 1:
@@ -55,7 +56,9 @@ class KumoCapture:
                 or not X_context.columns.is_unique
                 or not all(isinstance(c, str) for c in X_context.columns)):
             raise ValueError("Context must have rows and unique string feature names.")
-        if len(X_context.columns) > 500:
+        if not isinstance(allow_feature_subsampling,bool):
+            raise ValueError("allow_feature_subsampling must be an explicit boolean.")
+        if len(X_context.columns) > 500 and not allow_feature_subsampling:
             raise ValueError("Kumo capture rejects more than 500 features to prevent feature omission.")
         if not isinstance(y_context, pd.Series) or not y_context.index.equals(X_context.index):
             raise ValueError("Context labels must be an index-aligned Series.")
@@ -98,7 +101,10 @@ class KumoCapture:
             checkpoint_revision=CHECKPOINT_REVISION, checkpoint_path=str(checkpoint),
             checkpoint_sha256=checkpoint_hash,
             outside_pretraining_scope=dict(rows=len(X_context) > 60000, features=len(self._columns) > 100),
-            feature_limit_policy="reject more than 500 features; complete schema required")
+            allow_feature_subsampling=allow_feature_subsampling,input_feature_count=len(self._columns),
+            estimator_feature_cap=500,
+            feature_limit_policy=("explicit SDK-native ShuffleColumns/SelectColumns(500) profile; actual internal selections not exposed"
+                if allow_feature_subsampling else "reject more than 500 features; complete schema required"))
         with torch.inference_mode():
             self.model = KumoTabular(task="regression", size="small", pretrained=True, device=device)
             target = TableTensor.from_pandas(pd.DataFrame({"target": labels}, index=y_context.index),

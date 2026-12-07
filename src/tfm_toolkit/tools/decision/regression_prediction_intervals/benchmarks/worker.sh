@@ -40,9 +40,16 @@ if [[ "${1:-}" == "--data-preflight" ]]; then
 fi
 if [[ "$backend" == "all" ]]; then echo 'all is preflight-only' >&2; exit 2; fi
 config="$tool/benchmarks/concrete.json"
-weights=/inputs/causilo-weights/data
 if [[ "$backend" != "causilo" ]]; then
   config="$tool/benchmarks/concrete-$backend.json"
+fi
+if [[ "${TFM_CAPTURE_PROFILE:-capture}" == "grid" ]]; then
+  config="$tool/benchmarks/concrete-grid-$backend.json"
+elif [[ "${TFM_CAPTURE_PROFILE:-capture}" == "serving" ]]; then
+  config="$tool/benchmarks/concrete-serving-$backend.json"
+fi
+weights=/inputs/causilo-weights/data
+if [[ "$backend" != "causilo" ]]; then
   weights="$scratch/weights"
   export HF_HOME="$weights" HF_HUB_CACHE="$weights/hub" HF_HUB_OFFLINE=0
   "$python" "$tool/benchmarks/prepare_weights.py" "$config" "$weights"

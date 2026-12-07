@@ -287,8 +287,8 @@ It rejects the unbounded sentinel explicitly. Its IID marginal coverage
 construction assumes a frozen, monotone quantile family coherent across full
 grid/pair requests, batches and calls; successful finite returns have no
 conditional guarantee. Real backend coherence, benchmark quality and serving
-cost remain unverified. It is not yet part of the saved-output benchmark routes
-and carries no 5% improvement claim.
+cost remain unverified. Saved q001..q999 columns enable its benchmark route,
+fixed diagnostic grid and slices. It carries no 5% improvement claim.
 
 Captures now save verified predictions, metadata and a ready ledger entry before
 starting serving measurements. A timeout can therefore leave reusable outputs
@@ -297,3 +297,31 @@ pass. Completed timing failures likewise remain separate from valid predictions.
 The optional balanced serving follow-up reports total interval/point cost as
 well as incremental interval/native cost, and retains its original observations
 and block uncertainty. Original pilot latency failures remain in the evidence.
+
+The committed `grid <backend>` profile captures a development grid and checks
+observed full-grid/native, selected-level, batch and reversed-order agreement.
+It caps total rows at 2,000 as an explicit development guard, not a provider
+prohibition. Failed or incomplete live audits reject only the nested route;
+valid point/CQR outputs remain usable. `serving <backend>` selects the frozen
+300-sample, twelve-cell protocol v2. Neither profile has completed real-model
+verification yet. Concrete is development data; retain that provenance when
+reporting the complete inventory and any held-out-dataset sensitivity analysis.
+
+For expanded captures, all three providers receive the same caller-selected
+context: every proper-train row up to 200,000, otherwise a seeded uniform
+no-replacement subset in original proper-pool order. This matches the pinned
+export's **budget**, while making the caller selection explicit; it is not a
+claim that native provider sampling policies coincide. Record context hashes
+separately from the full proper-training pool, which continues to define target
+scale and slice cutpoints. Strict replay verifies the optional context proof.
+
+Shared benchmark feature preparation fits typed datetime origins on the full
+proper-training features only, converts them to float64 UTC days, and preserves
+every column. Raw group/time vectors remain separate for split proofs. Native
+SDK preprocessing is recorded separately; TabPFN captures checkpoint-resolved
+input limits. Kumo's default wrapper rejects more than 500 features. An explicit
+`kumo_native_feature_selection` capture option permits its SDK-native
+ShuffleColumns/SelectColumns(500) profile, records its cap and unexposed internal
+selection, and never claims every feature was used. These expanded input/context
+profiles require new real-model verification; historical smoke results retain
+their original source/configuration.

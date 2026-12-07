@@ -112,4 +112,13 @@ def verify_partition_provenance(frame, metadata, expected, *, seed=42):
     for partition, indices in (("proper_train", proper), ("calibration", calibration)):
         if set(frame.loc[frame.partition == partition,"row_position"]) != set(train.row_position.iloc[indices]):
             raise ValueError("Saved calibration partition does not reproduce the prespecified policy.")
+    if metadata.get("model_context"):
+        from .context import CONTEXT_LIMIT, select_model_context
+        proof=metadata["model_context"]
+        pool=train.row_position.iloc[proper].to_numpy(dtype=np.int64)
+        context=select_model_context(pool,seed=seed)
+        if (proof.get("limit")!=CONTEXT_LIMIT or proof.get("seed")!=seed
+                or proof.get("pool_rows")!=len(pool) or proof.get("fit_rows")!=len(context)
+                or proof.get("pool_sha256")!=row_hash(pool) or proof.get("fit_sha256")!=row_hash(context)):
+            raise ValueError("Model context does not reproduce the frozen proper-pool selection.")
     return {"row_identity_and_policy": "verified", "source_labels": "require independently checked source receipt in capture"}

@@ -1,0 +1,28 @@
+{
+  "scope": "development one Concrete split/causilo; frozen12cell serving follow-up; no full-goal claim",
+  "seed": 42,
+  "backend": "causilo",
+  "dataset": "concrete_compressive_strength",
+  "split_ids": [
+    "r0f0"
+  ],
+  "latency_split": "r0f0",
+  "latency_batches": [
+    1,
+    32,
+    128
+  ],
+  "warmup": 3,
+  "repeats": 30,
+  "checkpoint_revision": "4ca2275bae85014a19422e8c18fcf8f24c5c14e1",
+  "asset_ref": "beyondarena-inputs:v1",
+  "asset_manifest_sha256": "0567d163fdc27061924126ab94e3ca2ae6c90abe2cca78bdf01ae1278db47a91",
+  "serving_protocol": "balanced-warm-serving-v2",
+  "serving_seed": 42,
+  "serving_warmup": 20,
+  "serving_rounds": 30,
+  "serving_pairs_per_round": 10,
+  "development_datasets": [
+    "concrete_compressive_strength"
+  ]
+}

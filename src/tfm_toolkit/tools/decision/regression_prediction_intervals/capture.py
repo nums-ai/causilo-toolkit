@@ -22,6 +22,8 @@ from .cohort import evaluate_cohort
 from .manifest import INVENTORY_SHA256
 from .protocol import calibration_partition, verify_partition_provenance
 from .source_data import load_published_source
+from .context import CONTEXT_LIMIT, select_model_context
+from .features import CommonFeaturePreparation
 
 CHECKPOINT_SHA256 = "0f4e40f1ca671dd5d85cbb159e7e638606274f02bc73cdf861265a10fedbf3be"
 
@@ -107,6 +109,8 @@ def main():
     inventory=json.loads(args.inventory.read_text())
     if hashlib.sha256(json.dumps(inventory,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=INVENTORY_SHA256:
         raise ValueError("Inventory differs from the pinned protocol.")
+    if config["seed"]!=inventory["seed"]:
+        raise ValueError("Capture seed must match the prespecified inventory seed.")
     args.output.mkdir(parents=True,exist_ok=True)
     write_json(args.output/"inventory.json",inventory)
     ledger={"scope":config["scope"],"provenance_policy":"strict","inventory":"inventory.json",
@@ -122,6 +126,12 @@ def main():
             "reason":"prespecified development cohort" if chosen else expected["reason"]})
     ledger_path=args.output/"ledger.json"
     write_json(ledger_path,ledger)  # Predeclare before loading source outcomes.
+    def record_setup_failure(phase,error):
+        for entry in ledger["runs"]:
+            if entry["status"]=="planned":
+                entry.update(status="rejected",reason=f"{phase} {type(error).__name__}: {error}")
+        write_json(ledger_path,ledger)
+        write_json(args.output/"evaluation.json",evaluate_cohort(ledger,args.output))
     expected_dataset=[r for r in inventory["splits"] if r["dataset"]==config["dataset"]]
     policy=source_policy(expected_dataset[0])
     if any(source_policy(r)!=policy for r in expected_dataset):
@@ -129,21 +139,21 @@ def main():
     try:
         source=load_published_source(args.data,config["dataset"],policy)
     except Exception as error:
-        for entry in ledger["runs"]:
-            if entry["status"]=="planned":
-                entry.update(status="rejected",reason=f"source {type(error).__name__}: {error}")
-        write_json(ledger_path,ledger)
-        write_json(args.output/"evaluation.json",evaluate_cohort(ledger,args.output))
+        record_setup_failure("source",error)
         raise
     X,y,splits,receipt_hash,receipt=source.X,source.y,source.splits,source.receipt_sha256,source.receipt
-    checkpoint=(args.weights/"hub/models--nums-ai--causilo-1.5/snapshots"/config["checkpoint_revision"]/"regressor/model.safetensors"
-                if backend=="causilo" else args.weights/config["checkpoint_file"])
-    checkpoint_sha=config.get("checkpoint_sha256",CHECKPOINT_SHA256)
-    if file_hash(checkpoint)!=checkpoint_sha:
-        raise ValueError("Checkpoint checksum differs from the pinned configuration.")
-    import torch
-    if not torch.cuda.is_available():
-        raise ValueError("A real allocated CUDA device is required for this capture.")
+    try:
+        checkpoint=(args.weights/"hub/models--nums-ai--causilo-1.5/snapshots"/config["checkpoint_revision"]/"regressor/model.safetensors"
+                    if backend=="causilo" else args.weights/config["checkpoint_file"])
+        checkpoint_sha=config.get("checkpoint_sha256",CHECKPOINT_SHA256)
+        if file_hash(checkpoint)!=checkpoint_sha:
+            raise ValueError("Checkpoint checksum differs from the pinned configuration.")
+        import torch
+        if not torch.cuda.is_available():
+            raise ValueError("A real allocated CUDA device is required for this capture.")
+    except Exception as error:
+        record_setup_failure("backend setup",error)
+        raise
     failures=0
     expected_lookup={(r["dataset"],r["split_id"]):r for r in inventory["splits"]}
     for entry in ledger["runs"]:
@@ -161,27 +171,36 @@ def main():
             proper_local,cal_local=calibration_partition(len(train),seed=config["seed"],regime=expected["regime"],
                 groups=groups,timestamps=timestamps)
             proper,cal=train[proper_local],train[cal_local]
+            context=select_model_context(proper,seed=config["seed"])
+            start=perf_counter()
+            feature_preparation=CommonFeaturePreparation().fit(X.iloc[proper])
+            features=feature_preparation.transform(X)
+            feature_preparation_seconds=perf_counter()-start
+            scale=float(np.subtract(*np.percentile(y.iloc[proper],[75,25])))
+            if scale<1e-12:scale=float(np.std(y.iloc[proper]))
+            if scale<1e-12:scale=1.
             torch.cuda.reset_peak_memory_stats()
             start=perf_counter()
             if backend=="causilo":
-                prepared=CausiloCapture(X.iloc[proper],y.iloc[proper],checkpoint=checkpoint,seed=config["seed"])
+                prepared=CausiloCapture(features.iloc[context],y.iloc[context],checkpoint=checkpoint,seed=config["seed"],max_context=CONTEXT_LIMIT)
                 sdk="causilo"
             elif backend=="kumo":
                 from .backends.kumo import KumoCapture
-                prepared=KumoCapture(X.iloc[proper],y.iloc[proper],seed=config["seed"],n_estimators=config["n_estimators"])
+                prepared=KumoCapture(features.iloc[context],y.iloc[context],seed=config["seed"],n_estimators=config["n_estimators"],
+                    stypes=feature_preparation.kumo_stypes,allow_feature_subsampling=config.get("kumo_native_feature_selection",False))
                 sdk="structured-data-models"
             else:
                 from .backends.tabpfn import TabPFNCapture
-                prepared=TabPFNCapture(X.iloc[proper],y.iloc[proper],checkpoint=checkpoint,seed=config["seed"],n_estimators=config["n_estimators"])
+                prepared=TabPFNCapture(features.iloc[context],y.iloc[context],checkpoint=checkpoint,seed=config["seed"],n_estimators=config["n_estimators"])
                 sdk="tabpfn"
             model_fit_seconds=perf_counter()-start
             records=[]
             ordinal={int(row):i for i,row in enumerate(train)}
             for partition,rows in (("proper_train",proper),("calibration",cal),("test",test)):
-                native=prepared.native(X.iloc[rows])
+                native=prepared.native(features.iloc[rows])
                 record=pd.DataFrame({"partition":partition,"row_position":rows,
                     "train_ordinal":[ordinal.get(int(row),-1) for row in rows],"y":y.iloc[rows].to_numpy(),
-                    "prediction":prepared.predict(X.iloc[rows]).to_numpy(),
+                    "prediction":prepared.predict(features.iloc[rows]).to_numpy(),
                     **{c:native[c].to_numpy() for c in ("lower","median","upper")}})
                 if groups is not None:
                     record["calibration_group"]=source.groups.iloc[rows].to_numpy()
@@ -205,8 +224,18 @@ def main():
                 "rows":{"proper_train":len(proper),"calibration":len(cal),"test":len(test)},
                 "license":config.get("license","UCI Concrete CC BY4.0; Yeh1998 DOI10.24432/C5PK67; noncommercial Causilo research"),
                 "external_reference":backend=="tabpfn"}
+            metadata["feature_preparation"]=feature_preparation.metadata
+            metadata["feature_preparation_seconds"]=feature_preparation_seconds
+            metadata["model_context"]={"protocol":"common-caller-context200k-v1","limit":CONTEXT_LIMIT,"seed":config["seed"],
+                "policy":"caller uniform no-replacement local positions; retain proper-pool order",
+                "algorithm":"numpy.default_rng(seed).choice; sorted local positions; all rows unchanged below cap",
+                "pool_rows":len(proper),"fit_rows":len(context),"pool_sha256":digest(proper),"fit_sha256":digest(context),
+                "scope":"identical supplied contexts; provider-internal preprocessing/selection is separate"}
             metadata["separation_policy"]=policy
             metadata["permission_basis"]=config.get("permission_basis",metadata["license"])
+            metadata["target_scale"]={"value":scale,"policy":"full proper-train IQR; if <1e-12 std; if <1e-12 one"}
+            if config.get("native_grid"):
+                metadata["quantile_grid_audit"]={"status":"pending","reason":"capture not yet completed"}
             verify_partition_provenance(predictions,metadata,expected,seed=config["seed"])
             metadata["peak_gpu_allocated_bytes"]=torch.cuda.max_memory_allocated()
             metadata["serving_status"]="pending" if split_id==config["latency_split"] else "not_requested"
@@ -216,10 +245,20 @@ def main():
             entry.update(status="ready",reason="source receipt and strict partition provenance verified",
                 predictions=f"{split_id}/predictions.csv",metadata=f"{split_id}/metadata.json")
             write_json(ledger_path,ledger)  # Preserve capture before expensive timing.
+            if config.get("native_grid"):
+                from .grid_capture import capture_grid
+                partitions={name:(features.iloc[rows],records[i]) for i,(name,rows) in enumerate(
+                    (("proper_train",proper),("calibration",cal),("test",test)))}
+                grid_records,audit=capture_grid(prepared,partitions,scale,max_rows=config.get("grid_max_rows",2000))
+                metadata["quantile_grid_audit"]=audit
+                if audit["status"]=="verified":
+                    predictions=pd.concat([grid_records[name] for name in ("proper_train","calibration","test")],ignore_index=True)
+                    verify_partition_provenance(predictions,metadata,expected,seed=config["seed"])
+                    temporary=folder/"predictions.csv.tmp"
+                    predictions.to_csv(temporary,index=False)
+                    temporary.replace(folder/"predictions.csv")
+                write_json(folder/"metadata.json",metadata)
             if split_id==config["latency_split"]:
-                scale=float(np.subtract(*np.percentile(y.iloc[proper],[75,25])))
-                if scale<1e-12:scale=float(np.std(y.iloc[proper]))
-                if scale<1e-12:scale=1.
                 metadata["serving_status"]="running"
                 write_json(folder/"metadata.json",metadata)
                 try:
@@ -231,7 +270,7 @@ def main():
                     else:
                         raise ValueError("Unknown serving measurement protocol.")
                     metadata["serving_protocol"]=protocol
-                    metadata["serving"]=measure(prepared,X.iloc[cal],y.iloc[cal],X.iloc[test],config,scale)
+                    metadata["serving"]=measure(prepared,features.iloc[cal],y.iloc[cal],features.iloc[test],config,scale)
                     metadata["serving_status"]="complete"
                 except Exception as error:
                     metadata["serving_status"]="failed"
@@ -242,7 +281,10 @@ def main():
             gc.collect();torch.cuda.empty_cache()
         except Exception as error:
             failures+=1
-            entry.update(status="rejected",reason=f"{type(error).__name__}: {error}")
+            if entry["status"]=="ready":
+                entry["post_capture_error"]=f"{type(error).__name__}: {error}"
+            else:
+                entry.update(status="rejected",reason=f"{type(error).__name__}: {error}")
         write_json(ledger_path,ledger)
         print(json.dumps({k:entry[k] for k in ("dataset","split_id","status","reason")}),flush=True)
     write_json(args.output/"evaluation.json",evaluate_cohort(ledger,args.output))

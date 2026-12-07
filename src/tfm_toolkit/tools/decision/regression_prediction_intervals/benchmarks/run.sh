@@ -13,6 +13,11 @@ export TFM_REQUEST_ID=${2:?Pass the prechosen NUMS request ID}
 export TFM_CAPTURE_OUTPUT="$output"
 export TFM_RUNTIME_PYTHON="$runtime_python"
 export TFM_BACKEND=${4:-causilo}
+export TFM_CAPTURE_PROFILE=${3:-capture}
+case "$TFM_CAPTURE_PROFILE" in
+  capture|preflight|data_preflight|grid|serving) ;;
+  *) echo "Unsupported capture profile: $TFM_CAPTURE_PROFILE" >&2; exit 2 ;;
+esac
 seconds=840
 rss=24
 worker_args=()

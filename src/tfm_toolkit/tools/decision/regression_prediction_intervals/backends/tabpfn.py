@@ -79,6 +79,20 @@ class TabPFNCapture:
             device=device, random_state=seed, n_preprocessing_jobs=n_preprocessing_jobs,
             model_path=str(checkpoint), n_estimators=n_estimators, fit_mode="fit_with_cache")
         self.model.fit(X_context.copy(), y_context.copy())
+        resolved=getattr(self.model,"inference_config_",None)
+        limits={}
+        for field in ("MAX_NUMBER_OF_SAMPLES","MAX_NUMBER_OF_FEATURES","MAX_CPU_SAMPLES",
+                      "SUBSAMPLE_SAMPLES","SAMPLE_SUBSAMPLING_METHOD","FEATURE_SUBSAMPLING_METHOD",
+                      "FEATURE_SUBSAMPLING_CONSTANT_FEATURE_COUNT","FEATURE_SUBSAMPLING_IMPORTANCE_TOP_K_COUNT"):
+            if resolved is not None and hasattr(resolved,field):
+                value=getattr(resolved,field)
+                if isinstance(value,np.generic):value=value.item()
+                if hasattr(value,"value"):value=value.value
+                limits[field]=value if value is None or isinstance(value,(str,int,float,bool)) else {
+                    "recorded":False,"type":type(value).__name__}
+        self.config["resolved_inference_limits"]=limits or {"status":"not exposed"}
+        if hasattr(self.model,"n_estimators_"):
+            self.config["resolved_n_estimators"]=int(self.model.n_estimators_)
 
     @staticmethod
     def _validate_features(rows):

@@ -4,6 +4,18 @@ This is development work for Notion #12. The complete target in README.md is
 unchanged and unverified. Do not mark the tool recommended or the task complete
 from fixture parity or the Concrete pilot.
 
+Current execution blocker: source-audit request
+`20ed6208dfdd470d961489c20c7148e8` remains STAGING/UNKNOWN with no confirmed job.
+Its plan hash is `1acf25acaa154e13643ab4fa244c6024f6f600a9a4c5c34a70fdb42b7cac513c`.
+Both public status paths agree. An exact same-ID retry did not resolve it.
+The broker permits only status before native binding; public cancel cannot
+terminalize/fence the intent. Operator reconciliation is required. Keep this
+as the sole outstanding Studio request; do not create a fresh request, infer
+absence from an empty queue, or change the frozen submission checkout at
+`/home/dooho/research/tfm-regression-intervals-tool/checkout-staged` (2610040)
+while it is unresolved. New local code is ahead of that source. User assistance
+has been requested; no operator resolution is yet confirmed.
+
 - Branch: `codex/regression-prediction-intervals-tool`, starting from backbone
   `7298e17a1b3a0b32458431c3c008e7572b51177f`.
 - Draft review: https://github.com/nums-ai/tfm-toolkit/pull/6, targeting the
@@ -13,9 +25,12 @@ from fixture parity or the Concrete pilot.
   partition policies; pinned inventory; MAPIE parity; independently validated
   asymmetric arms; fixed curves/matched-width diagnostics; train-defined
   slices; dataset-equal descriptive cohort aggregation; strict row provenance.
-- Validation: 73 offline tests pass with MAPIE 1.6.0, including capture-to-CSV
-  strict replay for grouped and temporal fixtures. Installed wheel/example
-  checked during development. Re-run relevant checks after any source changes.
+- Validation: 93 fixture contracts have passed across incremental checks with
+  MAPIE1.6.0, including capture-to-CSV strict replay for grouped and temporal
+  fixtures. The last complete discovery was92 tests; the additional resolved
+  configuration test and changed capture paths passed targeted checks afterward.
+  Reserve the final complete-suite recheck for approved remote CPU. Installed
+  wheel/example were checked during development; recheck packaging after changes.
 - Measured evidence: `results/pilot-4528.json`. Causilo/H100 concrete r0f0 only;
   point coverage93.90%, CQR92.15%; exact MAPIE parity and **0% improvement**.
   Unscaled point p95 overhead2.34%. No scaled-route serving claim.
@@ -67,17 +82,24 @@ from fixture parity or the Concrete pilot.
 - Dataset terms audit: three earlier flags have affirmative underlying grants
   (diamonds MIT, ASlib GPLv3, ChEMBL-derived QSAR CC-BY-SA3.0 with attribution
   and transformation provenance still needed). Ten inspected permission-basis
-  gaps remain, plus separate5G gated-access provenance. These are missing
-  evidence, not observed prohibitions. Do not call all44 approved without basis.
+  gaps remain, plus original5Gchallenge/source authority. Three competition
+  purpose restrictions and original5Gaccess/sharing conditions were observed;
+  applicable existing permissions/exceptions remain unverified. Other pending
+  cases are missing evidence, not observed bans. A public ZIP or HF mirror's
+  license metadata alone does not establish the published asset's authority.
 - Full-source/calibration CPU preflight4631/request8803fe6e2d8243c784d7495e3be72746
-  has been submitted from e2ad59c with0GPUs and the data-only immutable input.
-  Monitor it to completion before another Studio submission from this chat.
-  It predeclares all554 entries and only loads33 inspected research-basis cases;
+  failed before loading source payloads: fourteen already-verified UCI records
+  lacked descriptive basis text, despite present CC-BY4.0 terms/primary links.
+  The fixed ledger and a committed-ledger test preserve the same33/11 decisions.
+  Retry20ed6208... is unconfirmed as described above; no full-source eligibility
+  result is claimed. The audit predeclares all554 entries and considers only
+  the33 inspected research-basis cases;
   eleven permission/access evidence cases remain explicit. The generalized
   capture derives group/time policy from the pinned inventory and saves proofs.
 - Fixed999-level nested native bands are implemented in `nested.py` with11
   fixtures and optional saved-output replay (eight further fixtures). Live
-  capture/coherence integration is in progress. Backend family coherence,
+  capture/coherence integration and seven live-callback fixtures are implemented.
+  Real backend family coherence,
   real serving cost and any efficiency gain remain unverified. No claim follows.
 - The three tool-owned backend adapters' optional quantile callbacks
   now expose requested levels for future grid/pair coherence audits. Fake SDK
@@ -87,6 +109,12 @@ from fixture parity or the Concrete pilot.
   Native-scaled point makes two model calls; do not conceal that extra cost.
   Predictions and ready metadata are persisted before timing starts; incomplete
   or failed timing cannot erase valid captures or establish a latency pass.
+- Expanded input controls now share a reproducible200k caller context and
+  target-free proper-train UTC datetime preparation. Full proper-pool scaling
+  stays unchanged, context hashes are independently replayed, and raw clocks
+  remain split proofs. These changes are fixture-verified, not new GPU evidence.
+  Grid and serving profiles are committed for each provider; do not submit them
+  while the unconfirmed source audit remains outstanding.
 
 Remaining: full-source preflight, approved full-data capture, all available
 backend/route arms, source-receipt and row audits, proper independent-unit slice

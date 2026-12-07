@@ -1,0 +1,29 @@
+{
+  "scope": "development Concrete/tabpfn fixed nested-grid coherence and quality; no full-goal claim",
+  "seed": 42,
+  "backend": "tabpfn",
+  "dataset": "concrete_compressive_strength",
+  "split_ids": [
+    "r0f0"
+  ],
+  "latency_split": null,
+  "latency_batches": [
+    1,
+    32,
+    128
+  ],
+  "warmup": 3,
+  "repeats": 30,
+  "checkpoint_revision": "06bf2ba35c80a92a3b9abb436b99cf49e7a0365e",
+  "asset_ref": "beyondarena-inputs:v1",
+  "asset_manifest_sha256": "0567d163fdc27061924126ab94e3ca2ae6c90abe2cca78bdf01ae1278db47a91",
+  "checkpoint_file": "tabpfn-v3.5-20260909.safetensors",
+  "checkpoint_sha256": "ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3",
+  "n_estimators": 1,
+  "license": "UCI Concrete CC BY4.0; Yeh1998 DOI10.24432/C5PK67; TabPFN3.5 permitted professional noncommercial/internal research confirmed by user; external reference; no distillation",
+  "native_grid": true,
+  "grid_max_rows": 2000,
+  "development_datasets": [
+    "concrete_compressive_strength"
+  ]
+}
