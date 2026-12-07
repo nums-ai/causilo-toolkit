@@ -52,7 +52,7 @@ def validate_reference(data, evidence, *, checkpoint_path, simifeat, inspect_che
     if prep != expected_preprocessing:
         raise ValueError('AQuA reference transformed features, categories or scaler differ from the frozen preparation.')
     if (not _hex(evidence.get('git_commit'), 40) or evidence.get('device') not in ('cpu', 'cuda:0') or
-            not all(evidence.get('versions', {}).get(p) for p in ('numpy', 'pandas', 'scipy', 'scikit-learn', 'torch', 'torchvision')) or
+            evidence.get('versions') != frozen['reference_runtime_versions'] or
             not (str(evidence.get('job_id', '')).isdigit() or _hex(evidence.get('request_id'), 32))):
         raise ValueError('AQuA reference execution provenance is incomplete.')
     checkpoint = Path(checkpoint_path) if checkpoint_path is not None else None

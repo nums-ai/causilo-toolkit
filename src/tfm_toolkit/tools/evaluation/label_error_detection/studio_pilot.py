@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import signal
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -29,8 +30,11 @@ def main():
     parser.add_argument('--request-id', required=True, help='NUMS project request ID, or a distinct execution trace ID for a raw Slurm batch.')
     parser.add_argument('--allocated-cpus', type=int, required=True)
     parser.add_argument('--allocated-memory-mib', type=int, required=True)
-    parser.add_argument('--operation', choices=['car-cell', 'car-kumo', 'car-reference', 'car-noise-contracts'], default='car-cell')
+    parser.add_argument('--operation', choices=['car-cell', 'car-kumo', 'car-reference', 'car-noise-contracts', 'car-replay'], default='car-cell')
+    parser.add_argument('--replay-directory', type=Path)
     args = parser.parse_args()
+    if args.operation == 'car-replay' and (args.replay_directory is None or not args.replay_directory.is_dir()):
+        parser.error('Car replay needs private retained input copies in --replay-directory.')
     reference_mode = args.operation in ('car-reference', 'car-noise-contracts')
     if not re.fullmatch('[0-9a-f]{40}', args.source_commit):
         parser.error('Use the full source commit SHA from the plan.')
@@ -111,7 +115,19 @@ def main():
                     '--dataset', 'car_evaluation', '--data-directory', str(source_root / 'car_evaluation'),
                     '--aqua-checkout', str(aqua), '--mechanism', 'uniform', '--nominal-rate', '.15',
                     '--seed', '42', '--cpus', str(cpus), '--output', str(noise_artifact)], check=True, cwd=repo, env=env)
-    if args.operation == 'car-noise-contracts':
+    if args.operation == 'car-replay':
+        for name in ('backend-oof.json', 'catboost-oof.json', 'result.json'):
+            destination = result / 'car-cell' / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(args.replay_directory / name, destination)
+        run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.replay_cell',
+             '--data-directory', str(source_root / 'car_evaluation'),
+             '--noise-artifact', str(args.replay_directory / 'noise.json'),
+             '--simifeat-artifact', str(args.replay_directory / 'simifeat.json'),
+             '--source-receipt', str(source_root / 'car_evaluation/receipt.json'),
+             '--cell-directory', str(result / 'car-cell'), '--cpus', str(cpus)],
+            check=True, cwd=repo, env=env)
+    elif args.operation == 'car-noise-contracts':
         records = []
         for mechanism in ('class_dependent', 'instance_dependent'):
             for rate in (.05, .15):

@@ -1,0 +1,80 @@
+"""Reuse retained OOF predictions and measure missing correction arms remotely.
+
+Inputs are private copies of retained artifacts, never downloaded from a mirror.
+Cache identities remain strict. No provider inference is requested by this CLI.
+"""
+import argparse
+import hashlib
+from importlib.metadata import version
+import json
+from pathlib import Path
+
+from ._execution import worker_context
+from .baselines import CatBoostProbabilityEstimator
+from .datasets import load_aqua_dataset
+from .run_cell import execute_cell, _write
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--data-directory', type=Path, required=True)
+    parser.add_argument('--noise-artifact', type=Path, required=True)
+    parser.add_argument('--simifeat-artifact', type=Path, required=True)
+    parser.add_argument('--source-receipt', type=Path, required=True)
+    parser.add_argument('--cell-directory', type=Path, required=True)
+    parser.add_argument('--cpus', type=int, required=True)
+    args = parser.parse_args()
+    context = worker_context(args.cpus)
+    import torch
+    from threadpoolctl import threadpool_limits
+    torch.set_num_threads(args.cpus)
+    threadpool_limits(limits=args.cpus)
+    payloads = {}
+    for name in ('backend-oof.json', 'catboost-oof.json'):
+        path = args.cell_directory / name
+        if not path.is_file():
+            parser.error('Both retained OOF caches must exist; this command never regenerates them.')
+        payloads[name] = json.loads(path.read_text())
+    original = payloads['backend-oof.json']['metadata']['inference_environment']
+    retained_path = args.cell_directory / 'result.json'
+    retained = json.loads(retained_path.read_text())
+    if retained['cache_sha256'] != hashlib.sha256((args.cell_directory / 'backend-oof.json').read_bytes()).hexdigest():
+        parser.error('Retained cold-run result is not bound to this exact OOF cache.')
+    metadata = dict(original, device='cpu', cpus=args.cpus, job_id=context['job_id'],
+                    request_id=context.get('request_id'), execution_context=context,
+                    hardware_device='cpu evaluation; original inference device retained separately')
+    if original['runtime_versions']['torch'] != version('torch'):
+        parser.error('Replay requires the recorded Torch version for unchanged cache identity.')
+    from tfm_toolkit.backends.probabilities import CausiloProbabilityEstimator, KumoProbabilityEstimator
+    providers = {'causilo': CausiloProbabilityEstimator, 'kumo_tabular': KumoProbabilityEstimator}
+    if original['backend'] not in providers:
+        parser.error('Replay currently supports retained Causilo/Kumo cells only.')
+    factory = lambda: providers[original['backend']](**original['execution_mode'])
+    baseline_cpus = payloads['catboost-oof.json']['metadata']['cache_identity']['model'].get('cpus')
+    if not isinstance(baseline_cpus, int) or not 1 <= baseline_cpus <= 13:
+        parser.error('Original baseline CPU count must be recorded; do not silently rewrite legacy cache identities.')
+    noise = json.loads(args.noise_artifact.read_text())
+    seed = noise['noise_manifest']['seed']
+    # The original-count factory is used only for cache identity, never fitting.
+    baseline = lambda: CatBoostProbabilityEstimator(seed=seed, cpus=baseline_cpus)
+    downstream = lambda: CatBoostProbabilityEstimator(seed=seed, cpus=args.cpus)
+    data = load_aqua_dataset(noise['dataset'], args.data_directory)
+    result = execute_cell(data, noise, output_directory=args.cell_directory,
+                          estimator_factory=factory, baseline_factory=baseline,
+                          downstream_factory=downstream, model_metadata=metadata,
+                          simifeat_artifact=json.loads(args.simifeat_artifact.read_text()),
+                          feature_checkpoint=args.noise_artifact.with_suffix('.model.pt'),
+                          simifeat_checkpoint=args.simifeat_artifact.with_suffix('.model.pt'),
+                          source_receipt=json.loads(args.source_receipt.read_text()))
+    for name, arm in retained['arms'].items():
+        result['arms'][name]['pipeline_seconds'] = arm['pipeline_seconds']
+        result['arms'][name]['pipeline_timing_source_job'] = retained['metadata']['job_id']
+    result['pipeline_timing_definition'] = ('original retained cold-run pipeline times for backend/CatBoost arms; '
+                                           'SimiFeat retained reference pipeline; downstream corrections measured in replay job')
+    _write(retained_path, result)
+    print(json.dumps({'cell_status': result['cell_status'], 'missing': result['missing'],
+                      'original_inference_job': result['metadata']['job_id'], 'evaluation_job': context['job_id']}))
+
+
+if __name__ == '__main__':
+    main()

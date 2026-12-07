@@ -1,8 +1,9 @@
 # Pinned local probability estimators
 
 Status: implemented with mocked contracts. Causilo completed a GPU fixture
-and one negative original-source Car pilot (see the tool README). Kumo and
-TabPFN model execution and all six-dataset adoption results remain unverified. These are
+and one negative original-source Car pilot (see the tool README). Kumo completed the same negative Car pilot on H100 (job 4586):
+17/20 candidate versus 20/20 matched Cleanlab, pipeline 5.0144s. TabPFN
+execution and all six-dataset adoption results remain unverified. These are
 optional provider wrappers for the OOF detector, not substitutes for the shared
 label-returning `Predictor` API. No existing adapter or configuration is changed.
 

@@ -56,7 +56,7 @@ returns labels only; this tool introduces no breaking Predictor or adapter chang
 The optional [pinned probability estimators](BACKENDS.md) provide Causilo, Kumo
 Tabular and TabPFN factories without changing the shared Predictor. They have
 mocked contracts. Causilo has completed a pinned GPU fixture and one real
-Car Evaluation pilot; Kumo and TabPFN remain unmeasured.
+Car Evaluation pilot; Kumo completed the same Car pilot; TabPFN remains unmeasured.
 Probability compatibility alone is not evidence of model integration.
 
 ## TFM mechanism
@@ -351,3 +351,15 @@ reference runs record that validation time separately for matched timing.
 for actual Car class-dependent and trained instance-dependent source execution
 at both rates and all three seeds, retaining replay seals and trained checkpoints.
 This is single-table corruption correctness evidence, not detection performance.
+
+Kumo job 4586 completed on H100 in 1m59s at `4be027a`, with ten CPUs and
+24 GB. SDM 0.3.0 small classifier used eight estimators, verified pinned config
+and weight bytes and offline inference. On the same Car/uniform15/seed42 cell,
+candidate yield was 17/20 versus 20/20 for matched Cleanlab and CatBoost +
+Cleanlab (−15 per100). Candidate AP .9174985; matched self-confidence AP .9989539.
+Candidate pipeline 5.0144s; matched SC 5.0121s. Downstream loss was .2936758
+versus .2944991 for matched SC (0.28% lower), but .2769845 for CatBoost +
+Cleanlab (candidate 6.03% worse). No pooled comparator is selected from this
+single cell. SimiFeat downstream is missing and full coverage remains pending.
+Job 4583 was cancelled during setup after catching a launcher backend-name typo;
+4586 is the corrected successful execution.

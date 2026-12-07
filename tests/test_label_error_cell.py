@@ -107,8 +107,7 @@ class CellContracts(unittest.TestCase):
                             preprocessing=preprocessing, recipe_version='aqua-tabular-reference-v1',
                             data_source_sha256=data.manifest['source_sha256'],
                             training_label_role='original_outer_training_labels', git_commit='a' * 40,
-                            device='cpu', job_id='123', versions={p: 'fixture' for p in
-                            ('numpy', 'pandas', 'scipy', 'scikit-learn', 'torch', 'torchvision')},
+                            device='cpu', job_id='123', versions=frozen['reference_runtime_versions'],
                             reference_checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest())
             validate_reference(data, evidence, checkpoint_path=checkpoint, simifeat=False)
             for key, value in [('features_sha256', '0' * 64), ('category_scope', 'all labels'),
