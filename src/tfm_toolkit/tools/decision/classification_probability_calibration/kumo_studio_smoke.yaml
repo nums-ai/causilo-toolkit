@@ -1,0 +1,12 @@
+version: 2
+workspace: /workspace
+results: /results
+environment: tabular-eval-runtime:v1
+caches:
+  - id: beyondarena-inputs:v1
+    target: /inputs/beyondarena
+    read_only: true
+    shared: true
+# Allow 15 seconds for forced termination within a total 15-minute hard bound.
+# The lead supplies --source-commit and --request-id at submission.
+command: [timeout, --signal=TERM, --kill-after=15s, 14m45s, bash, src/tfm_toolkit/tools/decision/classification_probability_calibration/kumo_studio_smoke.sh]
