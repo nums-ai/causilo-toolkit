@@ -47,6 +47,23 @@ class OfficialReplayTests(unittest.TestCase):
                                                     for w, p in zip(windows, restored)], frequency="D")
         pd.testing.assert_frame_equal(reference, candidate, check_exact=True)
         self.assertEqual(restored, [frozen[w.inputs.key] for w in windows])
+        # Exercise the streaming full-manifest runner without materializing a dataset.
+        import sqlite3
+        from types import SimpleNamespace
+        from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.gift_replay import run_configuration
+        spec = ForecastSpec("fixture:deterministic", "1", "1")
+        with tempfile.TemporaryDirectory() as directory:
+            from pathlib import Path
+            for iteration in range(2):
+                with sqlite3.connect(":memory:") as index:
+                    index.execute("CREATE TABLE windows (configuration TEXT, key TEXT PRIMARY KEY, digest TEXT)")
+                    report = run_configuration("fixture/D/short", SimpleNamespace(test_data=test_data, freq="D"),
+                        spec=spec, reference=ArtifactCache(Path(directory) / "frozen"),
+                        replay=ArtifactCache(Path(directory) / "replay"), index=index)
+                self.assertEqual(report["windows"], 6)
+                self.assertEqual(report["unavailable_inputs_exposed"], 0)
+                self.assertEqual(report["fixture_generation_calls"], 6 if iteration == 0 else 0)
+                self.assertEqual(report["replay_cache_hits"], 0 if iteration == 0 else 6)
 
 
 if __name__ == "__main__":

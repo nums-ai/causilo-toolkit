@@ -12,6 +12,7 @@ import resource
 import statistics
 import subprocess
 import tempfile
+from time import perf_counter
 
 from . import ArtifactCache, ForecastSpec, backtest
 from .example import fixture_windows, persistence
@@ -26,11 +27,12 @@ def run(repetitions=5):
             specs = [ForecastSpec("fixture:persistence", "1", "1",
                                   json.dumps(dict(seed=0, configuration=i))) for i in range(3)]
             def measure(scenario, current, score_revision=1):
-                results = [backtest(data, spec=s, forecast=persistence, cache=cache,
+                started = perf_counter()
+                results = [backtest(fixture_windows(), spec=s, forecast=persistence, cache=cache,
                                     scorer=lambda w, p: {"absolute_error_sum": score_revision * sum(
                                         abs(a - b) for a, b in zip(w.targets, p.point))}) for s in current]
                 record = dict(repetition=repetition, scenario=scenario,
-                              elapsed_seconds=sum(r.elapsed_seconds for r in results),
+                              elapsed_seconds=perf_counter() - started,
                               forecast_calls=sum(r.forecast_calls for r in results),
                               cache_hits=sum(r.cache_hits for r in results),
                               rows=sum(len(r.rows) for r in results))

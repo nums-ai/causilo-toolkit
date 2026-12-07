@@ -1,7 +1,7 @@
 # External reference environment; install separately from model runtimes.
 numpy==1.26.4
 pandas==2.2.3
-scipy==1.15.3
+scipy==1.14.1
 packaging==25.0
 gluonts==0.15.1
 datasets==2.17.1

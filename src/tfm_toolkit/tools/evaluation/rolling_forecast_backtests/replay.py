@@ -120,7 +120,7 @@ class ForecastSpec:
     settings_json: str = "{}"
 
     def __post_init__(self):
-        if ":" not in self.backend or not self.model_revision or not self.implementation_revision:
+        if ":" not in self.backend or not all(self.backend.split(":", 1)) or not self.model_revision or not self.implementation_revision:
             raise ValueError("Use a provider-qualified backend and explicit model/code revisions.")
         # Canonicalize once; caller mutation cannot change an in-flight identity.
         object.__setattr__(self, "settings_json", _json(json.loads(self.settings_json)))
@@ -162,8 +162,13 @@ class ArtifactCache:
     def identity(self, inputs, spec):
         return _digest({"schema": 1, "inputs": asdict(inputs), "spec": asdict(spec)})
 
+    def _artifact_path(self, key):
+        if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
+            raise ValueError("Artifact keys must be SHA-256 hexadecimal digests.")
+        return self.path / (key + ".json")
+
     def get(self, key, horizon):
-        path = self.path / (key + ".json")
+        path = self._artifact_path(key)
         try:
             payload = json.loads(path.read_text())
         except FileNotFoundError:
@@ -176,6 +181,7 @@ class ArtifactCache:
         return result
 
     def put(self, key, forecast):
+        path = self._artifact_path(key)
         data = asdict(forecast)
         payload = _json({"key": key, "forecast": data, "checksum": _digest(data)})
         fd, temporary = tempfile.mkstemp(prefix=".pending-", dir=self.path)
@@ -184,7 +190,7 @@ class ArtifactCache:
                 stream.write(payload)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(temporary, self.path / (key + ".json"))
+            os.replace(temporary, path)
             directory = os.open(self.path, os.O_RDONLY)
             try:
                 os.fsync(directory)
@@ -235,7 +241,7 @@ def backtest(windows: Sequence[Window], *, spec: ForecastSpec,
             calls += 1
         else:
             hits += 1
-        base = dict(backend=spec.backend, configuration=x.configuration,
+        base = dict(backend=spec.backend, forecast_id=_digest(asdict(spec)), configuration=x.configuration,
                     series_id=x.series_id, target=x.target, origin=x.origin)
         for index, timestamp in enumerate(x.timestamps):
             for quantile, values in ((None, prediction.point),) + prediction.quantiles:

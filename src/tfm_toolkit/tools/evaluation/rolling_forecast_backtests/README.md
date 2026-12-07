@@ -60,6 +60,8 @@ data reference can bypass this contract: callers must not close over future data
 `Forecast` returns one finite point value per timestamp and optionally sorted
 `(quantile, values)` pairs. Output rows carry backend, configuration, series,
 target, origin, timestamp, quantile (`None` for point), prediction, and actual.
+Rows include a `forecast_id` digest of the full forecast specification so that
+multiple settings under one backend retain distinct output identities.
 The result also carries per-window scorer output, call counts, hits and elapsed
 time. Official aggregation and undefined-metric policy belong to the supplied
 evaluator; this engine does not average per-window metrics implicitly.
@@ -82,6 +84,54 @@ The forecasting-context tool at the starting commit is a proposal; its eventual
 public builder can be passed here without changing replay or shared adapters.
 The Studio `model_smoke` module exercises a small direct lag/horizon reduction
 through Causilo on synthetic data. It does not establish quantile capability.
+
+## Reference execution
+
+Install `reference-requirements.txt` from this directory in a separate CPU
+environment. `official.py` uses the external GluonTS 0.15.1 evaluator; the tiny
+`tests/test_rolling_official.py` fixture covers mixed lengths, constant series,
+missing labels and exact restored point/quantile tensors. `fev_workflow.py`
+provides the pinned native FEV iterator and a separately implemented atomic
+artifact-cache control. Its target-only bridge counts native versus explicitly
+serialized windows; unsupported release semantics never silently become native.
+
+The full correctness runner consumes an original Arrow dataset snapshot and an
+external GIFT checkout at the required pin:
+
+```sh
+python -m tfm_toolkit.tools.evaluation.rolling_forecast_backtests.gift_replay \
+  --gift-checkout /path/to/pinned-gift-eval --data-root /path/to/GiftEval \
+  --data-revision <resolved-HF-commit> --cache /path/to/replay-cache \
+  --output /path/to/correctness.json
+```
+
+It verifies the 97-entry committed CSV and imported loader source, hashes local
+Arrow files, streams one forecast window at a time, compares original saved
+tensors with rehydrated replay rows, and scores both through the official global
+evaluator. It records complete per-configuration output digests and rejects
+duplicate windows. By default it uses deterministic last-value/quantile fixtures.
+For real backend artifacts, supply `--spec spec.json --saved-forecast-cache DIR`;
+missing saved predictions fail rather than silently substituting a forecaster.
+`--configuration ID` is an explicitly reported development subset. This runner
+does not establish FEV speed or model-backed coverage.
+
+`workflow_benchmark --output pilot-workflow.json` runs a five-repeat synthetic
+native-FEV pilot with cold, warm, one-model-change, scorer-only, interrupted,
+resumed and combined restart workloads. Both sources are preloaded; slicing,
+context conversion, prediction, common scoring and cache I/O are measured.
+This is a native FEV iterator/common-scorer harness rather than its evaluation
+summary. The current toolkit emits/rehydrates rows while the control returns
+tensors; those provisional timing gates are not adoption evidence. The required
+full benchmark still needs matched complete output boundaries and process-peak
+RAM per backend/scenario.
+
+The committed Studio source manifest is `studio/nums-smoke.yaml`. It uses
+`ts-eval-runtime:v1` and read-only `causilo-1-5-checkpoints:v1`, a disposable
+package overlay, four computation threads, and a 900-second command timeout.
+Submit with `nums submit --target studio --gpus 1 --manifest PATH` after checking
+`squeue --me` and dry-run placement. Record the full source revision using the
+`run-smoke.sh --source-revision SHA` command override. This avoids relying on
+node-local checkout/runtime paths on managed workers. Write outputs to `/results`.
 
 ## Sources & license
 
