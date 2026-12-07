@@ -21,6 +21,8 @@ def windows_from_test_data(configuration, test_data):
     explicitly by callers outside this target-only reference adapter.
     """
     import numpy as np
+    import pandas as pd
+    import math
     from itertools import zip_longest
     missing = object()
     for history, label in zip_longest(test_data.input, test_data.label, fillvalue=missing):
@@ -36,15 +38,24 @@ def windows_from_test_data(configuration, test_data):
             raise ValueError("Upstream label must immediately follow its history.")
         if str(history["item_id"]) != str(label["item_id"]):
             raise ValueError("Upstream history/target series identities differ.")
-        origin = int((start + len(values) - 1).ordinal)
+        # PeriodIndex generates the same upstream ordinals in compiled code.
+        # Constructing two scalar Periods for every history observation makes
+        # large rolling panels spend most of their time in timestamp conversion.
+        history_times = pd.period_range(start, periods=len(values), freq=start.freq).asi8
+        target_times = pd.period_range(label_start, periods=len(targets), freq=label_start.freq).asi8
+        origin = int(history_times[-1])
         def value(v):
-            return None if np.isnan(v) else float(v)
+            v = float(v)
+            return None if math.isnan(v) else v
+        def observations():
+            for timestamp, raw in zip(history_times, values.tolist()):
+                timestamp = int(timestamp)
+                yield Observation(timestamp, value(raw), timestamp)
         yield Window.from_observations(configuration=configuration,
             series_id=str(history["item_id"]), target="target", origin=origin,
-            timestamps=tuple(int((label_start + t).ordinal) for t in range(len(targets))),
-            observations=tuple(Observation(int((start + t).ordinal), value(v),
-                                           int((start + t).ordinal)) for t, v in enumerate(values)),
-            targets=tuple(value(v) for v in targets))
+            timestamps=tuple(int(t) for t in target_times),
+            observations=tuple(observations()),
+            targets=tuple(value(v) for v in targets.tolist()))
 
 
 def quantile_forecast(window, prediction, *, frequency):
