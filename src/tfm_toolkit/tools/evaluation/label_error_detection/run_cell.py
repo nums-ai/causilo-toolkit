@@ -20,6 +20,7 @@ import pandas as pd
 from . import collect_oof, review_budget
 from ._provenance import source_commit, source_file_sha256
 from ._execution import worker_context
+from ._artifact_contracts import validate_noise_recipe, validate_reference
 from .baselines import CatBoostProbabilityEstimator
 from .benchmark import _metrics, evaluate_cache
 from .datasets import AQUA_REVISION, grouped_oof_folds, load_aqua_dataset
@@ -43,7 +44,7 @@ def _write(path, value):
     temporary.replace(path)
 
 
-def validate_noise(data, artifact):
+def validate_noise(data, artifact, *, feature_checkpoint=None):
     """Reject row, source revision, split, vocabulary or corruption mismatches."""
     if artifact.get('row_ids') != list(data.train_ids):
         raise ValueError('Noise artifact source IDs must exactly match training order.')
@@ -64,6 +65,7 @@ def validate_noise(data, artifact):
     if (noise.get('planted_count') != int(planted.sum()) or
             not np.isclose(noise.get('realized_flip_rate', -1), planted.mean())):
         raise ValueError('Recorded planted counts/rates disagree with evaluator truth.')
+    validate_noise_recipe(data, artifact, feature_checkpoint=feature_checkpoint)
     return pd.Series(observed, index=data.X_train.index, name=data.y_train.name)
 
 
@@ -102,7 +104,8 @@ def _cached_oof(data, observed, folds, factory, identity, path, execution_metada
 
 def execute_cell(data, artifact, *, output_directory, estimator_factory,
                  baseline_factory, downstream_factory, model_metadata,
-                 simifeat_artifact=None, source_receipt=None, preparation_seconds=0.):
+                 simifeat_artifact=None, source_receipt=None, preparation_seconds=0.,
+                 feature_checkpoint=None, simifeat_checkpoint=None):
     """Generate/reuse exact same-backend scores, then correct equal-budget queues.
 
     Original labels remain inside this evaluator. User-provided metadata and
@@ -111,7 +114,7 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
     """
     start = time.perf_counter()
     directory = Path(output_directory)
-    observed = validate_noise(data, artifact)
+    observed = validate_noise(data, artifact, feature_checkpoint=feature_checkpoint)
     noise = artifact['noise_manifest']
     fold_start = time.perf_counter()
     folds = grouped_oof_folds(data.X_train, observed, n_splits=5, seed=noise['seed'])
@@ -145,6 +148,7 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
     baseline_identity['inference_implementation'] = dict(implementation,
         estimator_class=type(baseline_probe).__module__ + '.' + type(baseline_probe).__qualname__,
         estimator_source_sha256=source_file_sha256(baseline_file) if baseline_file else None)
+    baseline_identity['model']['cpus'] = getattr(baseline_probe, 'cpus', model_metadata.get('cpus'))
     del baseline_probe
     baseline = _cached_oof(data, observed, folds, baseline_factory, baseline_identity, baseline_path,
                            {'backend': 'catboost', 'device': 'cpu', 'cpus': model_metadata.get('cpus'),
@@ -167,12 +171,14 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
         if (mask.shape != (len(observed),) or mask.dtype.kind != 'b' or
                 not isinstance(seconds, (int, float)) or not np.isfinite(seconds) or seconds < 0):
             raise ValueError('SimiFeat needs an all-row Boolean mask and finite full pipeline time.')
+        validate_reference(data, sf, checkpoint_path=simifeat_checkpoint, simifeat=True)
         scores = mask.astype(float)
         result['arms']['aqua_simifeat'] = _metrics(
             observed.to_numpy() != data.y_train.to_numpy(), scores, review_budget(len(observed)),
-            seconds, average_precision_score, True)
+            0., average_precision_score, True)
         result['arms']['aqua_simifeat']['pipeline_seconds'] = seconds
         result['arms']['aqua_simifeat']['artifact_sha256'] = _digest(sf)
+        result['arms']['aqua_simifeat']['exact_recipe_verified'] = True
         result['arms']['aqua_simifeat']['provenance'] = {k: v for k, v in sf.items() if k not in ('flagged_mask', 'row_ids')}
         missing = []
     rankings = {name: arm['ranking_positions'] for name, arm in result['arms'].items()}
@@ -193,7 +199,7 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
         missing.append('full-source revision/permission verification')
     result.update(scope='one_aqua_cell', adoption_gate='requires_complete_aggregate_and_audit',
                   cell_status='measured' if not missing else 'partial', missing=missing,
-                  full_dataset_coverage=bool(full), corruption_train_only=True, test_partition_unchanged=True,
+                  full_dataset_coverage=bool(full), noise_recipe_verified=True, corruption_train_only=True, test_partition_unchanged=True,
                   references={name: downstream[name] for name in ('reference_noisy', 'reference_original')},
                   metadata=dict(model_metadata, dataset=data.manifest['dataset'], mechanism=noise['mechanism'],
                                 nominal_rate=noise['nominal_rate'], seed=noise['seed'],
@@ -205,6 +211,11 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
                   fold_preparation_seconds=fold_seconds,
                   pipeline_timing_definition='source preparation + fold preparation + original OOF generation + ranking; environment setup, serialization and evaluator AP excluded',
                   complete_cell_wall_seconds=time.perf_counter() - start)
+    original_environment = payload['metadata'].get('inference_environment', {})
+    result['metadata']['evaluation_environment'] = model_metadata
+    result['metadata']['inference_environment'] = original_environment
+    result['metadata']['job_id'] = payload['metadata'].get('inference_job_id') or original_environment.get('job_id')
+    result['metadata']['hardware_device'] = original_environment.get('hardware_device')
     _write(directory / 'result.json', result)
     return result
 
@@ -259,6 +270,8 @@ def main():
                           estimator_factory=factory, baseline_factory=baseline, downstream_factory=baseline,
                           model_metadata=metadata,
                           simifeat_artifact=json.loads(args.simifeat_artifact.read_text()) if args.simifeat_artifact else None,
+                          feature_checkpoint=args.noise_artifact.with_suffix('.model.pt'),
+                          simifeat_checkpoint=args.simifeat_artifact.with_suffix('.model.pt') if args.simifeat_artifact else None,
                           source_receipt=json.loads(args.source_receipt.read_text()) if args.source_receipt else None,
                           preparation_seconds=time.perf_counter() - start)
     print(json.dumps({'cell_status': result['cell_status'], 'missing': result['missing']}))

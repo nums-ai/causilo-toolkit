@@ -14,10 +14,10 @@ def records(candidate=60, comparator=50):
         metadata.update({k: 'fixture-only' for k in ('manifest_sha256', 'split_sha256', 'oof_cache_sha256',
                                                    'model_version', 'execution_mode', 'git_commit')})
         arms = {a: dict(errors_per_100_reviews=candidate if a == 'candidate' else comparator,
-                        injected_error_ap=.5, review_coverage=.02, downstream_log_loss=1., pipeline_seconds=1.)
+                        injected_error_ap=.5, review_coverage=.02, downstream_log_loss=1., pipeline_seconds=1., exact_recipe_verified=True)
                 for a in ('candidate', *COMPARATORS)}
         result.append(dict(rows=1000, review_budget=20, metadata=metadata, arms=arms,
-                           test_partition_unchanged=True, corruption_train_only=True, full_dataset_coverage=True))
+                           test_partition_unchanged=True, corruption_train_only=True, full_dataset_coverage=True, noise_recipe_verified=True))
     return result
 
 

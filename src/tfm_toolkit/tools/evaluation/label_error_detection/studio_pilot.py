@@ -29,6 +29,7 @@ def main():
     parser.add_argument('--request-id', required=True, help='NUMS project request ID, or a distinct execution trace ID for a raw Slurm batch.')
     parser.add_argument('--allocated-cpus', type=int, required=True)
     parser.add_argument('--allocated-memory-mib', type=int, required=True)
+    parser.add_argument('--operation', choices=['car-cell', 'car-reference'], default='car-cell')
     args = parser.parse_args()
     if not re.fullmatch('[0-9a-f]{40}', args.source_commit):
         parser.error('Use the full source commit SHA from the plan.')
@@ -84,14 +85,20 @@ def main():
         run([str(python), '-m', 'pip', 'install', *requirements], check=True, env=install_env)
         return str(python)
 
-    model_python = venv('models', ['causilo==1.5.1', 'torch==2.15.0', 'numpy==2.5.5', 'pandas==3.1.2',
+    model_python = None
+    if args.operation == 'car-cell':
+        model_python = venv('models', ['causilo==1.5.1', 'torch==2.15.0', 'numpy==2.5.5', 'pandas==3.1.2',
                                    'scipy==1.18.1', 'scikit-learn==1.7.2', 'cleanlab==2.9.0',
                                    'catboost==1.2.8', 'openpyxl==3.1.5', 'safetensors==0.8.0',
                                    'huggingface_hub==2.6.0', 'psutil==7.2.2'])
-    noise_python = venv('noise', ['numpy==1.26.4', 'pandas==2.2.3', 'scipy==1.11.4', 'scikit-learn==1.3.2'])
+    noise_requirements = ['numpy==1.26.4', 'pandas==2.2.3', 'scipy==1.11.4', 'scikit-learn==1.3.2']
+    if args.operation == 'car-reference':
+        noise_requirements += ['torch==2.14.1', 'torchvision==0.29.2', 'pydicom==3.0.2',
+                               'Pillow==13.0.0', 'PyYAML==6.0.4', 'tqdm==4.67.1']
+    noise_python = venv('noise', noise_requirements)
     env['PYTHONPATH'] = str(repo / 'src')
     source_root = result / 'sources'
-    run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.fetch_sources',
+    run([model_python or noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.fetch_sources',
                     '--dataset', 'car_evaluation', '--cpus', str(cpus), '--output-root', str(source_root)],
                    check=True, cwd=repo, env=env)
     aqua = scratch / 'aqua'
@@ -101,18 +108,28 @@ def main():
     run([noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.prepare_noise',
                     '--dataset', 'car_evaluation', '--data-directory', str(source_root / 'car_evaluation'),
                     '--aqua-checkout', str(aqua), '--mechanism', 'uniform', '--nominal-rate', '.15',
-                    '--seed', '42', '--output', str(noise_artifact)], check=True, cwd=repo, env=env)
-    run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.run_cell',
+                    '--seed', '42', '--cpus', str(cpus), '--output', str(noise_artifact)], check=True, cwd=repo, env=env)
+    if args.operation == 'car-reference':
+        run([noise_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.aqua_reference',
+             '--operation', 'simifeat', '--dataset', 'car_evaluation',
+             '--data-directory', str(source_root / 'car_evaluation'), '--aqua-checkout', str(aqua),
+             '--noise-artifact', str(noise_artifact), '--seed', '42', '--device', 'cuda:0',
+             '--cpus', str(cpus), '--time-limit-seconds', '700',
+             '--output', str(result / 'car-simifeat.json')], check=True, cwd=repo, env=env)
+    else:
+        run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.run_cell',
                     '--dataset', 'car_evaluation', '--data-directory', str(source_root / 'car_evaluation'),
                     '--noise-artifact', str(noise_artifact), '--backend', 'causilo', '--device', 'cuda:0',
                     '--cpus', str(cpus), '--source-receipt', str(source_root / 'car_evaluation/receipt.json'),
                     '--output-directory', str(result / 'car-cell')], check=True, cwd=repo, env=env)
     for name, python in (('models', model_python), ('noise', noise_python)):
+        if python is None:
+            continue
         freeze_env = dict(env, PYTHONPATH=str(wheel))
         with (result / (name + '-freeze.txt')).open('w') as output:
             run([python, '-m', 'pip', 'freeze'], stdout=output, check=True, env=freeze_env)
     print(json.dumps({'job_id': context['job_id'], 'request_id': context.get('request_id'), 'execution_trace_id': args.request_id, 'status': 'pilot_complete_not_adoption',
-                      'result': str(result / 'car-cell/result.json')}), flush=True)
+                      'result': str(result / ('car-simifeat.json' if args.operation == 'car-reference' else 'car-cell/result.json'))}), flush=True)
 
 
 if __name__ == '__main__':

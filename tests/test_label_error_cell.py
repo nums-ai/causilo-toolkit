@@ -11,6 +11,7 @@ import pandas as pd
 from tfm_toolkit.tools.evaluation.label_error_detection.datasets import load_aqua_dataset
 from tfm_toolkit.tools.evaluation.label_error_detection.run_cell import execute_cell, validate_noise
 from tfm_toolkit.tools.evaluation.label_error_detection.noise import AQUA_REVISION
+from tfm_toolkit.tools.evaluation.label_error_detection._artifact_contracts import protocol, seal_noise_artifact
 
 
 class CountingPrior:
@@ -39,9 +40,10 @@ class CellContracts(unittest.TestCase):
         noisy[:8] = 1 - noisy[:8]
         artifact = dict(row_ids=list(data.train_ids), observed_labels=noisy.tolist(), data_manifest=data.manifest,
                         noise_manifest=dict(aqua_revision=AQUA_REVISION, nominal_rate=.05, seed=42,
-                                            mechanism='uniform', corruption_train_only=True,
+                                            mechanism='uniform', source_sha256=protocol()['noise_source_sha256']['uniform'], corruption_train_only=True,
                                             test_partition_unchanged=True, planted_count=8,
                                             realized_flip_rate=8 / len(noisy)))
+        artifact['integrity'] = seal_noise_artifact(artifact, producer='prepare_noise', replay_verified=True)
         return data, artifact
 
     def test_cached_inference_reused_but_downstream_refits_and_full_scope_stays_unproven(self):
@@ -71,6 +73,40 @@ class CellContracts(unittest.TestCase):
             (directory / 'backend-oof.json').write_text(json.dumps(cached))
             with self.assertRaisesRegex(ValueError, 'integrity hash'):
                 execute_cell(data, artifact, **options)
+
+    def test_relabelled_noise_and_unchecked_reference_artifacts_do_not_claim_coverage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data, artifact = self.fixture(temp)
+            artifact['noise_manifest']['mechanism'] = 'instance_dependent'
+            with self.assertRaisesRegex(ValueError, 'source hashes'):
+                validate_noise(data, artifact)
+            data, artifact = self.fixture(temp)
+            artifact['noise_manifest']['mechanism'] = 'class_dependent'
+            artifact['noise_manifest']['source_sha256'] = protocol()['noise_source_sha256']['class_dependent']
+            artifact['noise_manifest']['transition_matrix'] = [[.95, .05], [.05, .95]]
+            artifact['integrity'] = seal_noise_artifact(artifact, producer='prepare_noise', replay_verified=True)
+            with self.assertRaisesRegex(ValueError, 'rate calibration'):
+                validate_noise(data, artifact)
+            from tfm_toolkit.tools.evaluation.label_error_detection._artifact_contracts import validate_reference
+            with self.assertRaisesRegex(ValueError, 'source hashes'):
+                validate_reference(data, {}, checkpoint_path=None, simifeat=True)
+
+    def test_inference_identity_and_original_hardware_remain_bound_on_replay(self):
+        CountingPrior.fits = 0
+        with tempfile.TemporaryDirectory() as temp:
+            data, artifact = self.fixture(temp)
+            model = {'backend': 'contract_fixture', 'model_version': 'fake', 'execution_mode': 'cpu',
+                     'runtime_versions': {'torch': 'fixture-runtime-1'}, 'job_id': '100', 'hardware_device': 'fixture-A'}
+            options = dict(output_directory=Path(temp) / 'cell', estimator_factory=CountingPrior,
+                           baseline_factory=CountingPrior, downstream_factory=CountingPrior)
+            execute_cell(data, artifact, model_metadata=model, **options)
+            replay = execute_cell(data, artifact, model_metadata=dict(model, job_id='200', hardware_device='fixture-B'), **options)
+            self.assertEqual(replay['metadata']['inference_environment']['hardware_device'], 'fixture-A')
+            self.assertEqual(replay['metadata']['hardware_device'], 'fixture-A')
+            self.assertEqual(replay['metadata']['evaluation_environment']['job_id'], '200')
+            self.assertEqual(replay['metadata']['job_id'], '100')
+            with self.assertRaisesRegex(ValueError, 'cache identity'):
+                execute_cell(data, artifact, model_metadata=dict(model, runtime_versions={'torch': 'fixture-runtime-2'}), **options)
 
     def test_source_order_truth_counts_and_splits_rejected(self):
         with tempfile.TemporaryDirectory() as temp:

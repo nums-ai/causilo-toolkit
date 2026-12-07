@@ -55,8 +55,8 @@ The factory owns model preparation and execution. The starting shared Predictor
 returns labels only; this tool introduces no breaking Predictor or adapter change.
 The optional [pinned probability estimators](BACKENDS.md) provide Causilo, Kumo
 Tabular and TabPFN factories without changing the shared Predictor. They have
-mocked contracts; actual pinned backend execution remains unverified until
-measured. Causilo local classification has a queued GPU smoke recipe.
+mocked contracts. Causilo has completed a pinned GPU fixture and one real
+Car Evaluation pilot; Kumo and TabPFN remain unmeasured.
 Probability compatibility alone is not evidence of model integration.
 
 ## TFM mechanism
@@ -234,31 +234,39 @@ must be isolated from the required 2.9.0 comparison environment.
 
 Draft implementation: [PR #8](https://github.com/nums-ai/tfm-toolkit/pull/8),
 branch `codex/label-error-detection-tool`, starting at backbone commit
-`7298e17a1b3a0b32458431c3c008e7572b51177f`. The code through `747036c` passes
-27 small contract/evaluator tests, the example, wheel imports/assets and
-generated request shell syntax. These establish software contracts only.
-There is no measured model-backed adoption delta yet.
+`7298e17a1b3a0b32458431c3c008e7572b51177f`. Fifty-eight small tests pass,
+covering row/class alignment, corruption recipes, cache identity, comparator
+contracts, correction budgets and aggregate rejection. They do not establish
+model quality.
 
-Studio smoke jobs 4530 and 4542 failed during setup, before model inference:
-respectively unavailable node-local paths and missing ensurepip. Job 4547
-(lease `989181945b7a4141836614bc7c3ec987`) is the single outstanding retry.
-It embeds source from `75025f3` and uses the checksum-pinned pip bootstrap.
-At this checkpoint it is PENDING with reason JobHeldUser in the managed queue.
-Check that exact job and retained lease before submitting anything else.
-A committed-project NUMS preview was rejected with “The hub rejected the
-request. Check its state before retrying.” No project job was submitted by
-those read-only previews. The working route is managed `studio submit`.
+Studio job 4547 completed the generated Causilo fixture on an H100: candidate
+and Cleanlab each found 14/20 planted errors. This is contract evidence only.
+Studio job 4573 completed a real original-source Car Evaluation pilot at commit
+`963063f180e41de37f3d7d7383caf564f9880734`: 1,468 training rows, 260 untouched
+test rows, exact AQuA uniform 15% seed 42 (224 realized flips), five grouped
+folds and Causilo 1.5.1 with eight estimators. The candidate found 17/20 errors
+versus 20/20 for matched Cleanlab and independent CatBoost + Cleanlab:
+**−15 errors per 100 reviews**. Its held-out correction loss was .2893315
+versus .2858640 for matched Cleanlab self-confidence, **1.21% worse**.
+The pilot therefore fails the quality target and downstream guard. Its SimiFeat
+comparator was missing; the cell remains partial. Preserve this negative result.
 
-Continue by monitoring 4547 through terminal state, evaluating its saved OOF
-cache on CPU, then running actual approved AQuA tables. Freeze source hashes,
-the recorded class-dependent rate matrix, instance-noise feature model, SimiFeat tie
-policy, and each backend execution mode before comparing quality. Implement
-and measure the remaining exact noise/comparator paths; do not substitute a
-proxy or treat the aggregate checker as evidence that runs occurred. Complete
-all 144 cells per applicable backend, downstream corrections and paired
-uncertainty. The human audit source and reviewers remain a required external
-labeling dependency; a clarification is pending. Preserve the full Notion
-Success Criterion. A smoke or pilot cannot complete the Goal.
+The managed common-batch route is working; direct sbatch is disabled. Earlier
+setup failures and NUMS project-worker environment rejection are retained in
+job logs. All submitted jobs through 4573 are terminal; inspect the current
+queue before each new submission. Source/recipe/replay seals and trained
+reference checkpoints are now required for newly produced noise and SimiFeat
+artifacts. These receipts support review; JSON checks alone do not prove a job
+ran. Original inference hardware/job provenance is retained when replaying OOF
+caches; evaluation provenance is recorded separately.
+
+Continue with exact SimiFeat, instance-dependent and class-dependent execution,
+Kumo and authorized TabPFN execution, then all 144 cells per backend and paired
+uncertainty. The frozen v0 method has no demonstrated improvement. Any new
+method needs separately frozen development/confirmation evidence rather than
+selective reruns of failed cells. Human audit source, reviewers and TabPFN access
+remain external dependencies. Preserve the full Notion Success Criterion.
+A smoke or pilot cannot complete the Goal.
 
 
 ### Exact upstream noise preparation
@@ -272,7 +280,7 @@ import PyTorch. Do not silently patch upstream or replace a mechanism.
 
 ```sh
 python -m tfm_toolkit.tools.evaluation.label_error_detection.noise_smoke --aqua-checkout /path/to/pinned/aqua --output upstream-noise-contracts.json
-python -m tfm_toolkit.tools.evaluation.label_error_detection.prepare_noise --dataset car_evaluation --data-directory /prepared/car --aqua-checkout /path/to/pinned/aqua --mechanism uniform --nominal-rate 0.05 --seed 42 --output car-uniform-05-seed42.json
+python -m tfm_toolkit.tools.evaluation.label_error_detection.prepare_noise --dataset car_evaluation --data-directory /prepared/car --aqua-checkout /path/to/pinned/aqua --mechanism uniform --nominal-rate 0.05 --seed 42 --cpus 6 --output car-uniform-05-seed42.json
 ```
 
 The first command passed replay and protected-partition checks for 12 actual
@@ -300,14 +308,13 @@ CPU baseline at CatBoost 1.2.8, 300 iterations, depth 6 and learning rate .05.
 Categorical schema comes from training features only; unseen query categories
 remain native categories, numeric missing values remain missing, and file writes
 are disabled. The same fresh estimator configuration is intended for every
-review arm's downstream correction fit. This call contract is mocked; measured
-CatBoost OOF/downstream results are still pending. CatBoost is an external
+review arm's downstream correction fit. Its contract is mocked and the real Car pilot above also measured
+CatBoost OOF and downstream correction. CatBoost is an external
 [Apache-2.0 benchmark dependency](https://pypi.org/project/catboost/1.2.8/),
 not copied source; see its [classifier API](https://catboost.ai/docs/en/concepts/python-reference_catboostclassifier).
 
 The saved-cache evaluator can return complete positional permutations through
 `evaluate_cache(path, include_full_rankings=True)` for equal-budget downstream
 correction. Ranking timings include score ordering; quality/AP calculation is
-an evaluator metric, separate from ranking. The complete per-cell execution
-runner and exact SimiFeat/instance-feature paths are still required before full
-benchmark reporting. Thirty-nine small tests pass at this checkpoint.
+an evaluator metric, separate from ranking. The per-cell runner is implemented. Exact SimiFeat/instance-feature execution
+paths require successful model-backed verification before full reporting.

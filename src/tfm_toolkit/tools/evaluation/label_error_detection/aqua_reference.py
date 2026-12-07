@@ -26,6 +26,7 @@ import pandas as pd
 from .datasets import AQUA_REVISION, load_aqua_dataset
 from ._provenance import source_commit
 from ._execution import worker_context
+from ._artifact_contracts import seal_noise_artifact
 from .noise import inject_train_only, make_aqua_noise
 from .run_cell import _digest, _write, validate_noise
 
@@ -173,6 +174,7 @@ def main():
     source.utils.seed_everything(args.seed)
     model, model_config = _make_model(source, X, len(data.classes), args.dataset, args.device)
     manifest = dict(aqua_revision=AQUA_REVISION, dataset=args.dataset, seed=args.seed,
+                    recipe_version='aqua-tabular-reference-v1', data_source_sha256=data.manifest['source_sha256'],
                     source_sha256=source.source_hashes, preprocessing=preprocessing,
                     model_config=model_config, device=args.device, cpus=args.cpus,
                     versions={p: version(p) for p in ('numpy', 'pandas', 'scipy', 'scikit-learn', 'torch', 'torchvision')},
@@ -183,9 +185,10 @@ def main():
         if args.noise_artifact is None:
             parser.error('SimiFeat requires the exact observed-label noise artifact.')
         artifact = json.loads(args.noise_artifact.read_text())
-        observed = validate_noise(data, artifact)
+        observed = validate_noise(data, artifact, feature_checkpoint=args.noise_artifact.with_suffix('.model.pt'))
         if args.seed != artifact['noise_manifest']['seed']:
             raise ValueError('SimiFeat seed must match the frozen noise repetition seed.')
+        manifest['training_label_role'] = 'observed_outer_training_labels_simi_feat'
         config = copy.deepcopy(source.configs.model_configs['cleaning']['simifeat'])
         # Aqdata gets observed labels only and its default all-false noise mask.
         aqdata = source.data.Aqdata(X, observed.to_numpy(dtype=np.int64))
@@ -205,6 +208,7 @@ def main():
     else:
         if args.nominal_rate is None:
             parser.error('Instance noise requires a nominal rate.')
+        manifest['training_label_role'] = 'original_outer_training_labels'
         original_aqdata = source.data.Aqdata(X, data.y_train.to_numpy(dtype=np.int64))
         model.fit(original_aqdata)
         noise, noise_manifest = make_aqua_noise(args.aqua_checkout, 'instance_dependent',
@@ -213,6 +217,10 @@ def main():
         # The upstream default extraction batch is 32; extraction order is fixed.
         injected = inject_train_only(data.X_train, data.y_train, data.X_test, data.y_test,
                                       noise=noise, seed=args.seed, source_manifest=noise_manifest)
+        replay = inject_train_only(data.X_train, data.y_train, data.X_test, data.y_test,
+                                    noise=noise, seed=args.seed, source_manifest=noise_manifest)
+        if not injected.observed_labels.equals(replay.observed_labels):
+            raise RuntimeError('Exact instance noise failed deterministic replay.')
         if args.device == 'cuda:0':
             torch.cuda.synchronize()
         result = dict(dataset=args.dataset, row_ids=list(data.train_ids),
@@ -224,10 +232,18 @@ def main():
     result['resources'] = {'peak_parent_rss_kib': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                            'peak_children_rss_kib': resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
                            'peak_gpu_allocated_bytes': torch.cuda.max_memory_allocated() if args.device == 'cuda:0' else 0}
-    _write(args.output, result)
-    # Retain the actual trained state for reproducibility, never publish implicitly.
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    # Preserve actual trained bytes and bind the artifact before publication.
+    checkpoint = args.output.with_suffix('.model.pt')
     torch.save({'model': model.model.state_dict(), 'optimizer': model.optimizer.state_dict(),
-                'model_config': model_config, 'source': manifest}, args.output.with_suffix('.model.pt'))
+                'model_config': model_config, 'source': manifest}, checkpoint)
+    checkpoint_sha = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    if args.operation == 'simifeat':
+        result['reference_checkpoint_sha256'] = checkpoint_sha
+    else:
+        result['noise_manifest']['feature_model']['reference_checkpoint_sha256'] = checkpoint_sha
+        result['integrity'] = seal_noise_artifact(result, producer='aqua_reference', replay_verified=True)
+    _write(args.output, result)
     print(json.dumps({'operation': args.operation, 'output': str(args.output), 'job_id': manifest['job_id']}))
 
 

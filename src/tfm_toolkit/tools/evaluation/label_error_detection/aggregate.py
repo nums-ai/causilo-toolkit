@@ -59,6 +59,10 @@ def aggregate(records: list[dict]) -> dict:
             for m in ('manifest_sha256', 'split_sha256', 'oof_cache_sha256', 'model_version', 'execution_mode', 'git_commit'):
                 if not run.get('metadata', {}).get(m):
                     errors.append({'key': key, 'reason': f'missing provenance {m}'})
+            if run.get('noise_recipe_verified') is not True:
+                errors.append({'key': key, 'reason': 'exact noise recipe/replay verification missing'})
+            if arms.get('aqua_simifeat', {}).get('exact_recipe_verified') is not True:
+                errors.append({'key': key, 'reason': 'exact SimiFeat recipe verification missing'})
             if run.get('full_dataset_coverage') is not True:
                 errors.append({'key': key, 'reason': 'full-source revision/permission verification missing'})
             if not run.get('test_partition_unchanged') or not run.get('corruption_train_only'):
