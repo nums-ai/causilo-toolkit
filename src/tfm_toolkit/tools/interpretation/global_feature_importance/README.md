@@ -132,8 +132,8 @@ split and recomputes each arm's test loss from retained prediction evidence.
 
 ### Full NUMS Pool benchmark
 
-After checking the pilot's real model outputs and verified held-out report,
-preview the eight-GPU single-node run. Keep the prepared checkpoint input for
+Preview the eight-GPU single-node run. Full mode runs a real-model smoke
+check on one assigned GPU before it starts the eight shards. Keep the prepared checkpoint input for
 Causilo. For Kumo, select `nums-studio-kumo.yaml` and pass `kumo full`.
 For TabPFN, use a copy of the model manifest with the approved checkpoint
 mounted read-only and provide its exact in-job path as

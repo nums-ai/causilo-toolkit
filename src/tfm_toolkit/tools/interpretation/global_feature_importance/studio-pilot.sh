@@ -82,6 +82,10 @@ if [[ "${#devices[@]}" != "$gpu_count" ]]; then
     exit 1
 fi
 
+# Stop before fanning out if the Pool image, checkpoint or GPU cannot run the model.
+CUDA_VISIBLE_DEVICES="${devices[0]}" timeout --kill-after=1m 15m \
+    "$python" -m "$m.smoke" --backend "$backend" --device cuda > "$out/$backend-smoke.json"
+
 root="$out/$backend"
 mkdir -p "$root"
 pids=()
