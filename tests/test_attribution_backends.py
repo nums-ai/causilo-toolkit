@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from tfm_toolkit.backends.attribution import prepare_attribution_backend, PreparedAttributionBackend
-from tfm_toolkit.backends.attribution import _hub_metadata, _verify_causilo, _verify_tabpfn, _verify_kumo, _stage_tabpfn_paths
+from tfm_toolkit.backends.attribution import _hub_metadata, _verify_causilo, _verify_tabpfn, _verify_kumo, _stage_tabpfn_paths, _kumo_feature_observer
 
 
 class Estimator:
@@ -144,7 +144,7 @@ class AttributionBackendTests(unittest.TestCase):
         self.assertEqual(model.requests, 0)
 
     def test_kumo_freezes_semantics_target_codes_and_quantile_selection(self):
-        inferred, converted = [], []
+        inferred, converted, created = [], [], []
 
         class Tensor:
             @classmethod
@@ -157,12 +157,20 @@ class AttributionBackendTests(unittest.TestCase):
                 if "native_batch_rows" in options:
                     raise AssertionError("dispatch option leaked into Kumo constructor")
                 self.options = options
+                created.append(self)
 
             def eval(self):
                 return self
 
             def fit(self, *, x, y, **options):
                 self.target = y
+                self.fit_options = options
+                callbacks = options["callbacks"]
+                self.asserted_identity = []
+                for columns in (["feature_0", "feature_1__count"], ["feature_1", "feature_0__count"]):
+                    context = SimpleNamespace(column_names=columns)
+                    returned = callbacks[0].on_context_preprocessing_end(self, context, y, None, None)
+                    self.asserted_identity.append(returned[0] is context and returned[1] is y)
 
             def predict(self, x):
                 if self.options["task"] == "classification":
@@ -178,7 +186,7 @@ class AttributionBackendTests(unittest.TestCase):
         torch = SimpleNamespace(inference_mode=nullcontext,
                                 Generator=lambda **k: SimpleNamespace(manual_seed=lambda seed: seed))
         sdm = SimpleNamespace(TableTensor=Tensor, infer_stypes=infer,
-                              models=SimpleNamespace(KumoTabular=Kumo))
+                              models=SimpleNamespace(KumoTabular=Kumo, Callback=type("Callback", (), {"requires_grad": False})))
         with patch("tfm_toolkit.backends.attribution.metadata.version", return_value="0.3.0"), \
                 patch("tfm_toolkit.backends.attribution._verify_kumo", return_value={
                     "checkpoint_verification": "local_sha256_matches_immutable_hub_metadata"}), \
@@ -196,7 +204,57 @@ class AttributionBackendTests(unittest.TestCase):
             self.assertEqual(reg.native_batch_rows, 3)
             self.assertEqual((reg.requests, reg.scored_rows), (1, 3))
             self.assertEqual(reg.provenance["effective_options"]["size"], "large")
+            self.assertEqual(created[-1].options, {"task": "regression", "device": "cpu"})
+            self.assertEqual(created[-1].fit_options["num_estimators"], 8)
+            self.assertEqual(created[-1].fit_options["generator"], 42)
+            self.assertEqual(len(created[-1].fit_options["callbacks"]), 1)
+            self.assertEqual(created[-1].asserted_identity, [True, True])
+            footprint = reg.provenance["kumo_feature_preprocessing"]
+            self.assertEqual(footprint["member_count"], 2)
+            self.assertEqual(footprint["members"][0]["column_names"], ["feature_0", "feature_1__count"])
+            self.assertEqual(footprint["original_features"][0]["direct_member_indices"], [0])
+            self.assertEqual(footprint["original_features"][0]["count_member_indices"], [1])
+            self.assertEqual(footprint["original_features"][1]["any_member_indices"], [0, 1])
             self.assertIn("local_sha256", reg.provenance["checkpoint_verification"])
+
+
+class KumoFeatureObservationTests(unittest.TestCase):
+    def test_callback_is_identity_and_maps_only_exact_direct_and_count_names(self):
+        class Callback:
+            requires_grad = False
+        callback, observation = _kumo_feature_observer(Callback, ["original", 99, "unused"])
+        self.assertIsInstance(callback, Callback)
+        self.assertFalse(callback.requires_grad)
+        y, context_only, related, model = object(), object(), object(), object()
+        first = SimpleNamespace(column_names=("feature_1__count", "feature_0", "other", "feature_10"))
+        returned = callback.on_context_preprocessing_end(model, first, y, context_only, related)
+        self.assertTrue(all(actual is expected for actual, expected in
+                            zip(returned, (first, y, context_only, related))))
+        second = SimpleNamespace(column_names=["feature_1", "feature_0__count", "feature_1__count"])
+        self.assertIs(callback.on_context_preprocessing_end(model, second, y, None, None)[0], second)
+        self.assertEqual(observation["member_count"], 2)
+        self.assertEqual(observation["members"][0]["column_names"], list(first.column_names))
+        self.assertEqual(observation["members"][0]["unmapped_column_names"], ["other", "feature_10"])
+        feature0, feature1, unused = observation["original_features"]
+        self.assertEqual(feature0["direct_member_indices"], [0])
+        self.assertEqual(feature0["count_member_indices"], [1])
+        self.assertEqual(feature1["original_column"], 99)
+        self.assertEqual(feature1["direct_member_indices"], [1])
+        self.assertEqual(feature1["count_member_indices"], [0, 1])
+        self.assertEqual(feature1["any_member_indices"], [0, 1])
+        self.assertEqual(unused["any_member_indices"], [])
+        self.assertIn("No feature elimination or certified-null-player claim", observation["interpretation"])
+
+    def test_footprints_are_snapshots_and_missing_callbacks_do_not_imply_members(self):
+        callback, observation = _kumo_feature_observer(object, ["x"])
+        self.assertEqual(observation["member_count"], 0)
+        self.assertEqual(observation["members"], [])
+        columns = ["feature_0"]
+        tensor = SimpleNamespace(column_names=columns)
+        callback.on_context_preprocessing_end(None, tensor, None, None, None)
+        columns.clear()
+        self.assertEqual(observation["members"][0]["column_names"], ["feature_0"])
+        self.assertEqual(observation["original_features"][0]["any_member_indices"], [0])
 
 
 class FixedNativeBatchTests(unittest.TestCase):

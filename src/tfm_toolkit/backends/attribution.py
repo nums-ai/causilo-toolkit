@@ -481,6 +481,47 @@ def prepare_attribution_backend(name, task, X_context, y_context, *,
         raise
 
 
+def _kumo_feature_observer(callback_base, original_columns):
+    """Observe public SDM0.3 fit callbacks without changing any tensor/object.
+
+    Matching only exact internal names and their ``__count`` derivative is an
+    observation of processed inputs, not proof that any other original player
+    is null. Other transformations are retained as unmapped column names.
+    """
+    features = [{"original_position": i, "original_column": column,
+                 "internal_name": f"feature_{i}", "direct_member_indices": [],
+                 "count_member_indices": [], "any_member_indices": []}
+                for i, column in enumerate(original_columns)]
+    observation = {"callback_api": "sdm.models.Callback.on_context_preprocessing_end",
+        "scope": "processed_member_input_column_observations_only",
+        "mapping": "exact internal_name or internal_name + '__count'",
+        "interpretation": "No feature elimination or certified-null-player claim; scoring is unchanged.",
+        "member_count": 0, "members": [], "original_features": features}
+    mapped_names = {name for feature in features for name in
+                    (feature["internal_name"], feature["internal_name"] + "__count")}
+
+    class PassiveFeatureObserver(callback_base):
+        def on_context_preprocessing_end(self, model, x, y, x_context_only, related_tables):
+            column_names = list(x.column_names)
+            member = len(observation["members"])
+            present = set(column_names)
+            observation["members"].append({"member_index": member, "column_names": column_names,
+                "unmapped_column_names": [name for name in column_names if name not in mapped_names]})
+            observation["member_count"] = len(observation["members"])
+            for feature in features:
+                direct = feature["internal_name"] in present
+                count = feature["internal_name"] + "__count" in present
+                if direct:
+                    feature["direct_member_indices"].append(member)
+                if count:
+                    feature["count_member_indices"].append(member)
+                if direct or count:
+                    feature["any_member_indices"].append(member)
+            return x, y, x_context_only, related_tables
+
+    return PassiveFeatureObserver(), observation
+
+
 def _prepare_kumo(task, features, labels, device, seed, options, provenance, *,
                   native_batch_rows=None):
     sdm, torch = import_module("sdm"), import_module("torch")
@@ -512,9 +553,11 @@ def _prepare_kumo(task, features, labels, device, seed, options, provenance, *,
     model = sdm.models.KumoTabular(task=task, device=device, **options)
     provenance.update(_verify_kumo(task, options.get("size", "large")))
     model.eval()
+    observer, observation = _kumo_feature_observer(sdm.models.Callback, features.columns)
+    provenance["kumo_feature_preprocessing"] = observation
     with torch.inference_mode():
         model.fit(x=tensor(features), y=target_tensor, num_estimators=num_estimators,
-                  generator=torch.Generator(device=device).manual_seed(seed))
+                  generator=torch.Generator(device=device).manual_seed(seed), callbacks=[observer])
 
     def predict(queries):
         with torch.inference_mode():
