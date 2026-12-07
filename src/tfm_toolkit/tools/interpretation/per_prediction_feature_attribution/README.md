@@ -459,6 +459,14 @@ coverage, without invented full-width accuracy targets. Declared oracle-only
 shards cannot contain timed records. Native parity padding costs, initial
 prediction, warmups and post-fit endpoint totals are reported separately.
 
+The official workload runner records schedule version `interleaved_rounds_v1`.
+Every eligible operating point first receives a fresh-binding warmup. Each
+measured round uses a seeded permutation of all points; attribution seeds remain
+`42 + repeat`. Planned point identities and ordinals are saved before timing.
+A failed point retains its exact phase/repeat and costs, then skips its remaining
+repeats while other points continue. Historical fixed-block pilots have a different
+schedule and should not be pooled into an interleaved latency estimate.
+
 Long timing runs also append fsynced events to `<output>.journal.jsonl`,
 including fitted state, exact query evidence, warmups and completed requests.
 This retains finished work if a dataset deadline interrupts a query, without
@@ -491,3 +499,13 @@ allowed CPUs and at most48GiB address space, including existing library threads.
 Only metadata, shapes, dtypes, aggregate label counts and official sample indices
 are retained; raw frames/cache stay outside results. Every selected task records
 a completed or exact failed input check; this is not model/explanation coverage.
+
+Official input validation uses the pinned manifest's exact total rows and original
+feature count. Its train/test counts are fold averages (`N*2/3`, `N/3`), as shown
+in the pinned metadata generator. The loader verifies declared and actual
+three-fold crossvalidation, legitimate floor/ceiling sizes and a complete,
+disjoint, unique, in-bounds integer partition. It preserves the supplied official
+indices, their order, split hash and deterministic donor/query samples. Actual
+integer sizes and the manifest averages are both recorded. No rows or constant
+columns are dropped. Preflight 4642 exposed the prior truncation bug; rerunning
+all 51 inputs against this correction is required before a larger model run.

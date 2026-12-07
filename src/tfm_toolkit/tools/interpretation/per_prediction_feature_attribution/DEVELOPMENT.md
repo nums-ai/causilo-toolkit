@@ -15,7 +15,7 @@ The persistent Goal is active. **Full acceptance is not met.**
 
 No Studio or Pool job from this chat is currently outstanding.
 
-1. Fix official-input validation, then rerun all 51 input checks remotely.
+1. Official-input validation is corrected; rerun all 51 checks remotely.
    Preflight 4642 attempted all 51: 21 passed and 30 failed one dimension guard.
    The pinned TabArena generator stores `N*2/3` and `N/3` for every fold. These
    fractional averages must not be independently truncated to integer counts:
@@ -23,10 +23,12 @@ No Studio or Pool job from this chat is currently outstanding.
    official repeat 0/fold 0/sample 0 indices and all original columns. Validate
    raw dimensions, three-fold metadata and a complete valid partition with
    legitimate floor/ceiling fold sizes; never resplit or discard rows.
-2. Correct fixed method-block timing order using reproducible interleaved rounds.
+2. Timing now uses reproducible interleaved rounds instead of fixed method blocks.
    Keep budgets, model seeds and the game unchanged. Warmups must exercise the
-   same fresh class-binding path as measured requests. Current one-repeat
+   same fresh class-binding path as measured requests. The new schedule is `interleaved_rounds_v1`; prior one-repeat
    official measurements confound methods with execution order.
+   Twenty-seven focused loader, request, schedule and recovery tests passed
+   together locally; current full-suite and actual-input checks remain remote.
 3. After input verification, submit corrected source for exact-game collection.
    Pool job 3321 (`78dc5b605d6d4f04b38fdf45d9118a7c`, source `669e656`) was
    cancelled while queued because its immutable source has the loader defect.
