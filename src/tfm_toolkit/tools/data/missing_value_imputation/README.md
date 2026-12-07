@@ -88,7 +88,7 @@ synthetic smoke predictions contain no user data.
 ## Evaluation
 
 [Contract tests](../../../../../tests/test_missing_value_imputation.py):
-`python -m unittest discover -s tests` (41 offline tests passed, including optional adapter and bounded-residency contracts).
+`python -m unittest discover -s tests` (42 offline tests passed, including optional adapter and bounded-residency contracts).
 [Smoke benchmark](benchmark.py):
 
 ```sh
@@ -236,11 +236,12 @@ the adapter does not bypass that gate. No provider source was copied into toolki
 
 ### Current evidence checkpoint
 
-CPU suite: 41 tests pass, including preservation, training-only context, masks,
+CPU suite: 42 tests pass, including preservation, training-only context, masks,
 categorical round trips, model sessions, official scoring and data/split integrity.
 A synthetic runner fixture and installed-wheel imports/manifests were also checked.
 
-Numeric coverage is **0/462 per backend**. Causilo has **1/102 mixed masks**
+Numeric saved-prediction pilot coverage is **1/462 for Causilo, original
+TabImpute and MatrixFormer+**, and zero for Kumo/TabPFN. Causilo has **1/102 mixed masks**
 (task 363612, MCAR10); Kumo also has 1/102; TabPFN has zero. Studio job 4575 completed at
 `c0c4c21`. CPU reevaluation of saved predictions independently reproduced
 categorical macro-F1 0.824444 versus median/mode 0.018182 and official downstream
@@ -441,3 +442,17 @@ dataset-weighted NRMSE, per-pattern means, dataset-paired bootstrap intervals,
 strongest fixed comparator and fastest quality-qualified comparator. Partial
 coverage or fewer than 20 warm sweeps cannot verify the numeric latency gate.
 Its numeric gate does not claim the separate mixed/all-backend success criterion.
+
+Numeric preflight jobs 4592/4596 produced independently rechecked predictions on
+EgyptianSkulls/MCAR: Causilo NRMSE 0.962414, original TabImpute 0.966200,
+MatrixFormer+ 0.978810. Different setup attempts are not a completed matched run:
+4592 lacked original TabImpute's required TabPFN runtime; 4594 had a dependency
+resolver conflict; 4596 completed both comparator routes but Causilo cache discovery
+failed with that older huggingface-hub dependency profile. All are terminal failed
+jobs, even where individual saved routes verify. Current numeric CLI supports an
+explicit approved Causilo checkpoint root to avoid remote cache discovery. Job
+4598 retries all three on one allocation, with 20 warm sweeps for the pilot pair.
+Use `evaluate_saved_numeric` on retained inputs/predictions to independently
+reproduce NRMSE, matrix identity, observed preservation and completion. The helper
+is limited to one pair and caps CPU time and address space; full reevaluation
+belongs in an isolated scheduled CPU allocation.

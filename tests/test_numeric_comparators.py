@@ -70,3 +70,32 @@ class NumericComparatorContracts(unittest.TestCase):
         references[0]['good']['EgyptianSkulls/MCAR',0]['input_sha256']['missing.npy']='different'
         with self.assertRaisesRegex(ValueError,'different input'):
             compare(candidate,references)
+
+    def test_saved_numeric_recheck_rejects_changed_observed_predictions(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from tfm_toolkit.tools.data.missing_value_imputation import numeric_benchmark as benchmark
+        from tfm_toolkit.tools.data.missing_value_imputation.evaluate_saved_numeric import evaluate
+        from tfm_toolkit.tools.data.missing_value_imputation.metrics import columnwise_nrmse
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            data=root/'data'/'openml'/'EgyptianSkulls'/'MCAR_0.4'
+            run=root/'run'
+            predictions=run/'EgyptianSkulls'/'MCAR'
+            data.mkdir(parents=True); predictions.mkdir(parents=True)
+            truth=np.array([[1.,2.],[3.,4.],[6.,9.]])
+            missing=truth.copy(); missing[[0,2],1]=np.nan
+            for name,values in [('true.npy',truth),('missing.npy',missing)]:
+                np.save(data/name,values)
+            manifest=Path(benchmark.__file__).with_name('missbench_manifest.json')
+            (run/'run.json').write_text(json.dumps(dict(manifest_sha256=benchmark.file_sha256(manifest),repeats=0,backend='demo',git_commit='fixture',job_id=None)))
+            row=dict(pair='EgyptianSkulls/MCAR',repeat=0,status='ok',input_sha256={n:benchmark.file_sha256(data/n) for n in ['true.npy','missing.npy']},**columnwise_nrmse(truth,truth,np.isnan(missing)))
+            (run/'records.jsonl').write_text(json.dumps(row)+'\n')
+            np.save(predictions/'prediction-0.npy',truth)
+            result=evaluate(root/'data',run,'EgyptianSkulls/MCAR')
+            self.assertEqual(result['verified_prediction_batches'],1)
+            bad=truth.copy(); bad[1,0]+=1
+            np.save(predictions/'prediction-0.npy',bad)
+            with self.assertRaisesRegex(ValueError,'observed preservation'):
+                evaluate(root/'data',run,'EgyptianSkulls/MCAR')
