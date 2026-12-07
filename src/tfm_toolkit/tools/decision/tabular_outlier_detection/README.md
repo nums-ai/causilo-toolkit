@@ -67,9 +67,13 @@ value handling and target selection use train data only.
 | TabPFN 3.5 | `tabpfn==10.3.0`, explicit licensed checkpoint path, regression | Permission and compatibility preflight pending |
 | Official TabPFN density | Extensions 0.6.3, three estimators, permutations 1/3/10 | Separate specialist arm; not a residual route |
 
-Hosted endpoints are not part of this implementation. Kumo uses its train-fitted default recipe and a fresh seeded generator per
+Hosted endpoints are not part of this implementation. Kumo requires Python 3.11 or newer. Its default recipe can limit a wide table
+to 500 predictor columns per estimator; report this input exclusion.
+Kumo uses its train-fitted default recipe and a fresh seeded generator per
 target, with separate model/cache ownership. No external ensemble is added. TabPFN requires an explicit
-checkpoint rather than following a moving default. More backend/mode coverage
+checkpoint rather than following a moving default. The benchmark enforces SHA256
+`ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3`
+for the standard unified 3.5 checkpoint; a different checkpoint is a different arm. More backend/mode coverage
 must be demonstrated before claiming support.
 
 ## Evaluation

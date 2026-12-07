@@ -20,6 +20,7 @@ import pandas as pd
 from . import ResidualOutlierDetector
 
 MANIFEST = Path(__file__).with_name("adbench-manifest.json")
+TABPFN_35_SHA256 = "ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3"
 
 
 def digest(path):
@@ -289,6 +290,8 @@ def main():
                               dataset_path=entry["path"])
     try:
         record["provenance"] = provenance(args)
+        if args.route.startswith("tabpfn") and record["provenance"]["checkpoint_sha256"] != TABPFN_35_SHA256:
+            raise ValueError("Require the pinned standard TabPFN 3.5 checkpoint SHA256")
         if args.synthetic:
             rng = np.random.default_rng(args.seed)
             base = rng.normal(size=384)
@@ -335,6 +338,9 @@ def main():
                     allclose_rtol_1e5_atol_1e6=bool(np.allclose(alone,combined,rtol=1e-5,atol=1e-6)))
             except Exception as error:
                 record["preflight_error"] = repr(error)
+        fitted = scorer.scorer if isinstance(scorer,QueryTransform) else scorer
+        if isinstance(fitted,ResidualOutlierDetector):
+            record["selected_targets"] = [v.item() if isinstance(v,np.generic) else v for v in fitted.targets_]
         predictions = output.with_suffix(".npz")
         np.savez(predictions, y=y, scores=scores)
         try:

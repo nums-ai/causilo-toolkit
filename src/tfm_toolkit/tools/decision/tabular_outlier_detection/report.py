@@ -162,6 +162,12 @@ def audit_thresholds(report, grouped, expected):
                 with np.load(ours["predictions"], allow_pickle=False) as a, np.load(cold["predictions"], allow_pickle=False) as b:
                     np.testing.assert_array_equal(a["y"], b["y"])
                     np.testing.assert_allclose(a["scores"], b["scores"], rtol=1e-5, atol=1e-6)
+                for record in (ours,cold):
+                    if record.get("model_assets_error") or not record.get("model_assets"):
+                        raise ValueError("Actual checkpoint identity is unverified")
+                identities = lambda record: [{k:v for k,v in a.items() if k != "path"} for a in record["model_assets"]]
+                if identities(ours) != identities(cold):
+                    raise ValueError("Control checkpoint identity mismatch")
                 for field in ("hostname", "git_commit", "packages"):
                     if ours["provenance"][field] != cold["provenance"][field]:
                         raise ValueError("Control environment mismatch: " + field)
