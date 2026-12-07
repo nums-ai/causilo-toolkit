@@ -13,7 +13,7 @@ from fixture parity or the Concrete pilot.
   partition policies; pinned inventory; MAPIE parity; independently validated
   asymmetric arms; fixed curves/matched-width diagnostics; train-defined
   slices; dataset-equal descriptive cohort aggregation; strict row provenance.
-- Validation: 25 offline tests pass with MAPIE 1.6.0. Installed wheel/example
+- Validation: 31 offline tests pass with MAPIE 1.6.0. Installed wheel/example
   checked during development. Re-run relevant checks after any source changes.
 - Measured evidence: `results/pilot-4528.json`. Causilo/H100 concrete r0f0 only;
   point coverage93.90%, CQR92.15%; exact MAPIE parity and **0% improvement**.
@@ -32,18 +32,28 @@ from fixture parity or the Concrete pilot.
   Native-scaled CQR coverage91.13%, score0.66531, width0.46550; the asymmetric
   baseline has91.37%,0.67412,0.48266. These are nominal descriptive aggregates,
   not matched-coverage gains. Several native-route p95 overheads exceed10%.
-  This cohort does not establish adoption. All submitted jobs are terminal.
+  This cohort does not establish adoption. All earlier Causilo jobs are terminal.
   Actual isolated runtime is Torch2.15.0/Causilo1.5.1 on H10080GB;24 worker
   contracts passed. Runtime114.04s; peak sampled group RSS3.28GB, budget24GiB.
 - Inventory:44 datasets/554 splits.98 IID splits fail the fixed20%/50-row rule;
   retain all as explicit exclusions.39 splits have group-time constraints.
 - Full assets are versioned and ready, but use committed source at `/workspace`
   and immutable inputs at `/inputs`; do not assume submission-host home paths.
-- Kumo and TabPFN capture/setup is being integrated; no actual model
+- Kumo and TabPFN tool-owned capture adapters are integrated. Studio CPU4619
+  completed at b5b41e6, request9b3789990e2b4641a90479805694ccec: both actual
+  SDK imports and31 contracts passed in42.83s, peak sampled group RSS771MB,
+  budget4GiB/120s. Source35a8664 adds the declared LightGBM4.6 dependency missing
+  from the base image before TabPFN model use. Do not confuse import with fit.
+  Kumo GPU4622/requestc327820c30624a908768bec6ed28a583 completed exit0;
+  retained prediction/parity/serving evidence is awaiting publication/audit.
+  No actual model
   result is claimed for either until a completed job and replay are checked.
   User confirmed TabPFN professional, permitted noncommercial research use.
-- Dataset terms audit:31 primary permission records;13 unresolved terms/scope
-  cases, plus separate5G gated-access provenance. Do not call all44 approved.
+- Dataset terms audit: three earlier flags have affirmative underlying grants
+  (diamonds MIT, ASlib GPLv3, ChEMBL-derived QSAR CC-BY-SA3.0 with attribution
+  and transformation provenance still needed). Ten inspected permission-basis
+  gaps remain, plus separate5G gated-access provenance. These are missing
+  evidence, not observed prohibitions. Do not call all44 approved without basis.
 
 Remaining: completed cohort/model smoke, approved full-data capture, all available
 backend/route arms, source-receipt and row audits, proper independent-unit slice
