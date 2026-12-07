@@ -42,9 +42,9 @@ def discover_groups(
         raise ValueError("Training must contain rows and unique columns.")
     if not 0 < threshold <= 1:
         raise ValueError("threshold must be in (0, 1].")
-    roots = {column: column for column in training.columns}
+    roots = list(range(len(training.columns)))
 
-    def root(column: Hashable) -> Hashable:
+    def root(column: int) -> int:
         while roots[column] != column:
             roots[column] = roots[roots[column]]
             column = roots[column]
@@ -53,11 +53,12 @@ def discover_groups(
     numeric = training.select_dtypes(include=["number", "bool"])
     correlation = numeric.corr(method="spearman", min_periods=3).abs().to_numpy()
     left, right = np.nonzero(np.triu(correlation >= threshold, k=1))
+    numeric_positions = training.columns.get_indexer(numeric.columns)
     for i, j in zip(left, right):
-        roots[root(numeric.columns[j])] = root(numeric.columns[i])
-    components: dict[Hashable, list[Hashable]] = {}
-    for column in training.columns:
-        components.setdefault(root(column), []).append(column)
+        roots[root(numeric_positions[j])] = root(numeric_positions[i])
+    components: dict[int, list[Hashable]] = {}
+    for position, column in enumerate(training.columns):
+        components.setdefault(root(position), []).append(column)
     return {
         f"group_{i}": tuple(columns) for i, columns in enumerate(components.values())
     }
@@ -175,6 +176,8 @@ def rank_groups(
     """
     if X.empty or background.empty or not X.columns.is_unique or not X.columns.equals(background.columns):
         raise ValueError("Ranking and background data need rows and the same unique columns in order.")
+    if not X.dtypes.equals(background.dtypes):
+        raise ValueError("Ranking and background data need matching feature dtypes.")
     if isinstance(y, pd.Series) and not y.index.equals(X.index):
         raise ValueError("Ranking labels must share the ranking data's index.")
     labels = np.asarray(y)
@@ -182,8 +185,8 @@ def rank_groups(
         raise ValueError("Supply one non-missing label for each ranking row.")
     members = {name: tuple(columns) for name, columns in groups.items()}
     flattened = [column for columns in members.values() for column in columns]
-    if (not members or not all(members.values()) or len(flattened) != len(X.columns)
-            or set(flattened) != set(X.columns)):
+    positions = X.columns.get_indexer(flattened)
+    if not members or not all(members.values()) or sorted(positions) != list(range(len(X.columns))):
         raise ValueError("Groups must partition the feature columns exactly once.")
     if max_paths < 1 or batch_rows < 1:
         raise ValueError("max_paths and batch_rows must be positive.")
