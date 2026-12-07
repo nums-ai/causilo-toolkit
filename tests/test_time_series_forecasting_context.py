@@ -1,0 +1,51 @@
+import unittest
+
+import numpy as np
+import pandas as pd
+from pandas.testing import assert_frame_equal, assert_series_equal
+
+from tfm_toolkit.tools.context.time_series_forecasting_context import ForecastContextBuilder
+
+
+class ForecastContextTests(unittest.TestCase):
+    def setUp(self):
+        self.history = pd.Series(np.arange(24, dtype=float), pd.date_range("2024-01-01", periods=24))
+
+    def build(self, builder, at, history=None):
+        return builder.build(
+            self.history if history is None else history,
+            cutoff=self.history.index[at], horizon=3, freq="D", series_id="a",
+        )
+
+    def assert_context_equal(self, first, second):
+        assert_series_equal(first.y_context, second.y_context)
+        for name in ("X_context", "X_query", "context_keys", "query_keys"):
+            assert_frame_equal(getattr(first, name), getattr(second, name))
+
+    def test_training_labels_lags_and_future_keys(self):
+        builder = ForecastContextBuilder(lags=(0, 2), max_rows_per_horizon=2)
+        poisoned = self.history.astype(object)
+        poisoned.iloc[13:] = "unobserved"
+        result = self.build(builder, 12, poisoned)
+        self.assert_context_equal(result, self.build(builder, 12, self.history.iloc[:13]))
+        self.assertEqual(result.y_context.tolist(), [11, 12, 11, 12, 11, 12])
+        self.assertEqual(result.X_context["lag_2"].tolist(), [8, 9, 7, 8, 6, 7])
+        self.assertEqual(result.X_query["lag_0"].tolist(), [12, 12, 12])
+        self.assertEqual(result.query_keys.timestamp.tolist(), self.history.index[13:16].tolist())
+
+    def test_reuse_matches_rebuild_and_invalidates_after_correction(self):
+        warm = ForecastContextBuilder()
+        control = ForecastContextBuilder(reuse=False)
+        for cutoff in (11, 15, 15, 13, 20):
+            result = self.build(warm, cutoff)
+            self.assert_context_equal(result, self.build(control, cutoff))
+            result.X_query.iloc[0, 0] = -999
+        revised = self.history.copy()
+        revised.iloc[7] = -99
+        self.assert_context_equal(self.build(warm, 21, revised), self.build(control, 21, revised))
+
+    def test_rejects_irregular_observed_prefix(self):
+        builder = ForecastContextBuilder()
+        self.build(builder, 12)
+        with self.assertRaisesRegex(ValueError, "regular frequency"):
+            self.build(builder, 16, self.history.drop(self.history.index[14]))
