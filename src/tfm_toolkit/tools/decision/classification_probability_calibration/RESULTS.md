@@ -101,6 +101,23 @@ The context-selection owner supplies additive Causilo.prepare_proba and has acce
    preserve every exclusion/failure, and evaluate 128/512/full regimes on paired
    cohorts. Verify the exact complete Notion criterion before claiming success.
 
+## Coordinated backend dependency review
+
+The public context-selection branch was fetched read-only at
+`f6e2d9671f75ccca50585b53e78d6ab94b6f8882`. Its separate `backends/kumo.py`
+and `backends/tabpfn.py` were inspected against capture's prepared-callback
+contract. No shared files were merged or copied into this tool branch.
+
+| Provider | Reviewed pins and classification mode | Evidence limit |
+| --- | --- | --- |
+| Kumo | structured-data-models 0.3.0; small local checkpoint at v1.0.1 / `3c3e10bbdb590ace29e7026847f92db3c603096d`; cached fit, eight estimators, batch one, explicit seed; fit-only schemas and encoded class alignment | Compatible source contract; no calibration model run yet |
+| TabPFN | tabpfn 10.3.0; explicit approved original v3.5 safetensors filename and SHA256; fit_with_cache, fixed estimator count, one preprocessing job, pretraining limits enforced | Compatible source contract; no calibration model run yet |
+
+The backend owner reports a completed real Causilo GPU pilot, which is setup
+and backend capability evidence only. Its full-official-train predictions are
+not eligible for this tool's held-out calibration comparison. Reserve the
+calibration pool before base fit and generate fresh predictions for this goal.
+
 ## Current registered-runtime retry
 
 The current request uses source `5febec6de0c25aaa82bc984080cb12ad458e2ff6`.
