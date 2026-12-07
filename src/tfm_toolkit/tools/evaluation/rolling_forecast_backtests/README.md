@@ -186,7 +186,7 @@ completed measurements outside timers, including when later work fails. Caches
 and outputs remain available for a separate clean-process replay.
 
 For the bounded Causilo native-decile pilot, override the Studio command with
-`timeout 1800 bash src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/studio/run-native.sh`.
+`timeout 1800 bash src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/studio/run-native.sh COMMIT_SHA`.
 The runner verifies the pinned model SHA and external context/provider file SHAs;
 it fetches that runtime dependency at an immutable Git commit without merging it.
 It retains five synthetic official windows with native FEV parity, fixed seed42,

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source_revision=${1:?Pass the immutable submitted toolkit commit}
+[[ "$source_revision" =~ ^[0-9a-f]{40}$ ]]
 export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 HF_HUB_OFFLINE=1
 export PYTHONPATH="$PWD/src:${TMPDIR}/native-overlay"
 PY=/opt/ts-eval/runtime/venv/bin/python
@@ -13,5 +15,5 @@ git init "$dependency_root"
 git -C "$dependency_root" fetch --depth=1 https://github.com/nums-ai/tfm-toolkit.git b25e6e945d7c390f945d3f4b5e6aa1005097a1dd
 git -C "$dependency_root" checkout --detach FETCH_HEAD
 studio=src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/studio
-"$PY" -c 'import json,subprocess,sys; p=json.load(open(sys.argv[1])); p["toolkit_commit"]=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(); json.dump(p,open(sys.argv[2],"w"))' "$studio/native-dependencies.json" "${TMPDIR}/native-dependencies.json"
+"$PY" -c 'import json,sys; p=json.load(open(sys.argv[1])); p["toolkit_commit"]=sys.argv[3]; json.dump(p,open(sys.argv[2],"w"))' "$studio/native-dependencies.json" "${TMPDIR}/native-dependencies.json" "$source_revision"
 "$PY" "$studio/native_workload.py" "${TMPDIR}/native-dependencies.json" "$dependency_root"
