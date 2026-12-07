@@ -17,7 +17,7 @@ class KumoTabular:
     original scalar labels, independent of provider probability column order.
     """
     def __init__(self, task, *, device='cuda', size='large', n_estimators=1, random_state=42,
-                 capture_provenance=False, session=None, precision='fp32'):
+                 capture_provenance=False, session=None, precision='fp32', compile_predict=False):
         if task not in ('classification', 'regression'):
             raise ValueError('Kumo task must be classification or regression.')
         if isinstance(n_estimators, bool) or not isinstance(n_estimators, Integral) or n_estimators < 1:
@@ -28,6 +28,9 @@ class KumoTabular:
         if precision not in ('fp32','amp_fp16') or (precision=='amp_fp16' and not str(device).startswith('cuda')):
             raise ValueError('Kumo precision must be fp32, or amp_fp16 on CUDA.')
         self.precision = precision
+        if not isinstance(compile_predict, bool) or (compile_predict and not str(device).startswith('cuda')):
+            raise ValueError('compile_predict must be a boolean and requires CUDA when enabled.')
+        self.compile_predict = compile_predict
         self.session = session
         self.capture_provenance = capture_provenance
         self.task, self.device, self.size = task, device, size
@@ -57,7 +60,16 @@ class KumoTabular:
             mapping = {f'__tfm_class_{i}': value for i, value in enumerate(classes)}
             labels['target'] = [f'__tfm_class_{i}' for i in codes]
         def create_model():
-            return sdm.models.KumoTabular(task=self.task, size=self.size, device=self.device)
+            model = sdm.models.KumoTabular(task=self.task, size=self.size, device=self.device)
+            if self.compile_predict:
+                from importlib.metadata import version
+                if version('structured-data-models') != '0.3.0' or torch.__version__.split('+')[0] != '2.15.0':
+                    raise ValueError('Experimental Kumo compilation requires structured-data-models 0.3.0 and torch 2.15.0.')
+                # Keep the compiled bound callable on the resident model. Context
+                # restoration still runs through the session lock before calling it.
+                # fullgraph rejects graph breaks rather than silently timing eager code.
+                model._tfm_compiled_predict = model._compile_predict(fullgraph=True, dynamic=False)
+            return model
         def autocast():
             return torch.amp.autocast('cuda',dtype=torch.float16) if self.precision=='amp_fp16' else nullcontext()
         def fit_model(model):
@@ -73,7 +85,7 @@ class KumoTabular:
         else:
             model, invoke = self.session.prepare(('kumo', self.task),
                 dict(device=self.device, size=self.size, n_estimators=self.n_estimators,
-                     random_state=self.random_state, precision=self.precision),
+                     random_state=self.random_state, precision=self.precision, compile_predict=self.compile_predict),
                 create_model, fit_model)
 
         if self.capture_provenance:
@@ -87,7 +99,7 @@ class KumoTabular:
                 return capture('structured-data-models', 'sdm', '0.3.0',
                     [weight] + ([config] if isinstance(config, str) else []),
                     dict(task=self.task, device=self.device, size=self.size, n_estimators=self.n_estimators,
-                         precision=self.precision,
+                         precision=self.precision, compile_predict=self.compile_predict,
                          random_state=self.random_state, point_estimate='mean_q001_to_q999' if self.task == 'regression' else 'argmax',
                          checkpoint_revision='v1.0.1', recipe='default_v0.3.0_max500_columns_per_estimator'))
             self.provenance_ = (resolve() if self.session is None or not self.session.cache_provenance else
@@ -95,7 +107,8 @@ class KumoTabular:
 
         def read_output(model, X_query):
             with autocast():
-                output = model.predict(table(X_query))
+                operation = model._tfm_compiled_predict if self.compile_predict else model.predict
+                output = operation(table(X_query))
             columns = tuple(output.numerical_columns)
             values = output.numerical.detach().cpu().numpy()
             if values.ndim != 2 or values.shape[0] != len(X_query) or not np.isfinite(values).all():

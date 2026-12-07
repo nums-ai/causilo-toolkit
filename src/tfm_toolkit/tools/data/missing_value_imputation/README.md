@@ -266,6 +266,13 @@ counts completed predictions independently of metric scorability, and lists fall
 cases separately. Ten targeted numeric contracts pass after this reporting fix;
 the additional regression test has not yet received a full remote-suite run.
 
+An experimental numeric-only `--kumo-compile` option uses SDM 0.3.0's private
+`_compile_predict` hook with torch 2.15.0, CUDA, `fullgraph=True` and `dynamic=False`.
+It keeps one compiled callable per resident model, includes lazy compilation in
+cold timing, and records compiler counters. Unsupported versions and graph breaks
+fail explicitly. Eager FP32 remains the default; compilation has no validated
+model-performance claim until a matched GPU pilot and saved-output checks pass.
+
 Jobs 4549, 4575, 4580 and 4585 completed; failed setup attempts 4560 and 4563 are terminal.
 None of those jobs remains outstanding. TabPFN real-model preflight,
 full comparator execution, matched-device latency and paired uncertainty remain

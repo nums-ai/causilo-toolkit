@@ -136,6 +136,35 @@ class AdapterTests(unittest.TestCase):
             result = Predictor(backend=KumoTabular('regression')).fit(X, pd.Series([1., 2.])).predict(X)
         self.assertEqual(result.tolist(), [499., 499.])
 
+    def test_kumo_compiled_callable_is_resident_and_restores_each_context(self):
+        from tfm_toolkit.tools.data.missing_value_imputation.runtime import PredictorFactory
+        modules,_=self.kumo_modules('regression')
+        base=modules['sdm'].models.KumoTabular
+        compiled=[]
+        class Model(base):
+            def fit(self,**kwargs):
+                self.value=kwargs['y']['target'].iloc[0]
+            def predict(self,query):
+                return types.SimpleNamespace(numerical_columns=tuple(f'q{i:03d}' for i in range(1,1000)),
+                    numerical=Tensor(np.full((len(query),999),self.value)))
+            def _compile_predict(self,**kwargs):
+                compiled.append(kwargs)
+                return self.predict
+        modules['sdm'].models.KumoTabular=Model
+        modules['torch'].__version__='2.15.0+cu132'
+        X=pd.DataFrame({'x':[1.,2.]})
+        with patch.dict(sys.modules,modules), patch('importlib.metadata.version',return_value='0.3.0'):
+            factory=PredictorFactory('kumo',device='cuda',kumo_compile=True)
+            first=factory('regression').fit(X,pd.Series([1.,2.]))
+            second=factory('regression').fit(X,pd.Series([8.,10.]))
+            self.assertEqual(second.predict(X).tolist(),[8.,8.])
+            self.assertEqual(first.predict(X).tolist(),[1.,1.])
+            self.assertEqual(first.predict(X).tolist(),[1.,1.])
+            self.assertEqual(compiled,[dict(fullgraph=True,dynamic=False)])
+            self.assertEqual(factory.statistics()['model_instances'],1)
+        with self.assertRaisesRegex(ValueError,'requires CUDA'):
+            KumoTabular('regression',device='cpu',compile_predict=True)
+
     def test_kumo_named_probabilities_preserve_original_label_order(self):
         modules, _ = self.kumo_modules('classification')
         X = pd.DataFrame({'x': [1., 2.]}, index=[7, 7])

@@ -40,12 +40,15 @@ def main():
     parser.add_argument('--no-weight-reuse', action='store_true')
     parser.add_argument('--no-provenance-cache', action='store_true', help='Instrumentation overhead control')
     parser.add_argument('--kumo-precision',choices=['fp32','amp_fp16'],default='fp32')
+    parser.add_argument('--kumo-compile',action='store_true',help='Experimental SDM 0.3 / torch 2.15 fullgraph compiled prediction')
     parser.add_argument('--pilot-pairs', type=int, help='Explicit development subset; never full coverage')
     parser.add_argument('--shard-count', type=int, default=1, help='Deterministic dataset shards')
     parser.add_argument('--shard-index', type=int, default=0)
     args = parser.parse_args()
     if args.kumo_precision!='fp32' and (args.backend!='kumo' or not args.device.startswith('cuda')):
         parser.error('Kumo AMP requires --backend kumo --device cuda')
+    if args.kumo_compile and (args.backend!='kumo' or not args.device.startswith('cuda')):
+        parser.error('Kumo compilation requires --backend kumo --device cuda')
     if args.comparator and (args.external_source is None or args.checkpoint is None):
         parser.error('Comparators require --external-source and --checkpoint')
     if args.checkpoint_root is not None and args.backend != 'causilo':
@@ -70,7 +73,7 @@ def main():
                job_id=os.getenv('SLURM_JOB_ID'), seed=0 if args.comparator else 42, iterations=1, numeric_empty_column_prior=0.0,
                model_options=(dict(comparator=args.comparator, seed=0) if args.comparator else
                               operating_point(args.backend, reuse_weights=not args.no_weight_reuse,
-                                              kumo_precision=args.kumo_precision)),
+                                              kumo_precision=args.kumo_precision,kumo_compile=args.kumo_compile)),
                manifest_sha256=file_sha256(manifest_path), repeats=args.repeats,
                expected_pairs=462, requested_pairs=len(pairs), pilot=args.pilot_pairs is not None,
                shard_count=args.shard_count, shard_index=args.shard_index,
@@ -95,6 +98,7 @@ def main():
                                    checkpoint_root=args.checkpoint_root,
                                    cache_provenance=not args.no_provenance_cache,
                                    kumo_precision=args.kumo_precision,
+                                   kumo_compile=args.kumo_compile,
                                    reuse_weights=not args.no_weight_reuse)
     def synchronize():
         if args.device.startswith('cuda'):
@@ -167,6 +171,10 @@ def main():
                   comparator_quality_delta=None, comparator_latency_delta=None,
                   adoption_success=False,
                   note='Comparator runs, paired uncertainty and remaining backend/mixed audits are required.')
+    if args.kumo_compile:
+        from torch._dynamo.utils import counters
+        report['compiler_counters']={str(group):{str(key):value for key,value in counts.items()}
+                                     for group,counts in counters.items()}
     (args.output / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2))
 
