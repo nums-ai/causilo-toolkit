@@ -6,33 +6,41 @@ benchmark. Use the same feature name as the implementation.
 
 ## Feature record
 
-Add a short **Assets and use** paragraph to the existing feature documentation.
-Reference shared registry IDs and list the exact version or revision in the
-workload or example. Identify whether each asset is needed at runtime, used
-only for evaluation, or included in a release. For hosted inference, identify
-the endpoint and which inputs are sent. State which outputs the project plans
-to publish, such as aggregate scores, per-row predictions, or generated data.
+Add one **Sources and use** section to the existing feature documentation.
+Give every source a role based on what the feature actually does with it.
+A source can play more than one role.
 
-Record the applicable terms directly for a feature-specific asset, such as a
-benchmark dataset, baseline dependency, or copied implementation. Move the
-source into the registry when another feature needs it. When a proposed use
-needs confirmation, record that use, the question, and its owner locally.
-Check intended runs and publication separately, including any redistribution,
-production use, or training from outputs in scope. A registry reference only
-identifies the source of terms.
+| Role | Record in the feature |
+| --- | --- |
+| Method reference | Paper or project link, the idea it informed, and how the toolkit implementation differs. Mark an independent implementation when that describes the work. |
+| Incorporated material | For copied, translated, or adapted code, pseudocode, text, figures, or fixtures, link the exact upstream revision and paths. Record the applicable terms, local paths, changes, and required notices or permissions. Keep required notices with the distributed material. |
+| Runtime dependency | Package, weight, or service used by the feature. Reference the registry where available and pin the version or revision in the example or workload. For a hosted service, record the endpoint and data sent. |
+| Benchmark dependency or output | Record baseline code, data, and other evaluation assets and their terms. State what will be published, such as aggregate scores, per-row predictions, or generated data. |
 
-For example, an attribution benchmark could record the following:
+Treat the paper, its companion code, and its artifacts as separate sources
+when checking terms. A citation credits the method. Reuse of concrete
+material needs its applicable license or permission, including when a
+repository is publicly visible. Confirm that permission and compatibility for
+the planned distribution before incorporating the material. Keep unresolved uses
+pending with the specific question and an owner.
+[U.S. Copyright Office guidance on methods and their expression](https://www.copyright.gov/circs/circ33.pdf) ·
+[GitHub guidance on repository licenses](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository)
 
-> **Assets and use** — Runtime uses `tabpfn-code` and the user-provided
-> `tabpfn-3.5-weights` on a local backend. Evaluation uses SHAP as a
-> benchmark-only dependency (link its pinned license) and the named datasets
-> in the workload (link their terms). Proposed publication includes only
-> aggregate attribution errors and timing. Confirm that use before publication.
+An attribution feature might record the following:
 
-Keep provider packages and model setup in the relevant backend integration.
-Use its optional installation path and explicit model selection. Ordinary CI
-can use local fixtures or stubs. Review changes to a feature's recorded use when
-it adds an asset, changes execution mode, or publishes an additional artifact.
+- **Method reference** — [Lundberg and Lee's SHAP paper](https://arxiv.org/abs/1705.07874)
+  defines the attribution target. The toolkit independently implements
+  batched perturbation using the same TFM context across predictions.
+- **Benchmark dependency** — Run the pinned SHAP package as an external baseline.
+  Link the terms for the pinned release and benchmark datasets. Record
+  aggregate attribution errors and timing as the proposed publication.
+- **Runtime dependency** — Use `tabpfn-code` and user-provided
+  `tabpfn-3.5-weights` through the local adapter.
+
+Reference shared registry IDs for reusable assets. Keep a source local until
+another feature needs it. Update the feature record when its sources, execution
+mode, or publication scope change. Use explicit provider setup for model
+downloads and hosted runs. Ordinary CI can use local fixtures or stubs.
 
 ## Shared registry
 

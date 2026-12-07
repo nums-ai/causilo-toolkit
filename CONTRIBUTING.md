@@ -28,10 +28,10 @@ switch from their current workflow.
    format, use an output contract and fixture suite to demonstrate the
    integration benefit. For a quality or performance claim, include a
    reproducible comparison. See the [benchmark guide](benchmarks/README.md).
-5. **Record assets and use.** Add one short record to the feature's benchmark
-   README or runnable example. Reference the [shared registry](docs/licensing.md)
-   for backend assets and link terms for feature-specific assets. Use the PR to
-   call out changes and pending decisions.
+5. **Record sources and use.** Add one short record to the feature's benchmark
+   README or runnable example. Cite the papers and implementations that informed
+   the feature. Record terms for any material incorporated or used at runtime
+   or in evaluation. See the [feature licensing guide](docs/licensing.md).
 
 General helpers belong with the first workflow that uses them. Give a helper a
 public API once multiple workflows need the same contract or users need to call

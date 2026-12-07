@@ -25,9 +25,10 @@ reuse is part of the claim.
 
 Start with a small reproducible case for development and CI. Use the full
 declared evaluation when reporting adoption results. Record measured results
-and thresholds separately. Include an **Assets and use** paragraph in the
-benchmark README that references the [shared registry](../docs/licensing.md)
-and records feature-specific terms, intended runs, and planned outputs.
+and thresholds separately. Include a **Sources and use** section in the
+benchmark README. Cite the papers and implementations that informed the
+feature, and record terms for incorporated assets and benchmark inputs and
+outputs. See the [feature licensing guide](../docs/licensing.md).
 
 ## Example design for per-query context selection
 

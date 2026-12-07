@@ -8,8 +8,8 @@ Which backend capabilities does it need?
 Link the example and benchmark or contract test. Include the comparison,
 success criterion, reproduction command, and result.
 
-## Assets and use
+## Sources and use
 
-Link the feature's asset record if this change adds or changes a dependency,
-model, service, dataset, or published output. Summarize the change and flag any
-pending decision with its owner.
+Link the feature record. Which papers or implementations informed the change?
+Identify incorporated material, dependency or output changes, and any pending
+license or permission question with its owner.

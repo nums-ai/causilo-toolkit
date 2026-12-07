@@ -11,6 +11,6 @@
 - For a feature claim, find the matching case in `benchmarks/<group>/`.
   Preserve the dataset, split, and model when comparing the feature with the
   existing workflow. Read [the benchmark guide](benchmarks/README.md).
-- For assets and license terms, check the feature's existing benchmark README
-  or runnable example and the [shared registry](docs/licensing.md). Update the
-  feature record when its assets or their use change.
+- Read the feature's **Sources and use** section before adapting an upstream
+  implementation. Record what the method draws on and which material, if any,
+  was incorporated. See the [feature licensing guide](docs/licensing.md).
