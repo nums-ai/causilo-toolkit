@@ -12,3 +12,5 @@ command:
   - /opt/tabular-eval/runtime/controller/bin/python
   - -I
   - /workspace/src/tfm_toolkit/tools/context/per_query_context_selection/pool_cohort.py
+  - --scratch-root
+  - /tmp/tfm-context-pool

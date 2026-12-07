@@ -2,6 +2,7 @@ import argparse
 from contextlib import redirect_stdout
 from io import StringIO
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from tfm_toolkit.tools.context.per_query_context_selection.gpu_benchmark import code_provenance, run
+from tfm_toolkit.tools.context.per_query_context_selection.gpu_benchmark import code_provenance, run, load_split, make_native_fixed_backend
 from tfm_toolkit.tools.context.per_query_context_selection.rescore_pilot import rescore
 
 
@@ -39,6 +40,61 @@ class BenchmarkTests(unittest.TestCase):
                 source.write_text("# changed fixture\n")
                 changed = code_provenance(SimpleNamespace(code_revision="a" * 40))
                 self.assertNotEqual(state["package_source_sha256"], changed["package_source_sha256"])
+
+    def test_native_static_control_keeps_pinned_options_and_passes_sdk_cap(self):
+        args = SimpleNamespace(backend="causilo", device="cuda", model_mode="light", seed=42,
+                               checkpoint=None, reuse_model=True, k=1024)
+        native = make_native_fixed_backend(args, classification=False)
+        self.assertEqual(native.model_options["max_context"], 1024)
+        self.assertEqual(native.model_options["mode"], "light")
+        self.assertTrue(native.model_options["use_kv_cache"])
+        args.backend = "demo"
+        with self.assertRaisesRegex(ValueError, "Causilo-specific"):
+            make_native_fixed_backend(args, classification=False)
+
+    def test_source_bundle_restores_row_identity_and_categorical_values(self):
+        from tfm_toolkit.tools.context.per_query_context_selection.feature_io import feature_schema, encode_features
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = pd.DataFrame({"category": ["N/A", "", None], "number": [1., 2., 3.]})
+            test = pd.DataFrame({"category": ["unseen", "N/A"], "number": [4., 5.]})
+            schema = feature_schema(train)
+            for name, frame in (("train", train), ("test", test)):
+                encoded = encode_features(frame, schema)
+                encoded["target"] = range(len(frame))
+                encoded.to_csv(root / f"{name}.csv", index=False)
+            ids = {"train": [30, 10, 20], "test": [50, 40]}
+            metadata = {"dataset": "fixture", "revision": "fixture", "split_id": "fixture/0",
+                        "partition": "iid", "license": "fixture", "feature_schema": schema}
+            for name, rows in ids.items():
+                metadata[f"{name}_positions"] = rows
+                metadata[f"{name}_row_sha256"] = hashlib.sha256(np.array(rows, dtype="<i8").tobytes()).hexdigest()
+            (root / "metadata.json").write_text(json.dumps(metadata))
+            arguments = SimpleNamespace(smoke=False, bundle=directory, target="target")
+            restored, query, _ = load_split(arguments)
+            self.assertEqual(restored.index.tolist(), [30, 10, 20])
+            self.assertEqual(query.index.tolist(), [50, 40])
+            self.assertIsInstance(restored.category.dtype, pd.CategoricalDtype)
+            self.assertEqual(query.category.tolist(), ["unseen", "N/A"])
+            self.assertNotIn("unseen", restored.category.cat.categories)
+            metadata["test_positions"] = [40, 50]
+            (root / "metadata.json").write_text(json.dumps(metadata))
+            with self.assertRaisesRegex(ValueError, "ordered hash"):
+                load_split(arguments)
+
+    def test_preflight_subset_is_explicit_and_never_a_complete_outer_partition(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = argparse.Namespace(smoke=True, bundle=None, backend="contract-fixture", device="cpu",
+                task="binary", reuse_model=False, checkpoint=None, include_leaf=False, model_mode="light",
+                seed=42, k=8, pool_rows=64, queries=32, target="target", output=str(Path(directory) / "subset"),
+                preflight_query_limit=30, batch32_batches=1)
+            with redirect_stdout(StringIO()):
+                run(args, backend_override=FrequencyFixture())
+            result = json.loads((Path(args.output) / "result.json").read_text())
+            self.assertFalse(result["split"]["query_evaluation"]["complete_outer_partition"])
+            self.assertEqual(result["split"]["query_evaluation"]["full_test_rows"], 32)
+            self.assertEqual(result["results"]["mixed"]["requests"], 30)
+            self.assertEqual(len(result["batch32_sampling"]["positions"][0]), 32)
 
     def test_classification_requests_replay_to_official_scores(self):
         with tempfile.TemporaryDirectory() as directory:

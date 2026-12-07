@@ -28,6 +28,7 @@ def main():
     source.add_argument("--dataset")
     source.add_argument("--smoke", action="store_true")
     parser.add_argument("--license")
+    parser.add_argument("--preflight", action="store_true", help="32 outer queries / 32 inner validation target, one batch32 and no amortization; not a full split")
     parser.add_argument("--backend", choices=("causilo", "kumo", "tabpfn"), default="causilo")
     parser.add_argument("--k", type=int, choices=(256, 512, 1024), default=1024)
     parser.add_argument("--benchmark-timeout", type=int, default=84000)
@@ -52,7 +53,7 @@ def main():
         "OMP_NUM_THREADS": "6", "OPENBLAS_NUM_THREADS": "1", "HF_HOME": str(scratch / "hf"),
         "DATA_FOUNDRY_CACHE": str(scratch / "data-foundry")}
     receipt = {"source_commit": args.code_revision, "dataset": args.dataset, "backend": args.backend, "k": args.k,
-        "reviewed_license": args.license, "scope": "generated-large-pool-diagnostic" if args.smoke else "one-official-large-pool-case-not-full-gate", "attempts": []}
+        "reviewed_license": args.license, "scope": "preflight-subset-not-full-split" if args.preflight else "generated-large-pool-diagnostic" if args.smoke else "one-official-large-pool-case-not-full-gate", "attempts": []}
 
     def save():
         (output / "portable-large-pool.json").write_text(json.dumps(receipt, indent=2) + "\n")
@@ -115,15 +116,16 @@ def main():
         bundle = scratch / "bundle"
         invoke("prepare-split", [python, "-m", f"{module}.prepare_split", "--dataset", args.dataset,
             "--repeat", str(args.repeat), "--fold", str(args.fold), "--license", args.license,
-            "--manifest", str(manifest), "--output", str(bundle)], 600)
+            "--manifest", str(manifest), "--inner-max-validation-rows", "32" if args.preflight else "1024", "--output", str(bundle)], 600)
         metadata = json.loads((bundle / "metadata.json").read_text())
         if len(metadata["train_positions"]) < 8192:
             raise SystemExit("Official source pool is below the primary large-pool threshold")
         if len(metadata["train_positions"]) > 200000:
             raise SystemExit("Requires distinct full-source and matched-global source comparisons; not implemented here")
         task = "regression" if metadata["task_type"] == "regression" else "classification"
-        source_args = ["--bundle", str(bundle), "--select-baseline", "--tune-selectors",
-                       "--amortized-requests", "1000"]
+        source_args = ["--bundle", str(bundle), "--select-baseline", "--tune-selectors"]
+        source_args += (["--preflight-query-limit", "32", "--batch32-batches", "1"] if args.preflight
+                        else ["--amortized-requests", "1000"])
     if args.backend == "causilo":
         expected = runtime.CHECKPOINTS[task]
         checkpoints = [p for p in Path("/inputs/checkpoints/data").rglob("*.safetensors") if runtime.sha256(p) == expected]
@@ -146,7 +148,7 @@ def main():
     save()
     env["HF_HUB_OFFLINE"] = "1"
     invoke("benchmark", [python, "-u", "-m", f"{module}.gpu_benchmark", *source_args,
-        "--backend", args.backend, "--device", "cuda", "--code-revision", args.code_revision,
+        "--backend", args.backend, "--task", "regression" if metadata is None else metadata["task_type"], "--device", "cuda", "--code-revision", args.code_revision,
         "--checkpoint", str(checkpoint), "--checkpoint-sha256", expected,
         "--k", str(args.k), "--reuse-model", "--skip-numeric", "--include-leaf", "--include-hybrid",
         "--include-bank", "--bank-size", "8", "--bank-global-fraction", "0.5", "--candidate-arm", "bank",
@@ -155,8 +157,8 @@ def main():
         str(output / "benchmark/predictions.csv"), "--output", str(output / "benchmark/cpu-rescore.json")], 600)
     measured = json.loads((output / "benchmark/result.json").read_text())
     replay = json.loads((output / "benchmark/cpu-rescore.json").read_text())["scores"]
-    expected_rows = 32 if args.smoke else len(metadata["test_positions"])
-    arms = ("global", "fixed", "mixed", "leaf", "hybrid", "bank", "matched_neighbor_knn")
+    expected_rows = 32 if args.smoke or args.preflight else len(metadata["test_positions"])
+    arms = ("global", "fixed", "mixed", "leaf", "hybrid", "bank") + (("native_fixed",) if args.backend == "causilo" else ()) + ("matched_neighbor_knn",)
     if set(replay) != set(arms):
         raise SystemExit("CPU replay has incomplete benchmark arms")
     for arm in arms:
@@ -165,7 +167,7 @@ def main():
         for field in ("error", "p95_single_query_ms"):
             if not math.isclose(replay[arm][field], measured["results"][arm][field], rel_tol=1e-10, abs_tol=1e-9):
                 raise SystemExit(f"CPU replay differs for {arm} {field}")
-    if not args.smoke:
+    if not args.smoke and not args.preflight:
         counts = {arm: 0 for arm in arms[:-1]}
         with (output / "benchmark/amortization-requests.csv").open(newline="") as stream:
             for row in csv.DictReader(stream):

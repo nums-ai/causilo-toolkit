@@ -307,7 +307,7 @@ def _verify_result(case, artifacts):
     expected = {"backend": config["backend"], "device": "cuda", "code_revision": case["source_commit"],
         "task": partition["task_type"], "k": case["k"], "seed": 42, "reuse_model": True,
         "include_leaf": True, "select_baseline": True, "tune_selectors": True, "include_hybrid": True,
-        "amortized_requests": 1000, "skip_numeric": True, "bundle": case["bundle"]["path"],
+        "amortized_requests": 1000, "preflight_query_limit": None, "skip_numeric": True, "bundle": case["bundle"]["path"],
         "checkpoint": checkpoint["path"], "checkpoint_sha256": checkpoint["sha256"], "output": str(artifacts),
         "embedding_columns": case["bundle"].get("embedding_columns", []), "candidate_arm": case["candidate_arm"],
         "include_bank": case["candidate_arm"] == "bank", "bank_global_fraction": case["bank_global_fraction"]}
@@ -335,12 +335,12 @@ def _verify_result(case, artifacts):
     metadata = json.loads((Path(case["bundle"]["path"]) / "metadata.json").read_text())
     if partition["task_type"] != "regression" and split.get("classes") != metadata.get("classes"):
         raise ValueError("Result class order differs from the hashed bundle metadata.")
-    if result.get("baseline_selection", {}).get("selected") not in ("fixed", "mixed", "leaf"):
+    if result.get("baseline_selection", {}).get("selected") not in (("fixed", "mixed", "leaf", "native_fixed") if config["backend"] == "causilo" else ("fixed", "mixed", "leaf")):
         raise ValueError("Result lacks inner-selected strongest baseline evidence.")
-    tuned = ("mixed", "hybrid", "bank") if case["candidate_arm"] == "bank" else ("mixed", "hybrid")
+    tuned = ("mixed", "leaf", "hybrid", "bank") if case["candidate_arm"] == "bank" else ("mixed", "leaf", "hybrid")
     if not all(result.get("inner_tuning", {}).get(name) for name in tuned):
         raise ValueError("Result lacks declared selector tuning artifacts.")
-    for arm in _arms(case["candidate_arm"]):
+    for arm in _arms(case["candidate_arm"], config["backend"]):
         record = result.get("results", {}).get(arm, {})
         error = record.get("error")
         if (not isinstance(error, (int, float)) or isinstance(error, bool) or not math.isfinite(error) or error < 0
@@ -360,7 +360,7 @@ def _verify_result(case, artifacts):
     _verify_requests(result, artifacts, case["bundle"]["test_rows"])
     from .rescore_pilot import rescore
     rescored = rescore(artifacts / "predictions.csv")["scores"]
-    for arm in _arms(case["candidate_arm"]):
+    for arm in _arms(case["candidate_arm"], config["backend"]):
         for field in ("error", "p95_single_query_ms"):
             if not math.isclose(rescored[arm][field], result["results"][arm][field], rel_tol=1e-6, abs_tol=1e-12):
                 raise ValueError(f"CPU-rescored {arm} {field} differs from its measurement receipt.")
@@ -369,12 +369,12 @@ def _verify_result(case, artifacts):
     return {name: file_sha256(artifacts / name) for name in ARTIFACTS}
 
 
-def _arms(candidate):
-    return ("global", "fixed", "mixed", "leaf", "hybrid") + (("bank",) if candidate == "bank" else ()) + ("matched_neighbor_knn",)
+def _arms(candidate, backend=None):
+    return ("global", "fixed", "mixed", "leaf", "hybrid") + (("bank",) if candidate == "bank" else ()) + (("native_fixed",) if backend == "causilo" else ()) + ("matched_neighbor_knn",)
 
 
 def _verify_requests(result, artifacts, expected_test_rows):
-    arms = _arms(result["candidate_arm"])
+    arms = _arms(result["candidate_arm"], result["config"]["backend"])
     counts, identities = Counter(), {arm: hashlib.sha256() for arm in arms}
     task = result["split"]["task_type"]
     classes = result["split"].get("classes")

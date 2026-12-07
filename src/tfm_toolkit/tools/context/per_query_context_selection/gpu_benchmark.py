@@ -7,6 +7,7 @@ from a supplied bundle. --smoke uses independently generated data only.
 """
 
 import argparse
+import gc
 import hashlib
 import json
 import os
@@ -27,6 +28,7 @@ from .example import ContextMean
 from .metrics import score_predictions
 from .inner_validation import choose_baseline, validate_folds
 from .tuning import tune_mixed_weights, tune_fusion_weights
+from .leaf_tuning import tune_leaf_parameters
 
 
 def digest(path):
@@ -78,6 +80,19 @@ def load_split(args):
     metadata["file_sha256"] = {p: digest(root / p) for p in ("train.csv", "test.csv", "metadata.json")}
     metadata["official_gate_eligible"] = False  # Requires manifest verification by full-suite runner.
     frames = [pd.read_csv(root / name, float_precision="round_trip") for name in ("train.csv", "test.csv")]
+    if "train_positions" in metadata or "test_positions" in metadata:
+        for i, name in enumerate(("train", "test")):
+            positions = metadata.get(f"{name}_positions")
+            if (not isinstance(positions, list) or len(positions) != len(frames[i])
+                    or any(isinstance(row, bool) or not isinstance(row, int) or row < 0 for row in positions)
+                    or len(set(positions)) != len(positions)):
+                raise ValueError("Declared source row IDs must be complete unique nonnegative integers.")
+            ordered_hash = hashlib.sha256(np.asarray(positions, dtype="<i8").tobytes()).hexdigest()
+            if ordered_hash != metadata.get(f"{name}_row_sha256"):
+                raise ValueError("Declared source row IDs differ from their ordered hash.")
+            frames[i].index = pd.Index(positions, name="source_row_id")
+        if set(metadata["train_positions"]) & set(metadata["test_positions"]):
+            raise ValueError("Declared source train/test row IDs overlap.")
     if metadata.get("feature_schema"):
         from .feature_io import decode_features
         for i, frame in enumerate(frames):
@@ -118,6 +133,15 @@ def make_backend(args, classification):
     raise ValueError("Unknown backend.")
 
 
+def make_native_fixed_backend(args, classification):
+    """Causilo's own cached per-member cap, in addition to stratified fixed rows."""
+    if args.backend != "causilo":
+        raise ValueError("The SDK-native capped control is Causilo-specific.")
+    provider = make_backend(args, classification)
+    provider.model_options["max_context"] = args.k
+    return provider
+
+
 def run(args, *, backend_override=None, backend_factory_override=None):
     amortized_requests = getattr(args, "amortized_requests", 0)
     if amortized_requests not in (0, 1000):
@@ -125,6 +149,15 @@ def run(args, *, backend_override=None, backend_factory_override=None):
     amortized_rows = []
     code = code_provenance(args)
     train, test, metadata = load_split(args)
+    limit = getattr(args, "preflight_query_limit", None)
+    if limit is not None:
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 30:
+            raise ValueError("Preflight query limit must be at least 30.")
+        full_rows = len(test)
+        test = test.iloc[:limit].copy()
+        metadata["query_evaluation"] = {"full_test_rows": full_rows, "evaluated_rows": len(test),
+            "complete_outer_partition": len(test) == full_rows,
+            "purpose": "explicit preflight subset, never an official complete-split measurement"}
     task = metadata.get("task_type", "regression")
     if task not in ("regression", "binary", "multiclass") or (args.task is not None and args.task != task):
         raise ValueError("Task argument must match the declared split task type.")
@@ -139,25 +172,32 @@ def run(args, *, backend_override=None, backend_factory_override=None):
         raise ValueError("Pilot labels must be finite numeric values (classification uses declared class codes).")
     if classification and args.backend == "demo":
         raise ValueError("The label-mean demo is regression-only; use a real classification provider.")
+    source_ties = "train_positions" in metadata
+    geometry_options = {"embedding_columns": getattr(args, "embedding_columns", ()),
+                        "tie_by_index": source_ties}
+    leaf_options = {"n_neighbors": args.k, "classification": classification, "seed": args.seed,
+                    "thread_count": 1, "tie_by_index": source_ties}
     backend = backend_override if backend_override is not None else make_backend(args, classification)
     policies = {"global": None, "fixed": FixedContext(args.k, seed=args.seed, classification=classification),
                 "numeric": NearestContext(min(args.k, len(train)), classification=classification),
                 "mixed": MixedFeatureContext(args.k, classification=classification,
-                    embedding_columns=getattr(args, "embedding_columns", ()))}
+                    **geometry_options)}
     if getattr(args, "skip_numeric", False):
         del policies["numeric"]
     if args.include_leaf:
-        policies["leaf"] = LeafContext(args.k, seed=args.seed, thread_count=1, classification=classification)
+        policies["leaf"] = LeafContext(**leaf_options)
     if getattr(args, "include_hybrid", False):
         policies["hybrid"] = HybridContext(args.k, classification=classification, seed=args.seed,
             fusion_weight=args.fusion_weight, thread_count=1,
-            embedding_columns=getattr(args, "embedding_columns", ()))
+            **geometry_options)
     if getattr(args, "include_bank", False):
         policies["bank"] = ContextBank(HybridContext(args.k, classification=classification,
             seed=args.seed, fusion_weight=args.fusion_weight, thread_count=1,
-            embedding_columns=getattr(args, "embedding_columns", ())),
+            **geometry_options),
             bank_size=args.bank_size, seed=args.seed,
             global_fraction=getattr(args, "bank_global_fraction", 0.0))
+    if args.backend == "causilo":
+        policies["native_fixed"] = None
     candidate_arm = getattr(args, "candidate_arm", "mixed")
     if candidate_arm not in policies:
         raise ValueError("Requested candidate arm is not enabled.")
@@ -187,6 +227,11 @@ def run(args, *, backend_override=None, backend_factory_override=None):
         if classification:
             return ProbabilityPredictor(backend=active_backend, classes=classes, context_policy=policy)
         return Predictor(backend=active_backend, context_policy=policy)
+
+    def make_native_predictor():
+        native = make_native_fixed_backend(args, classification)
+        return (ProbabilityPredictor(backend=native, classes=classes) if classification
+                else Predictor(backend=native))
 
     def predict(predictor, queries):
         return predictor.predict_proba(queries) if classification else predictor.predict(queries)
@@ -222,8 +267,7 @@ def run(args, *, backend_override=None, backend_factory_override=None):
         boundaries = plan.get("boundary_groups", {})
         for boundary in boundaries.values():
             validate_folds(len(train), folds, groups=boundary)
-        mixed_options = {"n_neighbors": args.k, "classification": classification,
-                         "embedding_columns": getattr(args, "embedding_columns", ())}
+        mixed_options = {"n_neighbors": args.k, "classification": classification, **geometry_options}
         if tune:
             inner_options = dict(folds=folds,
                 score=lambda expected, prediction: score_predictions(expected, prediction, task=task, classes=classes)["error"],
@@ -231,24 +275,30 @@ def run(args, *, backend_override=None, backend_factory_override=None):
                 prediction_method="predict_proba" if classification else "predict")
             tuning["mixed"] = tune_mixed_weights(train, y_train, n_neighbors=args.k,
                 classification=classification, predictor_factory=make_predictor,
-                policy_options={"embedding_columns": getattr(args, "embedding_columns", ())}, **inner_options)
+                policy_options=geometry_options, **inner_options)
             mixed_options = tuning["mixed"]["selected_configuration"]
             policies["mixed"] = MixedFeatureContext(**mixed_options)
+            tuning["leaf"] = tune_leaf_parameters(train, y_train, n_neighbors=args.k,
+                classification=classification, predictor_factory=make_predictor,
+                policy_options={"seed": args.seed, "thread_count": 1, "tie_by_index": source_ties}, **inner_options)
+            leaf_options = tuning["leaf"]["selected_configuration"]
+            policies["leaf"] = LeafContext(**leaf_options)
+            learned_options = {key: leaf_options[key] for key in ("seed", "thread_count", "iterations", "depth")}
             if getattr(args, "include_hybrid", False):
                 modality_options = {k: mixed_options[k] for k in
-                    ("numeric_weight", "categorical_weight", "text_weight", "embedding_columns")}
+                    ("numeric_weight", "categorical_weight", "text_weight", "embedding_columns", "tie_by_index")}
                 tuning["hybrid"] = tune_fusion_weights(train, y_train, n_neighbors=args.k,
                     classification=classification, predictor_factory=make_predictor,
-                    policy_options={**modality_options, "seed": args.seed, "thread_count": 1}, **inner_options)
+                    policy_options={**modality_options, **learned_options}, **inner_options)
                 policies["hybrid"] = HybridContext(**tuning["hybrid"]["selected_configuration"])
             if getattr(args, "include_bank", False):
                 modality_options = {k: mixed_options[k] for k in
-                    ("numeric_weight", "categorical_weight", "text_weight", "embedding_columns")}
+                    ("numeric_weight", "categorical_weight", "text_weight", "embedding_columns", "tie_by_index")}
                 tuning["bank"] = tune_fusion_weights(train, y_train, n_neighbors=args.k,
                     classification=classification,
                     predictor_factory=lambda base: make_predictor(ContextBank(base, bank_size=args.bank_size, seed=args.seed,
                         global_fraction=getattr(args, "bank_global_fraction", 0.0))),
-                    policy_options={**modality_options, "seed": args.seed, "thread_count": 1}, **inner_options)
+                    policy_options={**modality_options, **learned_options}, **inner_options)
                 tuning["bank"]["bank_size"] = args.bank_size
                 tuning["bank"]["global_fraction"] = getattr(args, "bank_global_fraction", 0.0)
                 policies["bank"] = ContextBank(HybridContext(**tuning["bank"]["selected_configuration"]),
@@ -258,21 +308,39 @@ def run(args, *, backend_override=None, backend_factory_override=None):
         candidates = {
             "fixed": lambda: make_predictor(FixedContext(args.k, seed=args.seed, classification=classification)),
             "mixed": lambda: make_predictor(MixedFeatureContext(**mixed_options)),
-            "leaf": lambda: make_predictor(LeafContext(args.k, seed=args.seed, thread_count=1, classification=classification)),
+            "leaf": lambda: make_predictor(LeafContext(**leaf_options)),
         }
+        if args.backend == "causilo":
+            candidates["native_fixed"] = make_native_predictor
         baseline_selection = choose_baseline(train, y_train, candidates=candidates, folds=folds,
             score=lambda expected, prediction: score_predictions(expected, prediction, task=task, classes=classes)["error"],
             regime=plan["regime"], groups=next(iter(boundaries.values()), None), times=plan.get("times"),
             prediction_method="predict_proba" if classification else "predict", query_batch_size=1)
         (output / "inner-selection.json").write_text(json.dumps(baseline_selection, indent=2) + "\n")
 
+    batch_rng = np.random.default_rng(args.seed)
+    batch_positions = [batch_rng.choice(len(test), size=32, replace=len(test) < 32)
+                       for _ in range(getattr(args, "batch32_batches", 10))]
+    predictor = None
     for name, policy in policies.items():
+        predictor = None
+        if backend_override is None:
+            backend = None
+        gc.collect()
         synchronize(args.device)
         if args.device.startswith("cuda"):
             import torch
+            torch.cuda.empty_cache()
             torch.cuda.reset_peak_memory_stats(torch.device(args.device))
         start = perf_counter()
-        if name == "fixed":
+        if backend_override is None:
+            backend = make_backend(args, classification)
+        if name == "native_fixed":
+            predictor = make_native_predictor().fit(train, y_train)
+            retrieval_checks[name] = {"peer_and_order_independent": True,
+                "basis": "SDK static class-aware sampling during one fit; no per-query selection",
+                "max_context_per_member": args.k}
+        elif name == "fixed":
             rows = list(next(policy.prepare(train, y_train)(test.iloc[:1])))
             predictor = make_predictor().fit(train.iloc[rows], y_train.iloc[rows])
         else:
@@ -305,21 +373,23 @@ def run(args, *, backend_override=None, backend_factory_override=None):
             values.append(value)
             predictions.append(request_record(name, i, value, latencies[-1]))
         batch_times = []
-        for i in range(0, len(test), 32):
+        for positions in batch_positions:
             synchronize(args.device)
             start = perf_counter()
-            batch = predict(predictor, test.iloc[i:i + 32])
+            batch = predict(predictor, test.iloc[positions])
             synchronize(args.device)
             batch_times.append((perf_counter() - start) * 1000)
             # Prediction differences may be model-dependent; record rather than hide.
-            if not np.allclose(batch.to_numpy(float), values[i:i + 32], rtol=1e-5, atol=1e-7):
+            if not np.allclose(batch.to_numpy(float), np.asarray(values)[positions], rtol=1e-5, atol=1e-7):
                 records.setdefault("batch_prediction_difference", []).append(name)
         records[name] = {**measurements(values),
                          "setup_ms": setup_ms, "p95_single_query_ms": float(np.quantile(latencies, .95)),
                          "warmup_ms": warmup_ms,
                          "peak_allocated_bytes": torch.cuda.max_memory_allocated(torch.device(args.device)) if args.device.startswith("cuda") else None,
                          "batch32_ms": batch_times, "requests": len(test),
-                         "context_rows": len(train) if policy is None else min(args.k, len(train)),
+                         "context_rows": len(train) if name == "global" else min(args.k, len(train)),
+                         "backend_input_rows": len(train) if policy is None else min(args.k, len(train)),
+                         "context_rows_semantics": "SDK per-member cap" if name == "native_fixed" else "rows passed to each prepared context",
                          "resident_contexts": predictor.cache_count if isinstance(predictor, BankPredictor) else 1 if policy is None or name == "fixed" or args.k >= len(train) else 0}
         if amortized_requests:
             # Separate actual requests; repeating small held-out folds changes no
@@ -364,9 +434,9 @@ def run(args, *, backend_override=None, backend_factory_override=None):
         knn_latencies.append((perf_counter() - start) * 1000)
         matched.append(value)
         predictions.append(request_record("matched_neighbor_knn", i, value, knn_latencies[-1]))
-    for i in range(0, len(test), 32):
+    for positions in batch_positions:
         start = perf_counter()
-        knn(test.iloc[i:i + 32])
+        knn(test.iloc[positions])
         knn_batches.append((perf_counter() - start) * 1000)
     records["matched_neighbor_knn"] = {**measurements(matched), "setup_ms": knn_setup_ms,
         "warmup_ms": knn_warmup_ms, "p95_single_query_ms": float(np.quantile(knn_latencies, .95)),
@@ -389,9 +459,12 @@ def run(args, *, backend_override=None, backend_factory_override=None):
               "job_id": os.environ.get("SLURM_JOB_ID"), "hostname": platform.node(), "versions": versions,
               "device": device, "results": records}
     result["retrieval_checks"] = retrieval_checks
+    result["retrieval_tie_rule"] = "declared original source row ID" if source_ties else "source pool position"
     result["baseline_selection"] = baseline_selection
     result["inner_tuning"] = tuning
     result["candidate_arm"] = candidate_arm
+    result["batch32_sampling"] = {"seed": args.seed, "positions": [positions.tolist() for positions in batch_positions],
+                                  "requests_per_batch": 32, "batches": len(batch_positions)}
     result["probability_normalization"] = "float64_rows" if classification else "none"
     result["excluded_arms"] = {"numeric": "Explicit --skip-numeric; not part of required mixed-feature baseline set"} if getattr(args, "skip_numeric", False) else {}
     if args.backend == "kumo":
@@ -425,6 +498,8 @@ def main():
     parser.add_argument("--kumo-size", choices=("small", "medium", "large"), default="small")
     parser.add_argument("--regression-summary", choices=("mean", "median"), default="mean", help="Kumo quantile reduction")
     parser.add_argument("--tabpfn-fit-mode", choices=("fit_with_cache", "fit_preprocessors"), default="fit_with_cache")
+    parser.add_argument("--preflight-query-limit", type=int, help="Explicit diagnostic subset; never eligible as full official-split evidence")
+    parser.add_argument("--batch32-batches", type=int, default=10, help="Separate paired full-size batch32 timing samples; official quality still covers all test rows")
     parser.add_argument("--amortized-requests", type=int, choices=(0, 1000), default=0, help="Measure a separate actual 1000-request amortization run (use Pool for long runs)")
     parser.add_argument("--embedding-columns", nargs="*", default=[], help="Provided numeric embedding feature columns, compared by cosine distance")
     parser.add_argument("--include-bank", action="store_true", help="Measure the unverified finite cached hybrid-context bank")
@@ -445,6 +520,8 @@ def main():
     parser.add_argument("--target", default="target")
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
+    if args.batch32_batches < 1:
+        parser.error("Measure at least one batch32 request")
     if args.queries < 30 or args.k < 1:
         parser.error("Use at least 30 queries and a positive k.")
     run(args)

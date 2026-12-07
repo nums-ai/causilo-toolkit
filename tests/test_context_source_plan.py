@@ -24,6 +24,22 @@ class SourcePlanTests(unittest.TestCase):
         self.assertEqual(calls[0][1], {"fraction": .2, "random_state": 42})
         self.assertEqual(set(plan["boundary_groups"]), {"group", "unit"})
 
+    def test_inner_row_target_uses_the_source_splitter_without_changing_outer_rows(self):
+        roles = SimpleNamespace(group=(), unit=None, time=None, to_dict=lambda: {})
+        rows = np.arange(10000)
+        calls = []
+        def split(source, *, fraction, random_state):
+            calls.append((fraction, random_state))
+            size = round(len(source) * fraction)
+            return source[:-size], source[-size:]
+        task = SimpleNamespace(regime="iid", split_roles=roles, validation_split=split,
+                               container=SimpleNamespace(dataset=pd.DataFrame({"x": rows})))
+        plan = inner_plan(task, SimpleNamespace(train=rows), max_validation_rows=1024)
+        self.assertEqual(calls, [(.1024, 42)])
+        self.assertEqual(len(plan["folds"][0]["validation"]), 1024)
+        self.assertEqual(len(rows), 10000)
+        self.assertEqual(plan["max_validation_rows_requested"], 1024)
+
     def test_missing_temporal_role_cannot_fall_back_to_random(self):
         task = SimpleNamespace(regime="temporal", split_roles=SimpleNamespace(time=None))
         with self.assertRaisesRegex(ValueError, "refusing random"):

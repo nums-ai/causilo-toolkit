@@ -22,14 +22,15 @@ def row_hash(rows):
     return hashlib.sha256(np.asarray(rows, dtype="<i8").tobytes()).hexdigest()
 
 
-def inner_plan(task, fold, *, seed=42):
+def inner_plan(task, fold, *, seed=42, max_validation_rows=None):
     """Use the pinned task's own group/unit/time/gap-aware inner splitter."""
     roles = task.split_roles
     if task.regime == "temporal" and roles.time is None:
         raise ValueError("Temporal task lacks a time role; refusing random inner validation.")
     if task.regime == "grouped" and not roles.group and not roles.unit:
         raise ValueError("Grouped task lacks group/unit identities for inner validation.")
-    fit, validation = task.validation_split(fold.train, fraction=.2, random_state=seed)
+    fraction = min(.2, max_validation_rows / len(fold.train)) if max_validation_rows is not None else .2
+    fit, validation = task.validation_split(fold.train, fraction=fraction, random_state=seed)
     lookup = {int(row): i for i, row in enumerate(fold.train)}
     local_fit = [lookup[int(row)] for row in fit]
     local_validation = [lookup[int(row)] for row in validation]
@@ -47,7 +48,8 @@ def inner_plan(task, fold, *, seed=42):
         validate_folds(len(fold.train), [(local_fit, local_validation)], groups=groups)
     validate_folds(len(fold.train), [(local_fit, local_validation)],
                    regime="temporal" if task.regime == "temporal" else "iid", times=times)
-    return {"generator": "DataFoundry.BenchmarkTask.validation_split", "fraction": .2, "seed": seed,
+    return {"generator": "DataFoundry.BenchmarkTask.validation_split", "fraction": fraction, "seed": seed,
+            "max_validation_rows_requested": max_validation_rows,
             "regime": task.regime, "roles": roles.to_dict(), "boundary_groups": boundaries,
             "times": times, "folds": [{"train": local_fit, "validation": local_validation}],
             "train_source_sha256": row_hash(fit), "validation_source_sha256": row_hash(validation)}
@@ -59,9 +61,12 @@ def main():
     parser.add_argument("--repeat", type=int, default=0)
     parser.add_argument("--fold", type=int, default=0)
     parser.add_argument("--license", required=True, help="Reviewed dataset license URL or identifier")
+    parser.add_argument("--inner-max-validation-rows", type=int, help="Request a smaller source-generated inner holdout; whole group/time units may exceed it")
     parser.add_argument("--manifest", required=True, help="Pinned official split-results.csv")
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
+    if args.inner_max_validation_rows is not None and args.inner_max_validation_rows < 30:
+        parser.error("Inner validation row target must be at least 30")
     from data_foundry.collections import BEYOND_ARENA
     if BEYOND_ARENA.source.revision != DATA_REVISION:
         raise ValueError("Installed Data Foundry uses a different BeyondArena revision.")
@@ -88,7 +93,7 @@ def main():
     for name, rows in (("train", fold.train), ("test", fold.test)):
         if set(matched[f"{name}_row_sha256"]) != {row_hash(rows)}:
             raise ValueError(f"Official ordered {name} row hash does not match Data Foundry.")
-    plan = inner_plan(task, fold)
+    plan = inner_plan(task, fold, max_validation_rows=args.inner_max_validation_rows)
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
     from .feature_io import feature_schema, encode_features

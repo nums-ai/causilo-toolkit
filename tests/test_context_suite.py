@@ -96,10 +96,10 @@ class SuiteTests(unittest.TestCase):
         bundle = Path(config["bundle"])
         metadata = json.loads((bundle / "metadata.json").read_text())
         metadata["file_sha256"] = {name: suite.file_sha256(bundle / name) for name in ("train.csv", "test.csv", "metadata.json")}
-        arms = suite._arms(config["candidate_arm"])
+        arms = suite._arms(config["candidate_arm"], config["backend"])
         measurements = {arm: dict(error=0., p95_single_query_ms=1., requests=30,
             actual_amortization=dict(requests=1000, wall_ms=1000.)) for arm in arms}
-        selection, tuning = {"selected": "mixed"}, {"mixed": {"fixture": True}, "hybrid": {"fixture": True}}
+        selection, tuning = {"selected": "mixed"}, {"mixed": {"fixture": True}, "leaf": {"fixture": True}, "hybrid": {"fixture": True}}
         if config["include_bank"]:
             tuning["bank"] = {"fixture": True}
         mode = config.get("model_mode", config.get("tabpfn_fit_mode", "local-cached"))

@@ -777,3 +777,39 @@ controller cleans only its own process groups on interruption or timeout.
 The first cohort does not cover all 142 datasets, 2,000 splits, Default
 sensitivity, external references or all backend budgets. Even complete process
 receipts explicitly keep full success unverified.
+
+The pre-launch protocol review adds Causilo's actual SDK-native capped control,
+`native_fixed`, through its public `max_context=K` option. This is separate from
+the independently implemented proportional stratified `fixed` arm. It retains
+one prepared cache, uses the pinned SDK's class-aware per-member sampler, and
+participates in the inner strongest-baseline choice. Its input is the full
+eligible training pool; `context_rows` denotes the SDK per-member cap and
+`backend_input_rows` records the full pool. In Default, ensemble members may
+sample different K-row subsets, so report this distinction. No SDK code is
+copied or modified. Other backends retain their matched stratified control.
+
+Official source bundles restore original row IDs as DataFrame indices after
+checking their ordered hashes. Geometry, leaf and hybrid ties use these IDs;
+generic library calls keep input-position ties unless `tie_by_index=True` is
+requested. The leaf baseline searches `(iterations,depth)` values
+`(64,4), (64,6), (128,4), (128,6)` using fresh source-inner fits, before shared
+leaf parameters feed hybrid/bank fusion tuning. Fixed and SDK-native controls
+keep their context caches resident during inner scoring too.
+
+The official Pool cohort requests an inner validation target of 1,024 rows
+through Data Foundry's own fraction-based splitter. Whole group/time units can
+exceed that target; metadata records requested and actual sizes and the source
+fraction. Outer partitions are never truncated. Batch-32 timing uses ten paired
+full-size batches sampled with seed42; all official test rows still receive
+single-query predictions and timings, and actual 1,000-request amortization is
+separate. Each outer arm starts with a fresh model instance so earlier resident
+models do not inflate later arm memory; serial weight reuse within each arm
+remains enabled.
+
+`portable_large_pool.py --preflight` is an explicit short diagnostic: the full
+source pool, 32 inner validation target, first32 outer queries, one batch32 and
+no amortization. Result metadata declares incomplete outer coverage, and the
+suite verifier rejects it as a complete split. It is used to check the revised
+source/native-control path on Studio before the long Pool allocation. Pool
+scratch uses a unique session outside results; model downloads and source
+bundles are not uploaded with score artifacts.
