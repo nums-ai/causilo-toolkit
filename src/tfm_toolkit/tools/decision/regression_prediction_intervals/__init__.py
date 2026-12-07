@@ -39,13 +39,26 @@ class RegressionIntervals:
     predictor or change its outputs after calibration.
     """
 
-    def __init__(self, predictor, *, coverage=0.9, quantiles: Callable | None = None):
+    def __init__(self, predictor, *, coverage=0.9, quantiles: Callable | None = None,
+                 scale: Callable | None = None):
         if isinstance(coverage, bool) or not np.isscalar(coverage) or not np.isfinite(coverage) or not 0 < coverage < 1:
             raise ValueError("coverage must be between zero and one.")
         self.predictor = predictor
         self.coverage = coverage
         self.quantiles = quantiles
+        self.scale = scale
         self._radius = None
+
+    def _scales(self, X):
+        if self.scale is None:
+            return np.ones(len(X))
+        values = self.scale(X)
+        if not isinstance(values, pd.Series) or not values.index.equals(X.index):
+            raise ValueError("Scales must be a Series aligned with query rows.")
+        values = _vector(values, "scales")
+        if np.any(values <= 0):
+            raise ValueError("Scales must be strictly positive.")
+        return values
 
     def _bands(self, X):
         if self.quantiles is None:
@@ -70,7 +83,7 @@ class RegressionIntervals:
             raise ValueError("Calibration labels must be a Series aligned with calibration rows.")
         labels = _vector(y_calibration, "calibration labels")
         lower, upper = self._bands(X_calibration)
-        scores = np.maximum(lower - labels, labels - upper)
+        scores = np.maximum(lower - labels, labels - upper) / self._scales(X_calibration)
         radius = conformal_radius(scores, self.coverage)
         self._radius = radius
         return self
@@ -80,7 +93,8 @@ class RegressionIntervals:
         if self._radius is None:
             raise ValueError("Call calibrate before predict.")
         lower, upper = self._bands(X_query)
-        lower, upper = lower - self._radius, upper + self._radius
+        correction = self._radius * self._scales(X_query)
+        lower, upper = lower - correction, upper + correction
         if np.any(lower > upper):
             raise ValueError("CQR correction produced an empty interval.")
         return pd.DataFrame({"lower": lower, "upper": upper}, index=X_query.index)

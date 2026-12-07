@@ -5,6 +5,7 @@ import pandas as pd
 from tfm_toolkit import Predictor
 from tfm_toolkit.tools.context.per_query_context_selection.example import ContextMean
 from tfm_toolkit.tools.decision.regression_prediction_intervals import RegressionIntervals, conformal_radius
+from tfm_toolkit.tools.decision.regression_prediction_intervals.protocol import calibration_partition
 
 
 class IntervalTests(unittest.TestCase):
@@ -55,6 +56,51 @@ class IntervalTests(unittest.TestCase):
         bands = tool.predict(X.iloc[1000:])
         covered = (y.iloc[1000:] >= bands.lower) & (y.iloc[1000:] <= bands.upper)
         self.assertTrue(0.87 <= covered.mean() <= 0.93)
+
+    def test_partition_constraints(self):
+        for regime in ("iid", "group", "temporal", "group_time"):
+            groups = np.repeat(np.arange(20), 25)
+            times = np.arange(500)
+            proper, cal = calibration_partition(500, regime=regime, groups=groups, timestamps=times)
+            self.assertGreaterEqual(len(cal), 50)
+            self.assertFalse(set(proper) & set(cal))
+            self.assertEqual(len(proper) + len(cal), 500)
+            if regime in ("group", "group_time"):
+                self.assertFalse(set(groups[proper]) & set(groups[cal]))
+                self.assertGreaterEqual(len(set(groups[cal])), 2)
+            if regime in ("temporal", "group_time"):
+                self.assertLess(times[proper].max(), times[cal].min())
+        with self.assertRaisesRegex(ValueError, "Ineligible"):
+            calibration_partition(100)
+        with self.assertRaisesRegex(ValueError, "chronological"):
+            calibration_partition(500, regime="group_time", groups=np.tile(np.arange(20),25), timestamps=np.arange(500))
+
+    def test_mapie_parity_on_identical_saved_outputs(self):
+        try:
+            import mapie
+        except ImportError:
+            self.skipTest("Install MAPIE 1.6.0 for baseline contract tests.")
+        from tfm_toolkit.tools.decision.regression_prediction_intervals.benchmark import evaluate
+        rng = np.random.default_rng(42)
+        frame = pd.DataFrame({"partition": ["proper_train"]*100+["calibration"]*100+["test"]*100,
+                              "y": rng.normal(size=300), "prediction": np.zeros(300),
+                              "lower": np.full(300,-1.5), "upper": np.full(300,1.5)})
+        results = evaluate(frame)["results"]
+        for route in ("point", "cqr"):
+            self.assertEqual(results[route]["max_absolute_bound_delta"], 0)
+
+    def test_local_scale_uses_normalized_scores_and_rejects_zero(self):
+        X = pd.DataFrame({"scale": np.tile([1.,10.],50)})
+        class Zero:
+            def predict(self, rows):
+                return pd.Series(0., index=rows.index)
+        tool = RegressionIntervals(Zero(), scale=lambda rows: rows.scale)
+        tool.calibrate(X, X.scale)
+        bands = tool.predict(X)
+        np.testing.assert_array_equal(bands.upper, X.scale)
+        np.testing.assert_array_equal(bands.lower, -X.scale)
+        with self.assertRaisesRegex(ValueError, "positive"):
+            RegressionIntervals(Zero(), scale=lambda rows: rows.scale*0).calibrate(X, X.scale)
 
 
 if __name__ == "__main__":

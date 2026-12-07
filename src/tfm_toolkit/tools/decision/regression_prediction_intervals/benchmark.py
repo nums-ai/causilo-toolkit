@@ -90,6 +90,14 @@ def evaluate(frame):
             results[route]["mapie_default_asymmetric"] = metrics(y, asymmetric[:, :, 0], scale)
     if {"lower", "upper"} <= set(frame.columns):
         results["raw_native"] = metrics(y, test[["lower", "upper"]].to_numpy(), scale)
+        # Prespecified uncertainty route: frozen native width, floor from proper
+        # train target scale. No calibration labels fit the scale function.
+        width_scale = lambda X: (X.upper - X.lower).clip(lower=scale * 1e-6)
+        for route, quantiles in (("native_scaled_point", None),
+                                  ("native_scaled_cqr", lambda X: X[["lower", "upper"]])):
+            tool = RegressionIntervals(Points(), quantiles=quantiles, scale=width_scale).calibrate(cal, cal.y)
+            results[route] = {"uncertainty_source": "native_quantiles",
+                              "tool": metrics(y, tool.predict(test).to_numpy(), scale)}
     return {"scale": scale, "scale_policy": "proper-train IQR; if <1e-12 std; if <1e-12 one", "results": results}
 
 
