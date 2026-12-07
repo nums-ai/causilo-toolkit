@@ -148,6 +148,14 @@ need their own virtual environments. The benchmark uses native quantiles
 when the provider exposes them. Missing values on the shared route are
 filled forward using only earlier values, with zero for leading gaps.
 
+To stage an exact Arrow snapshot directly on an approved worker, use
+`python -m "$module.stage_gift" --gift-repo "$GIFT_REPO" --data-root "$GIFT_DATA"`.
+Repeat `--configuration` to stage only a pilot or a Pool shard. Use `--list`
+to inspect the planned source directories without downloading. Source data
+shared across multiple horizon tracks is downloaded once. Keep data staging
+outside timed forecasts and avoid downloading the full snapshot on a control
+machine.
+
 The scorer verifies all saved keys against official rolling windows. Official
 aggregates are geometric means of configuration scores normalized by Seasonal
 Naive. The gate reports paired quality changes with dataset-cluster bootstrap
