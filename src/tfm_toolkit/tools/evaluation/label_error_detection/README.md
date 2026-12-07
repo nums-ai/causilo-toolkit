@@ -216,7 +216,11 @@ AQuA loaders use 85/15 stratified random_state=1 except Adult, which uses
 provided files and a header behavior that drops its first actual test row.
 COMPAS requires the processed fairml table; Credit Fraud drops Time. Keep these
 choices explicit. Class-dependent noise accepts a transition matrix rather
-than a nominal rate; its rate-calibrated matrix must be frozen. Instance noise
+than a nominal rate. The frozen Toolkit extension uses class-varying cyclic
+flip rates proportional to encoded class index plus one, normalized by original
+training class frequencies so the expected rate is the nominal rate. No clipping
+is allowed; the exact matrix is recorded. Upstream sampling adds its original
+small epsilon and normalizes probabilities; realized rates remain measured. Instance noise
 uses model features and upstream truncated-normal parameters yielding [p,p+.1]
 flip probabilities; record realized rates. SimiFeat returns a Boolean mask,
 requiring an explicit stable tie policy for all-row ranking/AP. Its full pairwise
@@ -253,3 +257,27 @@ all 144 cells per applicable backend, downstream corrections and paired
 uncertainty. The human audit source and reviewers remain a required external
 labeling dependency; a clarification is pending. Preserve the full Notion
 Success Criterion. A smoke or pilot cannot complete the Goal.
+
+
+### Exact upstream noise preparation
+
+`noise.make_aqua_noise` verifies the exact AQuA checkout and byte-identical
+required source files before importing its unchanged noise modules. The separate
+noise runtime pins Python 3.11, numpy 1.26.4, scipy 1.11.4, pandas 2.2.3, and
+scikit-learn 1.3.2; upstream's two sparse keywords are incompatible with the newer
+evaluation runtime. Class-dependent and instance-dependent modules additionally
+import PyTorch. Do not silently patch upstream or replace a mechanism.
+
+```sh
+python -m tfm_toolkit.tools.evaluation.label_error_detection.noise_smoke --aqua-checkout /path/to/pinned/aqua --output upstream-noise-contracts.json
+python -m tfm_toolkit.tools.evaluation.label_error_detection.prepare_noise --dataset car_evaluation --data-directory /prepared/car --aqua-checkout /path/to/pinned/aqua --mechanism uniform --nominal-rate 0.05 --seed 42 --output car-uniform-05-seed42.json
+```
+
+The first command passed replay and protected-partition checks for 12 actual
+upstream uniform/asymmetric configurations on 120 generated rows. This is
+correctness evidence only. Class-dependent source execution and instance noise
+remain unverified; the instance mechanism still requires a pinned trained AQuA
+feature model and training-only data through the Python API. The preparation CLI
+does not substitute a proxy for that missing recipe. Original test labels and
+features never enter the injector. Preserve source files, hashes, realized flip
+rates, matrices, seeds, and the preparation commit with every noise artifact.

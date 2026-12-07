@@ -1,19 +1,57 @@
 {
   "source": "https://app.notion.com/p/42f90e8b99738143ba4fde59070dd10a",
   "aqua_revision": "84d3abd1c6e64b09057de854c4f908e733598457",
-  "datasets": ["credit_fraud", "mushrooms", "adult", "dry_bean", "compas", "car_evaluation"],
-  "mechanisms": ["uniform", "class_dependent", "asymmetric", "instance_dependent"],
-  "nominal_rates": [0.05, 0.15],
-  "seeds": [42, 43, 44],
+  "datasets": [
+    "credit_fraud",
+    "mushrooms",
+    "adult",
+    "dry_bean",
+    "compas",
+    "car_evaluation"
+  ],
+  "mechanisms": [
+    "uniform",
+    "class_dependent",
+    "asymmetric",
+    "instance_dependent"
+  ],
+  "nominal_rates": [
+    0.05,
+    0.15
+  ],
+  "seeds": [
+    42,
+    43,
+    44
+  ],
   "fold_count": 5,
   "fold_policy": "StratifiedGroupKFold shuffle=true random_state=seed; exact feature hashes are groups",
   "review_budget": "min(n,200,max(20,ceil(.01*n)))",
   "cleanlab_version": "2.9.0",
-  "backends": ["causilo", "kumo_tabular", "tabpfn"],
-  "comparators": ["same_backend_cleanlab_confident_learning_self_confidence", "same_backend_cleanlab_self_confidence", "same_backend_cleanlab_normalized_margin", "catboost_cleanlab", "aqua_simifeat"],
+  "backends": [
+    "causilo",
+    "kumo_tabular",
+    "tabpfn"
+  ],
+  "comparators": [
+    "same_backend_cleanlab_confident_learning_self_confidence",
+    "same_backend_cleanlab_self_confidence",
+    "same_backend_cleanlab_normalized_margin",
+    "catboost_cleanlab",
+    "aqua_simifeat"
+  ],
   "target_gain_errors_per_100_reviews": 5,
   "min_datasets_improved": 4,
   "max_relative_downstream_loss_degradation": 0.01,
-  "real_error_audit": {"status": "source and adjudicators unselected", "required_gain": 5},
-  "unresolved_before_full_run": ["dataset hashes and original split reconstruction", "class-dependent transition matrix calibration", "instance-dependent feature model pin", "SimiFeat all-row tie policy and resource plan", "model versions and approved execution modes"]
+  "real_error_audit": {
+    "status": "source and adjudicators unselected",
+    "required_gain": 5
+  },
+  "unresolved_before_full_run": [
+    "dataset hashes and original split reconstruction",
+    "instance-dependent feature model pin",
+    "SimiFeat all-row tie policy and resource plan",
+    "model versions and approved execution modes"
+  ],
+  "class_dependent_matrix": "column j: cyclic alternative (j+1)%K, flip rate p*(j+1)/frequency_weighted_mean(1..K); original training class frequencies only; no clipping"
 }
