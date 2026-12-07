@@ -1,6 +1,9 @@
 import unittest
 
 from tfm_toolkit.tools.decision.classification_probability_calibration.studio_smoke import job_identity
+from tfm_toolkit.tools.decision.classification_probability_calibration.provenance import (
+    runtime_provenance, stable_provenance,
+)
 
 
 class StudioIdentityTest(unittest.TestCase):
@@ -32,6 +35,25 @@ class StudioIdentityTest(unittest.TestCase):
         for request in ("4587", "A" * 32, "a" * 31):
             with self.subTest(request=request), self.assertRaises(ValueError):
                 job_identity(request, {})
+
+    def test_new_request_does_not_change_frozen_model_configuration(self):
+        old = {"model_version": "pinned", "checkpoint_sha256": "sha", "seed": 19,
+               **job_identity("a" * 32, {})}
+        new = {**old, **job_identity("b" * 32, {})}
+        self.assertEqual(stable_provenance(old), stable_provenance(new))
+        self.assertNotEqual(stable_provenance(old), stable_provenance({**new, "seed": 20}))
+        self.assertNotEqual(stable_provenance(old), stable_provenance({**new, "checkpoint_sha256": "other"}))
+
+    def test_current_request_replaces_historical_environment_identity(self):
+        original = {"model_version": "pinned", **job_identity("a" * 32, {})}
+        current = runtime_provenance(original, {"NUMS_REQUEST_ID": "b" * 32})
+        self.assertEqual(current["job_id"], "request:" + "b" * 32)
+        self.assertEqual(current["request_id"], "b" * 32)
+        self.assertEqual(original["request_id"], "a" * 32)
+
+    def test_explicit_identity_is_retained_when_managed_environment_is_empty(self):
+        original = {"model_version": "pinned", **job_identity("c" * 32, {})}
+        self.assertEqual(runtime_provenance(original, {}), original)
 
 
 if __name__ == "__main__":

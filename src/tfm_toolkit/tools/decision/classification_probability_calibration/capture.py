@@ -9,7 +9,6 @@ import hashlib
 import importlib
 import importlib.metadata
 import json
-import os
 from pathlib import Path
 import time
 
@@ -18,6 +17,7 @@ import pandas as pd
 
 from .calibration import probabilities
 from .partition import normalized_times
+from .provenance import runtime_provenance
 
 
 def row_hash(rows):
@@ -154,8 +154,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     module, name = args.factory.split(":")
-    provenance = json.loads(args.provenance.read_text())
-    provenance["job_id"] = os.environ.get("SLURM_JOB_ID", provenance.get("job_id"))
+    provenance = runtime_provenance(json.loads(args.provenance.read_text()))
     provenance["data_sha256"] = hashlib.sha256(args.data.read_bytes()).hexdigest()
     provenance["plan_sha256"] = hashlib.sha256(args.plan.read_bytes()).hexdigest()
     provenance["dependencies"] = {name: importlib.metadata.version(name)

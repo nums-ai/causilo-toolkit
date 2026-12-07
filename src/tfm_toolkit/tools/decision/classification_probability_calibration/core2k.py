@@ -21,6 +21,7 @@ import time
 from .benchmark import (PINNED_REVISION, PINNED_SPLIT_SHA256, read_official_manifest,
                         read_official_partition_hashes)
 from .capture import capture
+from .provenance import stable_provenance, runtime_provenance
 from .source import file_hash, load_metadata, load_published, prepare_plan, resolve_source_commit
 
 
@@ -125,7 +126,7 @@ def main():
     factory = getattr(importlib.import_module(module), name)
     commit = resolve_source_commit(args.source_commit)
     config = {"backend": args.backend, "factory": args.factory, "model_options": options,
-              "seed": args.seed, "pool_fraction": .25, "provenance": provenance,
+              "seed": args.seed, "pool_fraction": .25, "provenance": stable_provenance(provenance),
               "cpus": args.cpus,
               "git_commit": commit, "metadata_revision": args.metadata_revision,
               "metadata_sha256": args.metadata_sha256, "official_revision": PINNED_REVISION,
@@ -171,8 +172,7 @@ def main():
             continue
         if args.time_budget_seconds and time.monotonic()-started >= args.time_budget_seconds:
             break
-        run_provenance = {**provenance, "git_commit": commit, "seed": args.seed,
-                          "job_id": os.environ.get("SLURM_JOB_ID", provenance.get("job_id")),
+        run_provenance = {**runtime_provenance(provenance), "git_commit": commit, "seed": args.seed,
                           "metadata_revision": args.metadata_revision,
                           "metadata_sha256": args.metadata_sha256}
         try:

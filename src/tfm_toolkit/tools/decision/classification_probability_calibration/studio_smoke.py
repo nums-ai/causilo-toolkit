@@ -9,34 +9,16 @@ import json
 import os
 from pathlib import Path
 import platform
-import re
 import subprocess
 import sys
 import urllib.request
 
 from .source import file_hash, resolve_source_commit
+from .provenance import job_identity
 
 METADATA_REVISION = "51f76f86f6d9550560d315da80d3f805b2c6697e"
 METADATA_SHA256 = "5158cfa427771ee76302e764aafc649aabdc675aabc21dd65a93dafb265c1208"
 CHECKPOINT_REVISION = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
-
-
-def job_identity(request_id=None, environ=None):
-    """Record managed-container identity without assuming Slurm env forwarding."""
-    environ = os.environ if environ is None else environ
-    inherited = environ.get("NUMS_REQUEST_ID")
-    for value in (request_id, inherited):
-        if value is not None and not re.fullmatch(r"[0-9a-f]{32}", value):
-            raise ValueError("Expected the exact 32-character Studio request ID.")
-    if request_id and inherited and request_id != inherited:
-        raise ValueError("Explicit and inherited Studio request IDs disagree.")
-    request_id = request_id or inherited
-    scheduler_id = environ.get("SLURM_JOB_ID")
-    if not scheduler_id and not request_id:
-        raise RuntimeError("Supply --request-id when the managed job omits scheduler identity.")
-    return {"job_id": scheduler_id or f"request:{request_id}",
-            "request_id": request_id,
-            "job_identity_source": "SLURM_JOB_ID" if scheduler_id else "Studio request ID"}
 
 
 def main():

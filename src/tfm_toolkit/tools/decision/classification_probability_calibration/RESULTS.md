@@ -42,6 +42,7 @@ claim.
 | 4564 | `745768a12d4248699ee4567fc9688cb5` | Failed during SDK setup: registered inference Python also has no pip. |
 | stalled before native submission | `b873bb196e43459e942580a324f082b4` | Operations verified no native job, asset lease or staged source archive. The same-ID call cannot resume this general Studio intake. Preserve its record and use supported replacement recovery. |
 | 4587 | `2fe010dd114c497ea4448498a4544be4` | Failed `1:0` after 84 seconds. Hash-pinned SDK extraction and registered imports succeeded; managed container omitted both checked job identity variables. No model inference occurred. |
+| stalled before native submission | `1f88fab5d0164bffb8caba81d6bbc87c` | Source `4e89de1` includes the identity fix. Initial preview drift was rejected before admission; reviewed same-ID retry created a durable Hub STAGING route but no native intake, lease or job. Operations confirmed no supported self-service recovery. |
 
 Direct `sbatch` is rejected by current Studio policy. Supported entry points are
 `studio submit` for batch scripts and `nums submit --target studio` for committed
@@ -80,10 +81,11 @@ retained if the job executes successfully.
 
 The context-selection owner supplies additive Causilo.prepare_proba and has accepted ownership of analogous Kumo/TabPFN providers. The calibration wrapper and capture runner accept their class-aligned DataFrame callback contract directly. These CPU contracts are not executed model support.
 
-1. Retry the job-identity fix after the confirmed terminal failure of job 4587.
-   The managed container omits Slurm/request identity variables, so the smoke
-   command now accepts the exact submission request ID explicitly. Six targeted
-   identity fixtures pass, including missing, conflicting and malformed IDs.
+1. Resume model verification once supported Studio admission recovery is
+   available. The identity-fix retry is the second confirmed pre-native orphan;
+   no further requests are being submitted to accumulate stalled routes. Both
+   original records and peer workloads remain untouched. The application fix
+   accepts the exact request ID explicitly; targeted identity/resume fixtures pass.
    Back off at least 60 seconds after rate-limited reads; prefer Slurm reads once
    a job ID exists. Keep at most one outstanding native job from this chat.
    Monitor the replacement through completion and retain its evidence.
@@ -122,6 +124,7 @@ calibration pool before base fit and generate fresh predictions for this goal.
 
 The stalled request used source `5febec6de0c25aaa82bc984080cb12ad458e2ff6`;
 job 4587 used `fbfca002bcbc796fc2cf5675e1be82ca060e5b75`.
+The later stalled request uses `4e89de1e669ea63aac5a9dcc2c29145bf1628838`.
 Dry-run pins: `tabular-eval-runtime:v1` SHA256
 `e92f10093e8a284b9c86c35479683d7ad2aa9008ab18b5f45bd2b9caa1834841`,
 BeyondArena input SHA256
@@ -172,3 +175,17 @@ A Pool dry-run using the Studio registered manifest was rejected by the hub
 (`The hub rejected the request. Check its state before retrying.`). It created
 no job. The full-sweep Pool environment/input route still requires verification;
 this is not evidence that Pool itself is unavailable.
+Operations identified the exact reason: Pool reserves at least eight GPUs per
+job. The runtime and both directory cache assets are active and ready on VESSL
+and Nebius. A full sweep can use eight disjoint GPU workers; one-GPU smoke work
+belongs on Studio. No Pool job has been submitted.
+
+Operations recorded both durable orphan reproductions and the distinct
+application failure in their [deployment state record](https://github.com/nums-ai/research-cluster-infra/blob/b00c10fea32d438669df44e7c4908124deec9c6d/docs/current-state.md#studio-requests-left-in-staging-before-native-admission--2026-12-08).
+The first masked intake exception remains unavailable. No supported general
+self-service recovery exists for these two routes.
+
+Capture resume now freezes model/data/runtime settings separately from compute
+identity. New records retain the current NUMS/Slurm identity; existing records
+and hashes remain immutable. A two-request partial-capture integration fixture
+passes, alongside nine identity fixtures and eight source/capture contracts.

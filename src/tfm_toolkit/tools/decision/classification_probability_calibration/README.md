@@ -197,6 +197,11 @@ bytes; the ordinary small-bundle replay path remains available with `--input`.
 Tool source files and the estimator factory source are hashed in that config,
 so uncommitted code changes cannot silently reuse old records. The config is
 created atomically and is never rewritten on an identical resume.
+Compute identity is recorded per split rather than frozen with model settings.
+A continuation request can resume the same capture directory with an unchanged
+source, provider, model, data and protocol. Earlier records keep their original
+job/request identity; current records use the active request. Supply current run
+provenance explicitly when the container omits scheduler/request variables.
 `--dataset`, `--max-splits` and `--time-budget-seconds` are explicit partial-run
 controls; they do not redefine the full inventory. The time budget is checked
 between splits, so the scheduler must still enforce the overall time limit.
