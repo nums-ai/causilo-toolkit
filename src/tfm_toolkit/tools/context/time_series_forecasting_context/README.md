@@ -168,3 +168,11 @@ arm's scored shards with `python -m "$module.results" --gift-repo "$GIFT_REPO"
 --merge shard-a.json shard-b.json`. Use the merged report in the gate command.
 Shard merging rejects duplicate configurations or changes to the recorded
 execution settings and retains the job IDs.
+
+For configurations too large for one Pool job, keep the same batch size and
+split whole groups of series with `--group-shard-count N` and
+`--group-shard-index I` for each zero-based index. Pass every raw shard to the
+CPU scorer with repeated `--run` arguments. It validates that every official
+window appears exactly once and restores replay timings in official group
+order before computing p95. Use separate CPU scoring invocations for separate
+sets of configurations, then merge their scored reports.

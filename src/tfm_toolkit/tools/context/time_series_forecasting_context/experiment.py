@@ -121,6 +121,7 @@ def runtime_metadata(args, identity):
         "model": identity, "batch_size": args.batch_size, "repeats": args.repeats,
         "data_revision": args.data_revision, "rows_per_horizon": args.rows_per_horizon,
         "quantiles": list(QUANTILES), "warmup": "one_full_replay_before_timed_repeats",
+        "group_shard_index": args.group_shard_index, "group_shard_count": args.group_shard_count,
     }
 
 
@@ -139,10 +140,14 @@ def _arguments():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--rows-per-horizon", type=int, default=4)
     parser.add_argument("--configuration", action="append", help="Optional pilot configuration or shard")
+    parser.add_argument("--group-shard-index", type=int, default=0, help="Zero-based shard index")
+    parser.add_argument("--group-shard-count", type=int, default=1, help="Shard count within each configuration")
     parser.add_argument("--output", required=True, type=Path, help="Private run directory")
     args = parser.parse_args()
     if min(args.repeats, args.rows_per_horizon, args.batch_size) < 1:
         parser.error("batch size, repeats and context rows must be positive")
+    if not 0 <= args.group_shard_index < args.group_shard_count:
+        parser.error("Group shard index must be between zero and group shard count minus one")
     if args.arm == "tabpfn-ts" and args.reuse:
         parser.error("TabPFN-TS is a separate, unmodified specialist arm")
     return args
@@ -154,15 +159,21 @@ def _write_json(path, data):
     temporary.replace(path)
 
 
-def run_configuration(route, groups, *, args, sync, output):
+def run_configuration(route, groups, *, args, sync, output, group_shard=(0, 1)):
     """Replay fixed series groups in official origin order and stream forecasts."""
-    times = []
+    times, group_indices = [], []
+    shard_index, shard_count = group_shard
+    total_groups = 0
     initial_batch = None
     warmup_seconds = 0.0
     file = output / "forecasts.jsonl"
     temporary = file.with_suffix(".partial")
     with temporary.open("w") as stream:
-        for batches in groups:
+        for group_index, batches in enumerate(groups):
+            total_groups += 1
+            if group_index % shard_count != shard_index:
+                continue
+            group_indices.append(group_index)
             route.reset()
             for batch in batches:
                 started = perf_counter()
@@ -182,13 +193,14 @@ def run_configuration(route, groups, *, args, sync, output):
                     "quantiles": quantiles.tolist(),
                 }
                 stream.write(json.dumps(record, separators=(",", ":"), allow_nan=False) + "\n")
-    if not times:
+    if not total_groups:
         raise ValueError("No batches were loaded for this configuration")
     temporary.replace(file)
+    summary = timing_summary([elapsed for block in times for elapsed in block]) if times else {"samples": 0}
     return {
         "first_batch_seconds": initial_batch,
         "untimed_warmup_seconds": warmup_seconds,
-        **timing_summary([elapsed for block in times for elapsed in block]),
+        **summary, "group_indices": group_indices, "total_groups": total_groups,
         "warm_blocks_seconds": times,
     }
 
@@ -215,7 +227,10 @@ def run(configs, load_groups, args):
         destination.mkdir()
         try:
             split, plan, groups = load_groups(config_name, args.batch_size)
-            results = run_configuration(route, groups, args=args, sync=sync, output=destination)
+            results = run_configuration(
+                route, groups, args=args, sync=sync, output=destination,
+                group_shard=(args.group_shard_index, args.group_shard_count),
+            )
             results.update(split_sha256=split, batch_plan_sha256=plan)
             _write_json(destination / "timing.json", results)
             coverage[config_name] = {"state": "predicted"}

@@ -1,5 +1,6 @@
 """Pinned official GIFT-Eval inputs, saved-forecast scoring, and aggregation."""
 
+from contextlib import ExitStack
 import csv
 import hashlib
 from itertools import islice
@@ -11,7 +12,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from .benchmark import QUANTILES, Window
+from .benchmark import QUANTILES, Window, timing_summary
 
 GIFT_REVISION = "c81dada87a38be2eae3b01042944204c8f949acf"
 DATA_REVISION = "30841734ac5cfddbd0c3bad6d09d2b6b32becbb0"
@@ -96,9 +97,11 @@ def _key(window):
     return window.series_id, window.history.index[-1].isoformat()
 
 
-def _signature(dataset, configuration, batch_size):
+def _signature(dataset, configuration, batch_size, *, include_groups=False):
     split = hashlib.sha256(configuration.encode())
+    window_count = 0
     for entry in dataset.test_data.input:
+        window_count += 1
         origin = entry["start"] + len(entry["target"]) - 1
         fields = [str(entry["item_id"]), str(entry["start"]), str(origin), dataset.prediction_length]
         split.update(json.dumps(fields, separators=(",", ":")).encode())
@@ -106,7 +109,13 @@ def _signature(dataset, configuration, batch_size):
         split.update(np.asarray(entry["target"], dtype="<f8").tobytes())
     split_hash = split.hexdigest()
     plan = hashlib.sha256(f"{split_hash}:{batch_size}:{dataset.windows}:item-major-v1".encode())
-    return split_hash, plan.hexdigest()
+    signature = split_hash, plan.hexdigest()
+    if include_groups:
+        if window_count % dataset.windows:
+            raise ValueError("Official input count does not align with the window count")
+        items = window_count // dataset.windows
+        signature += ((items + batch_size - 1) // batch_size,)
+    return signature
 
 
 def batches(dataset, batch_size):
@@ -131,25 +140,29 @@ def group_loader(repository, data_root):
     return load
 
 
-def score_saved(dataset, path):
+def score_saved(dataset, *paths):
     """Score saved predictions against official labels, using strict key matching."""
     from gluonts.ev.metrics import MASE, MeanWeightedSumQuantileLoss
     from gluonts.model.evaluation import evaluate_forecasts
     from gluonts.model.forecast import QuantileForecast
     from gluonts.time_feature import get_seasonality
 
-    with path.open("rb") as stream:
+    if not paths:
+        raise ValueError("Supply one or more saved forecast files")
+    with ExitStack() as stack:
         offsets = {}
-        while True:
-            offset = stream.tell()
-            line = stream.readline()
-            if not line:
-                break
-            row = json.loads(line)
-            key = row["series_id"], row["origin"]
-            if key in offsets:
-                raise ValueError(f"Duplicate forecast key {key}")
-            offsets[key] = offset
+        for path in paths:
+            stream = stack.enter_context(path.open("rb"))
+            while True:
+                offset = stream.tell()
+                line = stream.readline()
+                if not line:
+                    break
+                row = json.loads(line)
+                key = row["series_id"], row["origin"]
+                if key in offsets:
+                    raise ValueError(f"Duplicate forecast key {key}")
+                offsets[key] = stream, offset
 
         def ordered():
             for entry in dataset.test_data.input:
@@ -157,7 +170,8 @@ def score_saved(dataset, path):
                 key = _key(window)
                 if key not in offsets:
                     raise ValueError(f"Missing official window forecast {key}")
-                stream.seek(offsets.pop(key))
+                stream, offset = offsets.pop(key)
+                stream.seek(offset)
                 row = json.loads(stream.readline())
                 start = entry["start"] + len(entry["target"])
                 times = pd.period_range(start, periods=window.horizon).to_timestamp()
@@ -195,6 +209,28 @@ def official_aggregate(repository, results):
     return output
 
 
+
+def _combine_shard_timing(parts, *, repeats, windows):
+    """Restore group-major, repeat-major replay order without averaging shard p95s."""
+    total = parts[0]["total_groups"]
+    groups = {}
+    for shard_index, part in enumerate(parts):
+        expected = list(range(shard_index, total, len(parts)))
+        blocks = part["warm_blocks_seconds"]
+        if part["total_groups"] != total or part["group_indices"] != expected:
+            raise ValueError("Timing shards disagree on the official series groups")
+        if len(blocks) != len(expected) * repeats or any(len(block) != windows for block in blocks):
+            raise ValueError("Timing shard does not cover every repeat and origin")
+        for position, group in enumerate(expected):
+            groups[group] = blocks[position * repeats:(position + 1) * repeats]
+    blocks = [block for group in range(total) for block in groups[group]]
+    return {
+        **timing_summary([elapsed for block in blocks for elapsed in block]),
+        "warm_blocks_seconds": blocks, "total_groups": total,
+        "first_batch_seconds_by_shard": [p["first_batch_seconds"] for p in parts],
+        "untimed_warmup_seconds": sum(p["untimed_warmup_seconds"] for p in parts),
+    }
+
 def main():
     """Run the official CPU scorer over a forecast directory."""
     import argparse
@@ -202,25 +238,47 @@ def main():
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("--gift-repo", required=True, type=Path)
     parser.add_argument("--data-root", required=True, type=Path)
-    parser.add_argument("--run", required=True, type=Path)
+    parser.add_argument("--run", required=True, type=Path, action="append",
+                        help="Repeat to score every group shard of the same arm together")
     args = parser.parse_args()
     repository = args.gift_repo.resolve()
     names = manifest(repository)
-    metadata = json.loads((args.run / "run.json").read_text())
+    runs = [(path, json.loads((path / "run.json").read_text())) for path in args.run]
+    runs.sort(key=lambda row: row[1].get("group_shard_index", 0))
+    metadata = runs[0][1].copy()
     if metadata["data_revision"] != DATA_REVISION:
         raise ValueError("The saved forecasts use a different dataset revision")
-    coverage = json.loads((args.run / "coverage.json").read_text())
+    count = metadata.get("group_shard_count", 1)
+    if [meta.get("group_shard_index", 0) for _, meta in runs] != list(range(count)):
+        raise ValueError("Supply every group shard exactly once")
+    variable = {"job_id", "initialization_seconds", "group_shard_index"}
+    settings = {k: v for k, v in metadata.items() if k not in variable}
+    if any({k: v for k, v in meta.items() if k not in variable} != settings for _, meta in runs):
+        raise ValueError("Group shards differ in recorded run settings")
+    coverage = [json.loads((path / "coverage.json").read_text()) for path, _ in runs]
     rows = {}
     for name in names:
-        if coverage.get(name, {}).get("state") != "predicted":
+        if not all(report.get(name, {}).get("state") == "predicted" for report in coverage):
             continue
-        location = args.run / name.replace("/", "__")
+        locations = [path / name.replace("/", "__") for path, _ in runs]
         data = load_dataset(repository, args.data_root.resolve(), name)
-        timing = json.loads((location / "timing.json").read_text())
-        expected = _signature(data, name, metadata["batch_size"])
-        if expected != (timing["split_sha256"], timing["batch_plan_sha256"]):
+        parts = [json.loads((location / "timing.json").read_text()) for location in locations]
+        split, plan, total = _signature(data, name, metadata["batch_size"], include_groups=True)
+        if any((split, plan) != (p["split_sha256"], p["batch_plan_sha256"]) for p in parts):
             raise ValueError(f"Scoring inputs or the batch plan differ for {name}")
-        rows[name] = {**timing, **score_saved(data, location / "forecasts.jsonl")}
+        if any("total_groups" in p and p["total_groups"] != total for p in parts):
+            raise ValueError(f"Timing group count differs from the official split for {name}")
+        timing = parts[0] if count == 1 else _combine_shard_timing(
+            parts, repeats=metadata["repeats"], windows=data.windows,
+        )
+        rows[name] = {
+            **timing, "split_sha256": split, "batch_plan_sha256": plan,
+            **score_saved(data, *(location / "forecasts.jsonl" for location in locations)),
+        }
+    if count > 1:
+        metadata["job_id"] = [meta["job_id"] for _, meta in runs]
+        metadata["initialization_seconds"] = [meta["initialization_seconds"] for _, meta in runs]
+        metadata.pop("group_shard_index", None)
     outcome = {"run": metadata, "coverage": len(rows), "configurations": rows}
     if len(rows) == len(names):
         outcome["official_aggregate"] = official_aggregate(repository, rows)

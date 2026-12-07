@@ -125,7 +125,7 @@ def merge_reports(repository, reports):
     if not reports:
         raise ValueError("Supply at least one scored shard")
     first = reports[0]["run"]
-    ignored = {"job_id", "initialization_seconds"}
+    ignored = {"job_id", "initialization_seconds", "group_shard_index", "group_shard_count"}
     settings = {k: v for k, v in first.items() if k not in ignored}
     rows, execution = {}, []
     for report in reports:

@@ -10,7 +10,7 @@ import pandas as pd
 
 from tfm_toolkit.tools.context.time_series_forecasting_context import ForecastContextBuilder
 from tfm_toolkit.tools.context.time_series_forecasting_context.gift_eval import (
-    _entry, batches, dataset_path, score_saved,
+    _combine_shard_timing, _entry, batches, dataset_path, score_saved,
 )
 
 
@@ -41,6 +41,20 @@ class OfficialWindowTests(unittest.TestCase):
                 expected = pd.period_range(start + 20, periods=3).to_timestamp()
                 self.assertEqual(result.query_keys.timestamp.tolist(), expected.tolist())
 
+    def test_group_shards_restore_timing_order_and_reject_gaps(self):
+        parts = [
+            {"total_groups": 3, "group_indices": [0, 2], "first_batch_seconds": 1,
+             "untimed_warmup_seconds": 3, "warm_blocks_seconds": [[1, 2], [3, 4], [9, 10], [11, 12]]},
+            {"total_groups": 3, "group_indices": [1], "first_batch_seconds": 2,
+             "untimed_warmup_seconds": 2, "warm_blocks_seconds": [[5, 6], [7, 8]]},
+        ]
+        timing = _combine_shard_timing(parts, repeats=2, windows=2)
+        self.assertEqual(timing["warm_blocks_seconds"], np.arange(1, 13).reshape(-1, 2).tolist())
+        self.assertEqual(timing["samples"], 12)
+        parts[1]["group_indices"] = [2]
+        with self.assertRaisesRegex(ValueError, "official series groups"):
+            _combine_shard_timing(parts, repeats=2, windows=2)
+
     @unittest.skipUnless(find_spec("gluonts"), "optional official scoring dependency")
     def test_official_scorer_matches_keys_after_reordering(self):
         from gluonts.dataset.split import split
@@ -65,6 +79,14 @@ class OfficialWindowTests(unittest.TestCase):
             file = Path(directory) / "forecasts.jsonl"
             file.write_text("\n".join(json.dumps(record) for record in reversed(records)) + "\n")
             self.assertEqual(score_saved(dataset, file), {"mase": 0.0, "crps": 0.0})
+            other = Path(directory) / "other.jsonl"
+            file.write_text("\n".join(json.dumps(record) for record in records[::2]) + "\n")
+            other.write_text("\n".join(json.dumps(record) for record in records[1::2]) + "\n")
+            self.assertEqual(score_saved(dataset, other, file), {"mase": 0.0, "crps": 0.0})
+            with self.assertRaisesRegex(ValueError, "Duplicate forecast key"):
+                score_saved(dataset, file, file)
+            with self.assertRaisesRegex(ValueError, "Missing official window forecast"):
+                score_saved(dataset, file)
             records[0]["timestamps"].reverse()
             file.write_text("\n".join(json.dumps(record) for record in records) + "\n")
             with self.assertRaisesRegex(ValueError, "timestamps differ"):
