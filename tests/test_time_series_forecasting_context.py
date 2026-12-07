@@ -136,3 +136,32 @@ class ForecastReplayTests(unittest.TestCase):
             assert_frame_equal(actual.X_context, expected.X_context.loc[kept].reset_index(drop=True))
             assert_frame_equal(actual.context_keys, expected.context_keys.loc[kept].reset_index(drop=True))
             assert_series_equal(actual.y_context, expected.y_context.loc[kept].reset_index(drop=True))
+
+    def test_causilo_residency_refits_new_labels_and_preserves_callback(self):
+        from unittest.mock import Mock
+        from tfm_toolkit.tools.context.time_series_forecasting_context.provider_arms import CausiloBackend
+
+        class Estimator:
+            def fit(self, context, labels):
+                self.level = float(labels.iloc[-1])
+                return self
+
+            def predict(self, query, output_type, quantiles=None):
+                if output_type == "quantiles":
+                    return np.full((len(query), len(quantiles)), self.level)
+                return np.full(len(query), self.level)
+
+        retained = CausiloBackend("fixture", device="cpu", seed=42, reuse_weights=True)
+        direct = CausiloBackend("fixture", device="cpu", seed=42, reuse_weights=False)
+        retained._new_estimator = Mock(side_effect=Estimator)
+        direct._new_estimator = Mock(side_effect=Estimator)
+        context = pd.DataFrame({"lag_0": [1, 2]})
+        callback = retained.prepare_quantiles(context, pd.Series([0, 99]), (.1, .5, .9))
+        for value in (5, 3):
+            labels = pd.Series([0, value])
+            expected = direct.forecast_quantiles(context, labels, context, (.1, .5, .9))
+            actual = retained.forecast_quantiles(context, labels, context, (.1, .5, .9))
+            np.testing.assert_array_equal(actual, expected)
+            np.testing.assert_array_equal(callback(context), np.full((3, 2), 99))
+        self.assertEqual(retained._new_estimator.call_count, 2)
+        self.assertEqual(direct._new_estimator.call_count, 2)

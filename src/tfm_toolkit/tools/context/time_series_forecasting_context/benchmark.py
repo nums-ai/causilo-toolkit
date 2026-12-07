@@ -47,6 +47,8 @@ class Reduction:
 
     def forecast(self, batch):
         forecasts = []
+        refit_forecast = getattr(self.backend, "forecast_quantiles", None)
+        quantile_prepare = getattr(self.backend, "prepare_quantiles", None)
         for window in batch:
             builder = self.builders.get(window.series_id)
             if builder is None:
@@ -64,8 +66,11 @@ class Reduction:
                 history, cutoff=history.index[-1], horizon=window.horizon,
                 freq=window.freq, series_id=window.series_id,
             )
-            quantile_prepare = getattr(self.backend, "prepare_quantiles", None)
-            if quantile_prepare is not None:
+            if refit_forecast is not None:
+                predictions = np.asarray(refit_forecast(
+                    context.X_context, context.y_context, context.X_query, QUANTILES,
+                ), dtype=float)
+            elif quantile_prepare is not None:
                 predict = quantile_prepare(context.X_context, context.y_context, QUANTILES)
                 predictions = np.asarray(predict(context.X_query), dtype=float)
             else:

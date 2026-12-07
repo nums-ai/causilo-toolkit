@@ -55,8 +55,10 @@ the row's origin. Query rows use the lags at the cutoff and future timestamps
 generated from the declared frequency. Series and timestamp keys are
 separate from the model features.
 
-Reuse applies to toolkit lag and calendar arrays. Each fit still prepares the
-backend with all selected rows. The builder validates the observed prefix before
+The builder reuses toolkit lag and calendar arrays. In the Causilo benchmark,
+the reuse arm also keeps loaded checkpoint weights resident through the
+estimator's public refit API. Each fit replaces the labeled context with all
+selected rows. The no-reuse arm uses a fresh estimator for each fit. The builder validates the observed prefix before
 reusing it and rebuilds after a revision or a shorter cutoff. Set `reuse=False`
 for the matched control.
 

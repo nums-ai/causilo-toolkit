@@ -76,18 +76,37 @@ def kumo_checkpoint():
 class CausiloBackend:
     """Local Causilo 1.5 regression with the vendor's native quantiles."""
 
-    def __init__(self, checkpoint, *, device, seed):
+    def __init__(self, checkpoint, *, device, seed, reuse_weights=False):
         self.checkpoint = checkpoint
         self.device = device
         self.seed = seed
+        self.reuse_weights = reuse_weights
+        self._resident = None
 
-    def _fit(self, X_context, y_context):
+    def _new_estimator(self):
         from causilo import CausiloRegressor
 
         return CausiloRegressor(
             model_version="1.5", checkpoint_path=self.checkpoint,
             device=self.device, random_state=self.seed,
-        ).fit(X_context, y_context)
+        )
+
+    def _fit(self, X_context, y_context):
+        return self._new_estimator().fit(X_context, y_context)
+
+    def forecast_quantiles(self, X_context, y_context, X_query, quantiles):
+        """Refit each context while optionally retaining the loaded network.
+
+        The pinned estimator's public fit replaces its previous context. This
+        synchronous path never returns a callback bound to a mutable refit.
+        """
+        model = self._resident if self.reuse_weights else None
+        if model is None:
+            model = self._new_estimator()
+            if self.reuse_weights:
+                self._resident = model
+        model.fit(X_context, y_context)
+        return np.asarray(model.predict(X_query, output_type="quantiles", quantiles=list(quantiles))).T
 
     def prepare(self, X_context, y_context):
         model = self._fit(X_context, y_context)

@@ -58,7 +58,9 @@ def arm_factory(args):
                 digest.update(chunk)
         if digest.hexdigest() != CAUSILO_SHA256:
             raise RuntimeError("Unexpected Causilo regression checkpoint SHA-256")
-        make_backend = lambda: provider_arms.CausiloBackend(weights, device=args.device, seed=args.seed)
+        make_backend = lambda: provider_arms.CausiloBackend(
+            weights, device=args.device, seed=args.seed, reuse_weights=args.reuse,
+        )
         identity = {
             "package_version": CAUSILO_VERSION, "code_revision": code_revision,
             "revision": CAUSILO_REVISION, "sha256": CAUSILO_SHA256,
@@ -120,10 +122,13 @@ def runtime_metadata(args, identity):
         revision = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], text=True, cwd=Path(__file__).resolve().parent,
         ).strip()
+    reuse_kind = "none"
+    if args.reuse:
+        reuse_kind = "toolkit_lag_and_calendar"
+        if args.arm == "causilo":
+            reuse_kind += "+resident_model_weights"
     return {
-        "arm": args.arm, "reuse": args.reuse, "reuse_kind": (
-            "toolkit_lag_and_calendar" if args.reuse else "none"
-        ),
+        "arm": args.arm, "reuse": args.reuse, "reuse_kind": reuse_kind,
         "device": torch.cuda.get_device_name() if args.device == "cuda" else platform.processor(),
         "device_type": args.device, "cpu_model": _cpu_model(), "python": platform.python_version(),
         "pandas": version("pandas"), "numpy": version("numpy"), "torch": torch.__version__,
