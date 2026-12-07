@@ -44,6 +44,8 @@ def evaluate_cohort(ledger, root):
                 if "mapie_default_asymmetric" in values:
                     arms["mapie_default_asymmetric"] = values["mapie_default_asymmetric"]
                 for arm, measurements in arms.items():
+                    if "rejected" in measurements:
+                        continue
                     dataset_values[(entry["backend"], route, arm, entry["regime"], entry["dataset"])].append(measurements)
         except (ValueError, OSError) as error:
             record.update(status="rejected", reason=str(error))

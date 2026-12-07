@@ -2,6 +2,7 @@ import unittest
 import json
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
@@ -15,7 +16,8 @@ class IntervalTests(unittest.TestCase):
     def setUp(self):
         self.X = pd.DataFrame({"x": np.arange(100)}, index=np.arange(100))
         self.y = pd.Series(np.arange(100), index=self.X.index, dtype=float)
-        self.predictor = Predictor(backend=ContextMean()).fit(self.X.iloc[:10], self.y.iloc[:10])
+        proper = pd.DataFrame({"x":np.arange(-10,0)}, index=np.arange(-10,0))
+        self.predictor = Predictor(backend=ContextMean()).fit(proper, pd.Series(np.arange(10),index=proper.index))
 
     def test_order_statistic_and_insufficient_support(self):
         self.assertEqual(conformal_radius(np.arange(1, 10)), 9)
@@ -25,7 +27,8 @@ class IntervalTests(unittest.TestCase):
                 conformal_radius(values)
 
     def test_point_intervals_preserve_order_and_duplicate_indices(self):
-        tool = RegressionIntervals(self.predictor).calibrate(self.X, self.y)
+        with patch.object(self.predictor,"fit",side_effect=AssertionError("Calibration must not refit")):
+            tool = RegressionIntervals(self.predictor).calibrate(self.X, self.y)
         query = self.X.iloc[[8, 2, 8]]
         result = tool.predict(query)
         self.assertEqual(result.index.tolist(), [8, 2, 8])
@@ -154,6 +157,23 @@ class IntervalTests(unittest.TestCase):
             arm = next(r for r in result["aggregate_metrics"] if r["arm"]=="tool")
             self.assertEqual(arm["datasets"],2)
             self.assertEqual(arm["scaled_width"],6.)
+
+    def test_cqr_arms_reject_crossing_independently(self):
+        try:
+            import mapie
+        except ImportError:
+            self.skipTest("Install MAPIE 1.6.0 for CQR comparator checks.")
+        from tfm_toolkit.tools.decision.regression_prediction_intervals.benchmark import evaluate
+        cases = [([0.]*90+[-9.]*10, 2.5, False, True),
+                 ([0.]*91+[-9.]*5+[9.]*4, 8., True, False)]
+        for labels, query_radius, symmetric_rejected, asymmetric_rejected in cases:
+            frame = pd.DataFrame({"partition":["proper_train"]*10+["calibration"]*100+["test"]*10,
+                                  "y":[0.]*10+labels+[0.]*10, "prediction":0.,
+                                  "lower":[-10.]*110+[-query_radius]*10,
+                                  "upper":[10.]*110+[query_radius]*10})
+            result = evaluate(frame)["results"]["cqr"]
+            self.assertEqual("rejected" in result["tool"],symmetric_rejected)
+            self.assertEqual("rejected" in result["mapie_default_asymmetric"],asymmetric_rejected)
 
 
 if __name__ == "__main__":

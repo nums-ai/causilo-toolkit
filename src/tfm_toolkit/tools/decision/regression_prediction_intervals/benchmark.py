@@ -18,6 +18,13 @@ from . import RegressionIntervals, conformal_radius
 
 
 def metrics(y, bands, scale):
+    y, bands = np.asarray(y, dtype=float), np.asarray(bands, dtype=float)
+    if y.ndim != 1 or not len(y) or bands.shape != (len(y), 2):
+        raise ValueError("Scoring requires nonempty labels and one lower/upper pair per row.")
+    if not np.isfinite(y).all() or not np.isfinite(bands).all() or not np.isfinite(scale) or scale <= 0:
+        raise ValueError("Scoring requires finite values and positive scale.")
+    if np.any(bands[:, 0] > bands[:, 1]):
+        raise ValueError("Cannot score crossed or empty intervals.")
     lower, upper = bands[:, 0], bands[:, 1]
     below, above = y < lower, y > upper
     width = upper - lower
@@ -91,16 +98,23 @@ def evaluate(frame):
     cal, test = parts["calibration"], parts["test"]
     y = test.y.to_numpy(float)
     results = {}
+    def score_or_reject(bands):
+        try:
+            return metrics(y, bands, scale)
+        except ValueError as error:
+            return {"rejected": str(error)}
+
     for route in ("point", "cqr"):
         if route == "cqr" and not {"lower", "upper"} <= set(frame.columns):
             continue
         quantiles = None if route == "point" else lambda X: X[["lower", "upper"]]
+        bands = None
         try:
             tool = RegressionIntervals(Points(), quantiles=quantiles).calibrate(cal, cal.y)
             bands = tool.predict(test).to_numpy()
+            own = metrics(y, bands, scale)
         except ValueError as error:
-            results[route] = {"rejected": str(error)}
-            continue
+            own = {"rejected": str(error)}
         if route == "point":
             baseline = SplitConformalRegressor(Frozen(), confidence_level=0.9, prefit=True)
         else:
@@ -109,12 +123,13 @@ def evaluate(frame):
         baseline.conformalize(cal, cal.y.to_numpy())
         _, reference = baseline.predict_interval(test, **({"symmetric_correction": True} if route == "cqr" else {}))
         reference = reference[:, :, 0]
-        np.testing.assert_allclose(bands, reference, atol=1e-12, rtol=1e-12)
-        own, ref = metrics(y, bands, scale), metrics(y, reference, scale)
-        results[route] = {"tool": own, "mapie": ref,
-                          "max_absolute_bound_delta": float(np.max(np.abs(bands-reference))),
-                          "width_improvement_fraction": 1 - own["scaled_width"] / ref["scaled_width"] if ref["scaled_width"] else None,
-                          "score_improvement_fraction": 1 - own["scaled_interval_score"] / ref["scaled_interval_score"] if ref["scaled_interval_score"] else None}
+        ref = score_or_reject(reference)
+        results[route] = {"tool": own, "mapie": ref}
+        if "rejected" not in own and "rejected" not in ref:
+            np.testing.assert_allclose(bands, reference, atol=1e-12, rtol=1e-12)
+            results[route].update({"max_absolute_bound_delta": float(np.max(np.abs(bands-reference))),
+                                  "width_improvement_fraction": 1 - own["scaled_width"] / ref["scaled_width"] if ref["scaled_width"] else None,
+                                  "score_improvement_fraction": 1 - own["scaled_interval_score"] / ref["scaled_interval_score"] if ref["scaled_interval_score"] else None})
         if route == "cqr":
             results[route]["central_estimator"] = "native median" if "median" in frame else "frozen point; native median not separately saved; center does not affect interval bounds"
             _, asymmetric = baseline.predict_interval(test)
@@ -123,7 +138,7 @@ def evaluate(frame):
             independent = np.column_stack((test.lower.to_numpy()-lower_radius,
                                            test.upper.to_numpy()+upper_radius))
             np.testing.assert_allclose(independent, asymmetric[:, :, 0], atol=1e-12, rtol=1e-12)
-            results[route]["mapie_default_asymmetric"] = metrics(y, asymmetric[:, :, 0], scale)
+            results[route]["mapie_default_asymmetric"] = score_or_reject(asymmetric[:, :, 0])
     if {"lower", "upper"} <= set(frame.columns):
         results["raw_native"] = metrics(y, test[["lower", "upper"]].to_numpy(), scale)
         # Prespecified uncertainty route: frozen native width, floor from proper
@@ -147,6 +162,23 @@ def evaluate(frame):
         routes.update({"cqr": (True, False), "native_scaled_point": (False, True),
                        "native_scaled_cqr": (True, True)})
     slice_reports = {}
+    def report_slices(bands):
+        slices = {}
+        variables = {"predicted_range": (parts["proper_train"].prediction, test.prediction)}
+        if "lower" in frame:
+            variables["native_scale"] = (parts["proper_train"].upper-parts["proper_train"].lower,
+                                         test.upper-test.lower)
+        for name, (proper_values, query_values) in variables.items():
+            cutpoints = np.quantile(proper_values, [.25,.5,.75])
+            bins = np.searchsorted(cutpoints, query_values, side="right")
+            slices[name] = {"proper_train_cutpoints": cutpoints.tolist(), "quartiles": []}
+            for quartile in range(4):
+                mask = bins == quartile
+                slices[name]["quartiles"].append({"quartile": quartile+1,
+                    **(metrics(y[mask], bands[mask], scale) if mask.any() else {"rows": 0}),
+                    "gate_status": "not_audited: independent-unit metadata required"})
+        return slices
+
     for route, (native, scaled) in routes.items():
         low_cal = cal.lower.to_numpy() if native else cal.prediction.to_numpy()
         high_cal = cal.upper.to_numpy() if native else cal.prediction.to_numpy()
@@ -166,21 +198,20 @@ def evaluate(frame):
             grid[route].append({"nominal": coverage, **metrics(y, bands, scale)})
             if coverage == .9:
                 nominal_bands = bands
-        slices = {}
-        if nominal_bands is not None:
-            variables = {"predicted_range": (parts["proper_train"].prediction, test.prediction)}
-            if "lower" in frame:
-                variables["native_scale"] = (parts["proper_train"].upper-parts["proper_train"].lower,
-                                               test.upper-test.lower)
-            for name, (proper_values, query_values) in variables.items():
-                cutpoints = np.quantile(proper_values, [.25,.5,.75])
-                bins = np.searchsorted(cutpoints, query_values, side="right")
-                slices[name] = {"proper_train_cutpoints": cutpoints.tolist(), "quartiles": []}
-                for quartile in range(4):
-                    mask = bins == quartile
-                    slices[name]["quartiles"].append({"quartile": quartile+1, **(metrics(y[mask], nominal_bands[mask], scale) if mask.any() else {"rows": 0}),
-                        "gate_status": "not_audited: independent-unit metadata required"})
-        slice_reports[route] = slices
+        slice_reports[route] = report_slices(nominal_bands) if nominal_bands is not None else {}
+    if "lower" in frame:
+        route = "mapie_default_asymmetric_cqr"
+        grid[route] = []
+        slice_reports[route] = {}
+        for coverage in (.8, .85, .875, .9, .925, .95):
+            lower_radius = conformal_radius(cal.lower.to_numpy()-cal.y.to_numpy(), (1+coverage)/2)
+            upper_radius = conformal_radius(cal.y.to_numpy()-cal.upper.to_numpy(), (1+coverage)/2)
+            bands = np.column_stack((test.lower.to_numpy()-lower_radius, test.upper.to_numpy()+upper_radius))
+            measurements = score_or_reject(bands)
+            grid[route].append({"nominal": coverage, **measurements})
+            if coverage == .9 and "rejected" not in measurements:
+                slice_reports[route] = report_slices(bands)
+        slice_reports["raw_native"] = report_slices(test[["lower", "upper"]].to_numpy())
     return {"scale": scale, "scale_policy": "proper-train IQR; if <1e-12 std; if <1e-12 one", "results": results,
             "diagnostic_operating_grid": grid, "slices": slice_reports,
             "matched_coverage_width_diagnostic": {k: matched_width(v) for k,v in grid.items()},
