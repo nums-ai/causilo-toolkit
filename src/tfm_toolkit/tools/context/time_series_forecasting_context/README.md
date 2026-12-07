@@ -183,3 +183,33 @@ CPU scorer with repeated `--run` arguments. It validates that every official
 window appears exactly once and restores replay timings in official group
 order before computing p95. Use separate CPU scoring invocations for separate
 sets of configurations, then merge their scored reports.
+
+### Portable Studio pilot
+
+The [managed batch script](studio_native_causilo.sbatch) fetches the exact
+toolkit commit on the assigned worker. It uses the registered runtime when
+available and otherwise bootstraps pinned CUDA PyTorch into job scratch.
+The pilot stages only its pinned Arrow inputs and the selected model's public
+regression checkpoint. Staging and verification happen before timing.
+
+On the linked Studio submission host, from a checkout of the published
+commit, render and preview a Kumo pilot:
+
+```sh
+revision=$(git rev-parse HEAD)
+sed -e "s/REPLACE_WITH_TOOLKIT_COMMIT/$revision/" \
+    -e 's/^pilot_arm=causilo$/pilot_arm=kumo/' \
+    -e 's/tfm-causilo-portable/tfm-kumo-portable/' \
+    src/tfm_toolkit/tools/context/time_series_forecasting_context/studio_native_causilo.sbatch \
+    > /tmp/tfm-kumo-pilot.sbatch
+source /opt/gpu-studio/use.sh
+studio submit --dry-run /tmp/tfm-kumo-pilot.sbatch
+squeue --me
+studio submit /tmp/tfm-kumo-pilot.sbatch
+```
+
+Omit the two Kumo substitutions for Causilo. Both arms of a model run
+sequentially on the same GPU and store their score reports in the Studio
+result lease. The Causilo pilot covers saugeen daily. The Kumo pilot also
+checks the 900-step bizitobs application configuration. Full evaluation uses
+the sharding and scoring steps above.
