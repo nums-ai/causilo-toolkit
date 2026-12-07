@@ -129,6 +129,27 @@ returned request with `nums status` and `nums logs`. The smoke uses generated
 regression, binary and multiclass workloads. The pilot runs one official binary
 split and recomputes each arm's test loss from retained prediction evidence.
 
+### Full NUMS Pool benchmark
+
+After checking the pilot's real model outputs and verified held-out report,
+preview the eight-GPU single-node run. Keep the prepared checkpoint input for
+Causilo. For Kumo, select `nums-studio-kumo.yaml` and pass `kumo full`.
+For TabPFN, use a copy of the model manifest with the approved checkpoint
+mounted read-only and provide its exact in-job path as
+`TABPFN_GFI_CHECKPOINT`.
+
+```sh
+tool=src/tfm_toolkit/tools/interpretation/global_feature_importance
+nums submit --target pool --gpus 8 --manifest "$tool/nums-studio.yaml" --dry-run -- env GFI_GIT_COMMIT="$(git rev-parse HEAD)" bash "$tool/studio-pilot.sh" causilo full
+```
+
+Check the pinned environment and checkpoint in the preview. The full mode
+assigns disjoint official splits to the eight visible GPUs and saves each
+split, per-shard logs and a verified aggregate report under the result mount.
+A successful process exit alone does not establish benchmark coverage or
+acceptance. Inspect the report for missing or failed splits and every
+comparison threshold.
+
 ### Measured results
 
 The CPU run at `a779c1e405a070d8029bcbfabcc3b4150bbd0b01` completed all
