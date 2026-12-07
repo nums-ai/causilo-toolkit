@@ -95,7 +95,7 @@ def run_fixture(seed: int, correlated: bool, *, baselines: bool = False) -> dict
 
         for name, rank, options in (
             ("permutation", rank_permutation, {"repeats": 32}),
-            ("sage", rank_sage, {"background": donors}),
+            ("sage", rank_sage, {"background": donors, "row_loss": lambda y, p: (y - p) ** 2}),
         ):
             start = perf_counter()
             scores = rank(predict, X, y, groups, mse, seed=seed, **options)
