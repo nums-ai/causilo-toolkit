@@ -25,6 +25,7 @@ from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.fev_workflow import
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.official import windows_from_test_data
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.model_workload import run_model_workload
 
+preflight = len(sys.argv) > 3 and sys.argv[3] == "--preflight"
 payload = json.loads(Path(sys.argv[1]).read_text())
 
 
@@ -42,7 +43,7 @@ def dependency(name):
 
 builder_module = dependency("context")
 providers = dependency("providers")
-if not torch.cuda.is_available() or version("fev") != "0.10.0":
+if (not preflight and not torch.cuda.is_available()) or version("fev") != "0.10.0":
     raise RuntimeError("This run requires Studio CUDA and FEV 0.10.0.")
 direct = json.loads(distribution("causilo").read_text("direct_url.json") or "{}")
 if direct.get("vcs_info", {}).get("commit_id") != "9507adc1a700b8f39a80355f7e18be3eb232b85c":
@@ -59,7 +60,8 @@ if digest.hexdigest() != "0f4e40f1ca671dd5d85cbb159e7e638606274f02bc73cdf861265a
 
 seed = 42
 torch.manual_seed(seed)
-torch.cuda.manual_seed_all(seed)
+if not preflight:
+    torch.cuda.manual_seed_all(seed)
 torch.set_num_threads(4)
 levels = tuple(i / 10 for i in range(1, 10))
 dependencies = {name: {k: v for k, v in record.items() if k != "source_base64"}
@@ -106,6 +108,14 @@ with tempfile.TemporaryDirectory() as scratch:
         return {"squared_error_sum": sum((a-b)**2 for a,b in zip(window.targets, prediction.point) if a is not None)}
     Path("/results/native-windows.json").write_text(json.dumps(
         {"schema": 1, "windows": [asdict(w) for w in official_factory()[0]]}, allow_nan=False) + "\n")
+    if preflight:
+        Path("/results/native-preflight.json").write_text(json.dumps(dict(
+            scope="CPU Studio runtime preflight; no forecasts computed", forecast_calls=0,
+            toolkit_commit=payload["toolkit_commit"], dependencies=dependencies, runtime=runtime,
+            official_fev_windows_exact=True, windows=5, horizon=2,
+            checkpoint_sha256=digest.hexdigest()), indent=2) + "\n")
+        print("CPU preflight passed; exact official/FEV windows and imports verified", flush=True)
+        sys.exit(0)
     report = run_model_workload(official_factory, fev_factory,
         forecasts=[configured(rows) for rows in (4,8,16)], changed_forecast=configured(24),
         output_root=Path("/results/native-forecast-cache"), repetitions=5,
