@@ -3,6 +3,9 @@
 Status: Implemented probability contract and planted fixtures. Full adoption
 benchmark and independent real-error audit pending. No improvement claim.
 
+See [POOL_EXECUTION.md](POOL_EXECUTION.md) for the metadata probe status and
+requirements for the planned Pool matrix runner.
+
 ## User workflow
 
 - **When to use** — You have a single-label classification table, stable source
