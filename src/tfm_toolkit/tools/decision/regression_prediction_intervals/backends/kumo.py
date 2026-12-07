@@ -4,9 +4,24 @@ import hashlib
 import os
 from importlib.metadata import version
 from pathlib import Path
+from numbers import Real
 
 import numpy as np
 import pandas as pd
+
+
+def _quantile_levels(levels):
+    try:
+        levels = list(levels)
+    except TypeError as error:
+        raise ValueError("Quantile levels must be a sorted nonempty sequence.") from error
+    if (not levels or any(isinstance(p, (bool, np.bool_)) or not isinstance(p, Real)
+                          or not np.isfinite(p) or not .001 <= p <= .999 for p in levels)
+            or any(a >= b for a, b in zip(levels, levels[1:]))):
+        raise ValueError("Quantile levels must be sorted unique finite probabilities within .001.. .999.")
+    if any(float(p) != round(float(p)*1000)/1000 for p in levels):
+        raise ValueError("Kumo quantile levels must lie exactly on the 1/1000 native grid.")
+    return [float(p) for p in levels]
 
 CHECKPOINT_REVISION = "3c3e10bbdb590ace29e7026847f92db3c603096d"
 SMALL_CHECKPOINT_SHA256 = "fc672f536501d64356036050ac2acea7e46927f7b9ad38366abe048f88e7d423"
@@ -130,3 +145,27 @@ class KumoCapture:
 
     def quantiles(self, X_query):
         return self.native(X_query)[["lower", "upper"]]
+
+    def quantile_levels(self, X_query, levels):
+        """Extract requested q001..q999 levels from one native inference.
+
+        Validate requested outputs only; a full-grid calibration request checks
+        all 999 levels. Real-backend cross-call coherence is checked separately.
+        """
+        levels = _quantile_levels(levels)
+        rows = self._queries(X_query)
+        if rows.empty:
+            return pd.DataFrame(index=rows.index, columns=levels, dtype=float)
+        with self._torch.inference_mode():
+            output = self.model.predict(self._table(rows))
+            try:
+                values = np.column_stack([
+                    output[f"q{round(p*1000):03d}"].numerical.detach().cpu().numpy().reshape(-1)
+                    for p in levels])
+            except KeyError as error:
+                raise ValueError("Kumo omitted a requested native quantile.") from error
+        if (values.shape != (len(rows), len(levels)) or not np.issubdtype(values.dtype, np.number)
+                or not np.isrealobj(values) or not np.isfinite(values).all()
+                or np.any(values[:, 1:] < values[:, :-1])):
+            raise ValueError("Kumo returned invalid requested native quantiles.")
+        return pd.DataFrame(values, columns=levels, index=rows.index)

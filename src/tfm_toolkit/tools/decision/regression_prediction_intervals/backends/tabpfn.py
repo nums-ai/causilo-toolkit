@@ -3,9 +3,22 @@
 import hashlib
 from importlib.metadata import version
 from pathlib import Path
+from numbers import Real
 
 import numpy as np
 import pandas as pd
+
+
+def _quantile_levels(levels):
+    try:
+        levels = list(levels)
+    except TypeError as error:
+        raise ValueError("Quantile levels must be a sorted nonempty sequence.") from error
+    if (not levels or any(isinstance(p, (bool, np.bool_)) or not isinstance(p, Real)
+                          or not np.isfinite(p) or not .001 <= p <= .999 for p in levels)
+            or any(a >= b for a, b in zip(levels, levels[1:]))):
+        raise ValueError("Quantile levels must be sorted unique finite probabilities within .001.. .999.")
+    return [float(p) for p in levels]
 
 CHECKPOINT_REVISION = "06bf2ba35c80a92a3b9abb436b99cf49e7a0365e"
 CHECKPOINT_SHA256 = "ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3"
@@ -103,3 +116,23 @@ class TabPFNCapture:
 
     def quantiles(self, X_query):
         return self.native(X_query)[["lower", "upper"]]
+
+    def quantile_levels(self, X_query, levels):
+        """Request native quantiles with one model call and numeric level columns.
+
+        Checks requested values only; full-grid/pair coherence on the real
+        backend remains a separate validation requirement.
+        """
+        levels = _quantile_levels(levels)
+        rows = self._queries(X_query)
+        if rows.empty:
+            return pd.DataFrame(index=rows.index, columns=levels, dtype=float)
+        raw = self.model.predict(rows, output_type="quantiles", quantiles=levels)
+        if (not isinstance(raw, (list, tuple)) or len(raw) != len(levels)
+                or any(np.asarray(column).shape != (len(rows),) for column in raw)):
+            raise ValueError("TabPFN returned invalid requested native quantile shapes.")
+        values = np.column_stack(raw)
+        if (not np.issubdtype(values.dtype, np.number) or not np.isrealobj(values)
+                or not np.isfinite(values).all() or np.any(values[:, 1:] < values[:, :-1])):
+            raise ValueError("TabPFN returned invalid requested native quantiles.")
+        return pd.DataFrame(values, columns=levels, index=rows.index)
