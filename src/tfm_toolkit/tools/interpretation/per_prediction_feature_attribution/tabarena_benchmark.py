@@ -60,6 +60,70 @@ def reference(predict, background, query, batch_size, *, expected_prediction=Non
     return None, history
 
 
+SCHEDULE_VERSION = "interleaved_rounds_v1"
+SCHEDULE_POLICY = {
+    "version": SCHEDULE_VERSION,
+    "rule": "all_fresh_request_warmups_then_seeded_interleaved_rounds",
+    "attribution_seed": "42+repeat; warmup=42",
+    "scheduling_seed": "42+query_position",
+    "failure_policy": "disable_point_after_first_failure; retain_other_points",
+    "ordinal_scope": "planned_warmups_then_round_positions; failures_leave_gaps",
+}
+
+
+def request_schedule(n_features, budgets, repeats, *, seed=42):
+    """Predeclare a reproducible ordering without changing estimator seeds."""
+    points, excluded = [], []
+    for method in ("permutation", "no_reuse", "shap", "shapiq"):
+        for budget in budgets:
+            point = {"method": method, "budget": budget}
+            if method in ("permutation", "no_reuse") and budget < 2 * (n_features + 1):
+                excluded.append(point)
+            else:
+                points.append(point)
+    rng = np.random.default_rng(seed)
+    return {"version": SCHEDULE_VERSION, "seed": seed, "points": points,
+            "excluded_points": excluded,
+            "warmup_order": rng.permutation(len(points)).tolist(),
+            "rounds": [rng.permutation(len(points)).tolist() for _ in range(repeats)]}
+
+
+def _request(prepared, original_scalar, donors, query, point, batch_size, seed, prediction, receipt):
+    """Identical fresh request and accounting for both warmup and timed phases."""
+    initial_requests, initial_rows = prepared.requests, prepared.scored_rows
+    receipt.update(status="started", binding_ms=None, binding_requests=None, binding_scored_rows=None,
+                   game_requests=None, game_scored_rows=None, attribution_ms=None)
+    phase, request_end = "binding", None
+    start = perf_counter()
+    try:
+        scalar = prepared.scalar_for(query)
+        if scalar.class_index != original_scalar.class_index:
+            raise ValueError("Class binding changed between warm requests.")
+        receipt.update(binding_ms=(perf_counter() - start) * 1000,
+                       binding_requests=prepared.requests - initial_requests,
+                       binding_scored_rows=prepared.scored_rows - initial_rows)
+        phase = "attribution"
+        values, baseline, requests, rows, elapsed = run_method(
+            scalar, donors, query, point["method"], point["budget"], batch_size, seed,
+            expected_prediction=prediction)
+        request_end = perf_counter()
+        if not np.isfinite(values).all():
+            raise ValueError("Nonfinite attribution")
+        receipt.update(status="completed", game_requests=requests, game_scored_rows=rows,
+                       attribution_ms=elapsed * 1000)
+        return values, baseline
+    except BaseException as error:
+        receipt.update(status="failed", failure_phase=phase, reason=f"{type(error).__name__}: {error}")
+        raise
+    finally:
+        receipt.update(requests=prepared.requests - initial_requests,
+                       scored_rows=prepared.scored_rows - initial_rows,
+                       elapsed_ms=((request_end if request_end is not None else perf_counter()) - start) * 1000)
+        if receipt["binding_ms"] is None:
+            receipt.update(binding_ms=receipt["elapsed_ms"], binding_requests=receipt["requests"],
+                           binding_scored_rows=receipt["scored_rows"])
+
+
 def _event(journal, kind, data):
     if journal is not None:
         journal.append(kind, data)
@@ -145,6 +209,10 @@ def run_dataset(row, args, payload, *, journal=None):
                             "reference_converged": expected is not None,
                             "coalition_values": list(oracle.coalition_values) if n <= 10 else None,
                             "oracle_values": expected.tolist() if expected is not None else None}
+            schedule = None if getattr(args, "oracle_only", False) else request_schedule(
+                n, budgets, args.repeats, seed=42 + position)
+            query_record["request_schedule"] = (schedule if schedule is not None else
+                                                 {"version": SCHEDULE_VERSION, "timings_skipped": True})
             payload["queries"].append(query_record)
             _event(journal, "query", query_record)
             if getattr(args, "oracle_only", False):
@@ -153,71 +221,64 @@ def run_dataset(row, args, payload, *, journal=None):
                                                   "queries_completed": status["queries_completed"]})
                 save(Path(args.output), payload)
                 continue
-            for method in ("permutation", "no_reuse", "shap", "shapiq"):
-                for budget in budgets:
-                    if method in ("permutation", "no_reuse") and budget < 2 * (n + 1):
-                        payload["method_failures"].append({"dataset": row["dataset_name"],
-                            "query": position, "method": method, "budget": budget,
-                            "reason": "budget_below_one_complete_path"})
-                        _event(journal, "failure", payload["method_failures"][-1])
+            for point in schedule["excluded_points"]:
+                failure = {"dataset": row["dataset_name"], "query": position, **point,
+                           "reason": "budget_below_one_complete_path", "phase": "eligibility",
+                           "repeat": None, "schedule_version": SCHEDULE_VERSION}
+                payload["method_failures"].append(failure)
+                _event(journal, "failure", failure)
+            disabled = set()
+            points = schedule["points"]
+            for ordinal, index in enumerate(schedule["warmup_order"]):
+                point = points[index]
+                warmup = {"dataset": row["dataset_name"], "backend": args.backend, "query": position,
+                          **point, "seed": 42, "repeat": None, "phase": "warmup",
+                          "point_index": index, "schedule_version": SCHEDULE_VERSION,
+                          "schedule_ordinal": ordinal}
+                try:
+                    _request(prepared, scalar, donors, query, point, args.batch_size, 42, prediction, warmup)
+                except BaseException as error:
+                    disabled.add(index)
+                    failure = {"dataset": row["dataset_name"], "query": position, **point,
+                               "phase": "warmup", "repeat": None, "point_index": index,
+                               "schedule_version": SCHEDULE_VERSION, "schedule_ordinal": ordinal,
+                               "remaining_repeats_skipped": list(range(args.repeats)),
+                               "reason": f"{type(error).__name__}: {error}"}
+                    payload["method_failures"].append(failure)
+                    _event(journal, "failure", failure)
+                    if not isinstance(error, Exception):
+                        raise
+                finally:
+                    payload.setdefault("warmups", []).append(warmup)
+                    _event(journal, "warmup", warmup)
+            for repeat, order in enumerate(schedule["rounds"]):
+                for round_position, index in enumerate(order):
+                    if index in disabled:
                         continue
+                    point = points[index]
+                    ordinal = len(points) + repeat * len(points) + round_position
+                    receipt = {"dataset": row["dataset_name"], "backend": args.backend, "query": position,
+                               **point, "repeat": repeat, "seed": 42 + repeat, "phase": "timed",
+                               "point_index": index, "round_position": round_position,
+                               "schedule_version": SCHEDULE_VERSION, "schedule_ordinal": ordinal}
                     try:
-                        warm_requests, warm_rows = prepared.requests, prepared.scored_rows
-                        warm_start = perf_counter()
-                        warmup = {"dataset": row["dataset_name"], "backend": args.backend,
-                                  "query": position, "method": method, "budget": budget,
-                                  "status": "started", "game_requests": None,
-                                  "game_scored_rows": None, "attribution_ms": None}
-                        try:
-                            _, _, requests, scored_rows, elapsed = run_method(
-                                scalar, donors, query, method, budget, args.batch_size, 42,
-                                expected_prediction=prediction)
-                            warmup.update(status="completed", game_requests=requests,
-                                          game_scored_rows=scored_rows, attribution_ms=elapsed * 1000)
-                        except Exception as error:
-                            warmup.update(status="failed", reason=f"{type(error).__name__}: {error}")
+                        values, baseline = _request(prepared, scalar, donors, query, point,
+                            args.batch_size, 42 + repeat, prediction, receipt)
+                        score = metrics(values, expected, prediction, baseline) if expected is not None else {}
+                        receipt.update({"audit": "exact" if n <= 10 else "full_width", "values": values.tolist(),
+                                        "baseline": baseline, "prediction": prediction,
+                                        "reference_converged": expected is not None,
+                                        "residual": float(prediction - baseline - np.sum(values)), **score})
+                        payload["records"].append(receipt)
+                        _event(journal, "record", receipt)
+                    except BaseException as error:
+                        disabled.add(index)
+                        failure = {**receipt, "status": "failed", "reason": f"{type(error).__name__}: {error}",
+                                   "remaining_repeats_skipped": list(range(repeat + 1, args.repeats))}
+                        payload["method_failures"].append(failure)
+                        _event(journal, "failure", failure)
+                        if not isinstance(error, Exception):
                             raise
-                        finally:
-                            warmup.update(requests=prepared.requests - warm_requests,
-                                          scored_rows=prepared.scored_rows - warm_rows,
-                                          elapsed_ms=(perf_counter() - warm_start) * 1000)
-                            payload.setdefault("warmups", []).append(warmup)
-                            _event(journal, "warmup", warmup)
-                        for repeat in range(args.repeats):
-                            initial_requests, initial_rows = prepared.requests, prepared.scored_rows
-                            request_start = perf_counter()
-                            request_scalar = prepared.scalar_for(query)
-                            if request_scalar.class_index != scalar.class_index:
-                                raise ValueError("Class binding changed between warm requests.")
-                            binding_ms = (perf_counter() - request_start) * 1000
-                            binding_requests = prepared.requests - initial_requests
-                            binding_rows = prepared.scored_rows - initial_rows
-                            values, baseline, requests, scored_rows, elapsed = run_method(
-                                request_scalar, donors, query, method, budget, args.batch_size, 42 + repeat,
-                                expected_prediction=prediction)
-                            end_to_end_ms = (perf_counter() - request_start) * 1000
-                            if not np.isfinite(values).all():
-                                raise ValueError("Nonfinite attribution")
-                            score = metrics(values, expected, prediction, baseline) if expected is not None else {}
-                            payload["records"].append({"dataset": row["dataset_name"],
-                                "backend": args.backend, "query": position, "repeat": repeat,
-                                "audit": "exact" if n <= 10 else "full_width",
-                                "method": method, "budget": budget, "values": values.tolist(),
-                                "baseline": baseline, "prediction": prediction,
-                                "reference_converged": expected is not None,
-                                "residual": float(prediction - baseline - np.sum(values)),
-                                "requests": prepared.requests - initial_requests,
-                                "scored_rows": prepared.scored_rows - initial_rows,
-                                "game_requests": requests, "game_scored_rows": scored_rows,
-                                "binding_requests": binding_requests, "binding_scored_rows": binding_rows,
-                                "binding_ms": binding_ms, "attribution_ms": elapsed * 1000,
-                                "elapsed_ms": end_to_end_ms, **score})
-                            _event(journal, "record", payload["records"][-1])
-                    except Exception as error:
-                        payload["method_failures"].append({"dataset": row["dataset_name"],
-                            "query": position, "method": method, "budget": budget,
-                            "reason": f"{type(error).__name__}: {error}"})
-                        _event(journal, "failure", payload["method_failures"][-1])
             status["queries_completed"] += 1
             _event(journal, "query_complete", {"dataset": row["dataset_name"], "query": position,
                                               "queries_completed": status["queries_completed"]})
@@ -302,6 +363,7 @@ def main():
                               "status": "not_run" if r in selected else "not_selected", "queries_completed": 0}
                              for r in rows],
                "queries": [], "records": [], "warmups": [], "method_failures": []}
+    payload["request_schedule"] = dict(SCHEDULE_POLICY)
     payload["journal_path"] = args.journal_path
     journal = EventJournal.create(args.journal_path, payload)
     save(Path(args.output), payload)

@@ -152,13 +152,14 @@ class JournalTests(unittest.TestCase):
             def method(scalar, *args, **kwargs):
                 scalar(query)
                 calls.append(1)
-                if len(calls) == 3:
+                if len(calls) == 12:  # Ten warmups, one completed timing, then interruption.
                     raise KeyboardInterrupt("deadline termination stub")
                 return np.array([1.5]), .5, 1, 1, .001
             torch = SimpleNamespace(cuda=SimpleNamespace(reset_peak_memory_stats=lambda: None, max_memory_allocated=lambda: 0))
             with patch.dict(sys.modules, {"torch": torch}), \
                  patch.object(runner, "load_task", return_value=(background, pd.Series([0., 1.]), background, query, {})), \
                  patch.object(runner, "prepare_attribution_backend", return_value=prepared), \
+                 patch.object(runner, "BUDGETS", ()), \
                  patch.object(runner, "run_method", side_effect=method), patch.object(runner, "save") as save:
                 with self.assertRaises(KeyboardInterrupt):
                     runner.run_dataset({"dataset_name": "tiny", "problem_type": "regression"}, args, payload, journal=writer)
@@ -166,7 +167,11 @@ class JournalTests(unittest.TestCase):
             recovered = log.recover(path)
         self.assertEqual(recovered["coverage"][0]["status"], "interrupted")
         self.assertEqual(len(recovered["records"]), 1)
-        self.assertEqual(len(recovered["warmups"]), 1)
+        self.assertEqual(len(recovered["warmups"]), 10)
+        interrupted = [f for f in recovered["method_failures"] if f.get("phase") == "timed"]
+        self.assertEqual(len(interrupted), 1)
+        self.assertEqual(interrupted[0]["repeat"], 0)
+        self.assertIn("KeyboardInterrupt", interrupted[0]["reason"])
         self.assertEqual(recovered["queries"][0]["coalition_values"], [.5, 2.])
         self.assertEqual(recovered["coverage"][0]["queries_completed"], 0)
 
