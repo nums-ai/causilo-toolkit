@@ -84,7 +84,7 @@ expected outputs, and verified results.
 
 | Tool | Use it when | Status |
 | --- | --- | --- |
-| [Rolling Forecast Backtests](src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/README.md) | You want to compare forecasts across cutoffs and reuse completed windows. | Proposal. |
+| [Rolling Forecast Backtests](src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/README.md) | You want to compare forecasts across cutoffs and reuse completed windows. | Replay implemented. Full benchmark pending. |
 
 ## Contributing
 
