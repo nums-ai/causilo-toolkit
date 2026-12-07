@@ -144,9 +144,20 @@ and `studio submit` with the included `studio-smoke.sbatch`. Current managed
 Studio policy rejects direct sbatch and selects placement itself. The script
 requests one GPU, four CPUs, 24 GiB and 12 minutes; the service may reserve a
 larger allowed CPU slice. Keep one outstanding job from this chat and monitor
-its returned job/request ID to completion. No outlier job has run yet: the first
-submission failed at reservation begin with
+its returned job/request ID to completion. The first submission failed at reservation begin with
 `64610ff674e84cf6ac3c94c985d25962 needs reconciliation at begin`.
+A retry submitted job 4540, which failed after 14 seconds. Managed shell jobs
+filter caller environment variables and isolate worker scratch; they cannot
+rely on `TOOLKIT_CHECKOUT` or a login-host path. The included shell script is a
+legacy direct-path example and is not a working managed launch.
+
+Use the committed-project manifest instead: `nums submit --target studio
+--gpus 1 --manifest src/tfm_toolkit/tools/decision/tabular_outlier_detection/nums-studio.yaml
+--dry-run`, followed by the same command without `--dry-run`. It uses the
+registered `tabular-eval-runtime:v1` environment and read-only Causilo checkpoint
+asset, stages committed source, saves to `RESULT_DIR`, and bounds each smoke
+process with `timeout`. Check the preview's allocation limits before submission
+and monitor the returned NUMS request ID through completion.
 
 ## Measured results
 
@@ -177,8 +188,9 @@ and model speed deltas remain unmeasured.
   is an external Apache-2.0 comparator, not incorporated code.
 - **Weights and outputs** — Causilo 1.5 and TabPFN 3.5 have noncommercial
   evaluation restrictions, separately from runtime source terms. Internal
-  research/evaluation scope or commercial permission must be established before
-  restricted model runs. Publication scope is pending tool-maintainer review.
+  noncommercial research/evaluation is authorized for this benchmark. Keep model
+  results local pending tool-maintainer publication review; commercial use needs
+  separate permission.
   Keep per-row predictions local; proposed public artifacts are independently
   authored code, aggregate metrics and reproducibility metadata. No weights,
   raw tables or embedding files are intended for redistribution.
