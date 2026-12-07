@@ -49,6 +49,14 @@ elif [[ "$backend" == kumo ]]; then
     export HF_HUB_CACHE="$scratch/hf"
     uv pip install --python "$python" --target "$scratch/deps" --no-deps structured-data-models==0.3.0 pyarrow
     "$python" -c 'import torch; assert torch.cuda.is_available(); import sdm'
+    "$python" - "$HF_HUB_CACHE" <<'PYKUMO'
+import sys
+from pathlib import Path
+from tfm_toolkit.tools.interpretation.global_feature_importance.model_modes import prepare_kumo_cache
+
+prepare_kumo_cache(Path(sys.argv[1]))
+PYKUMO
+    export HF_HUB_OFFLINE=1
 else
     : "${TABPFN_GFI_CHECKPOINT:?Provide an approved, read-only TabPFN 3.5 checkpoint}"
     export HF_HUB_OFFLINE=1

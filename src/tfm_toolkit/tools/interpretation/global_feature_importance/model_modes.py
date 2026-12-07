@@ -57,6 +57,27 @@ _MODEL_CONFIG = {
 }
 
 
+def prepare_kumo_cache(cache: Path) -> None:
+    """Resolve SDM's release tag to the immutable benchmark checkpoint."""
+    from huggingface_hub import hf_hub_download
+
+    config = _MODEL_CONFIG["kumo"]
+    repo, revision = config["checkpoint"], config["revision"]
+    root = cache / "models--nvidia--Kumo-Tabular"
+    snapshot = root / "snapshots" / revision
+    for filename in ("config.json", *config["files"]):
+        checked = Path(hf_hub_download(
+            repo_id=repo, filename=filename, revision=revision, cache_dir=cache, token=False,
+        ))
+        if checked != snapshot / filename or not checked.is_file():
+            raise ModelSetupError(f"Kumo download resolved outside pinned snapshot {revision}.")
+    # SDM 0.3.0 addresses this release by tag; the Hub's offline cache
+    # resolves the tag through this ref without consulting the remote.
+    ref = root / "refs" / "v1.0.1"
+    ref.parent.mkdir(parents=True, exist_ok=True)
+    ref.write_text(revision)
+
+
 def model_configuration(backend: str, device: str) -> dict:
     """Return the planned model identity and installed package version."""
     if backend not in _MODEL_CONFIG:
