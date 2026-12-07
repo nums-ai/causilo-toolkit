@@ -244,6 +244,20 @@ def _combine_shard_timing(parts, *, repeats, windows, total_groups):
         "untimed_warmup_seconds": sum(p["untimed_warmup_seconds"] for p in parts),
     }
 
+
+def _first_process_forecast(path, coverage):
+    """Read the first actual batch in worker order, skipping empty shards."""
+    for configuration, record in coverage.items():
+        if record["state"] != "predicted":
+            # A failed configuration may have run inference before it failed.
+            return None
+        folder = path / configuration.replace("/", "__")
+        timing = json.loads((folder / "timing.json").read_text())
+        if timing["first_batch_seconds"] is not None:
+            return {"configuration": configuration, "first_batch_seconds": timing["first_batch_seconds"]}
+    return None
+
+
 def main():
     """Run the official CPU scorer over a forecast directory."""
     import argparse
@@ -271,6 +285,8 @@ def main():
     if any({k: v for k, v in meta.items() if k not in variable} != settings for _, meta in runs):
         raise ValueError("Group shards differ in recorded run settings")
     coverage = [json.loads((path / "coverage.json").read_text()) for path, _ in runs]
+    if any(not set(report).issubset(names) for report in coverage):
+        raise ValueError("Saved coverage contains an unofficial configuration")
     rows = {}
     for name in names:
         if not all(report.get(name, {}).get("state") == "predicted" for report in coverage):
@@ -298,7 +314,12 @@ def main():
     if args.pool_receipt:
         job_id, request_id = args.pool_receipt
         metadata["pool_receipt"] = {"job_id": job_id, "request_id": request_id}
-    outcome = {"run": metadata, "coverage": len(rows), "configurations": rows}
+    outcome = {
+        "run": metadata, "coverage": len(rows), "configurations": rows,
+        "first_process_forecasts": [
+            _first_process_forecast(path, report) for (path, _), report in zip(runs, coverage, strict=True)
+        ],
+    }
     if len(rows) == len(names):
         outcome["official_aggregate"] = official_aggregate(repository, rows)
     print(json.dumps(outcome, indent=2, allow_nan=False))

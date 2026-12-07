@@ -180,6 +180,8 @@ def merge_reports(repository, reports):
         }
         if "pool_receipt" in metadata:
             record["pool_receipt"] = metadata["pool_receipt"]
+        if "first_process_forecasts" in report:
+            record["first_process_forecasts"] = report["first_process_forecasts"]
         execution.append(record)
     expected = set(manifest(repository))
     if not set(rows).issubset(expected):
@@ -240,6 +242,7 @@ def main():
         label: {
             "run": report["run"],
             "shards": report.get("execution", []),
+            "first_process_forecasts": report.get("first_process_forecasts", []),
             "cold_and_warmup_by_configuration": {
                 name: {key: row[key] for key in (
                     "first_batch_seconds", "first_batch_seconds_by_shard", "untimed_warmup_seconds",

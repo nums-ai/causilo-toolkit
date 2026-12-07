@@ -10,7 +10,7 @@ import pandas as pd
 
 from tfm_toolkit.tools.context.time_series_forecasting_context import ForecastContextBuilder
 from tfm_toolkit.tools.context.time_series_forecasting_context.gift_eval import (
-    _combine_shard_timing, _entry, batches, dataset_path, score_saved,
+    _combine_shard_timing, _entry, _first_process_forecast, batches, dataset_path, score_saved,
 )
 
 
@@ -66,6 +66,21 @@ class OfficialWindowTests(unittest.TestCase):
             _combine_shard_timing([{**timing, "warm_blocks_seconds": [[1.0, 2.0]]}], **expected)
         with self.assertRaisesRegex(ValueError, "finite and positive"):
             _combine_shard_timing([{**timing, "warm_blocks_seconds": [[1.0, 0.0], [1.5, 2.5]]}], **expected)
+
+    def test_first_process_forecast_uses_worker_order_and_skips_empty_groups(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            observed = {"z/D/short": None, "y/D/short": 2.0, "a/D/short": 0.5}
+            coverage = {name: {"state": "predicted"} for name in observed}
+            for name, elapsed in observed.items():
+                path = root / name.replace("/", "__")
+                path.mkdir()
+                (path / "timing.json").write_text(json.dumps({"first_batch_seconds": elapsed}))
+            self.assertEqual(_first_process_forecast(root, coverage), {
+                "configuration": "y/D/short", "first_batch_seconds": 2.0,
+            })
+            coverage["z/D/short"] = {"state": "failed"}
+            self.assertIsNone(_first_process_forecast(root, coverage))
 
     @unittest.skipUnless(find_spec("gluonts"), "optional official scoring dependency")
     def test_official_scorer_matches_keys_after_reordering(self):

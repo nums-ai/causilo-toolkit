@@ -174,6 +174,9 @@ aggregates are geometric means of configuration scores normalized by Seasonal
 Naive. The gate reports paired quality changes with dataset-cluster bootstrap
 intervals and latency reduction with matched replay-block intervals. Partial
 scores and timings are diagnostic and the gate refuses incomplete coverage.
+The first forecast in each worker's actual execution order is reported
+separately from model initialization and warm replay. Later configurations
+retain their first-batch and warmup times.
 
 For Pool runs, shard by assigning distinct configurations through repeated
 `--configuration` arguments. Score each finished shard on CPU. Combine one
