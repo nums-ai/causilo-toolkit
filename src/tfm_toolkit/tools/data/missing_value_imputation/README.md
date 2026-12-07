@@ -88,7 +88,7 @@ synthetic smoke predictions contain no user data.
 ## Evaluation
 
 [Contract tests](../../../../../tests/test_missing_value_imputation.py):
-`python -m unittest discover -s tests` (50 offline tests passed, including optional adapter and bounded-residency contracts).
+`python -m unittest discover -s tests` (52 offline tests passed in bounded Studio job 4643, including optional adapter and bounded-residency contracts).
 [Smoke benchmark](benchmark.py):
 
 ```sh
@@ -236,7 +236,7 @@ the adapter does not bypass that gate. No provider source was copied into toolki
 
 ### Current evidence checkpoint
 
-CPU suite: 50 tests passed in bounded Studio job 4630 at `b2f0711`, including preservation, training-only context, masks,
+CPU suite: 52 tests passed in bounded Studio job 4643 at `31d37ef`, including preservation, training-only context, masks,
 categorical round trips, model sessions, official scoring and data/split integrity.
 A synthetic runner fixture and installed-wheel imports/manifests were also checked.
 
@@ -263,15 +263,24 @@ NUMS Pool job 3320 (request `13bbaeec529e4af1a5d9731f3590689a`, source `e09a25f`
 is queued for the complete numeric sweep. No full quality or latency gate is verified.
 The numeric reporter preserves the pinned empty-mean-zero metric convention,
 counts completed predictions independently of metric scorability, and lists fallback
-cases separately. Ten targeted numeric contracts pass after this reporting fix;
-the additional regression test has not yet received a full remote-suite run.
+cases separately. Ten targeted numeric contracts pass after the subsequent
+saved-score verification fix; the full remote suite above predates that follow-up.
 
 An experimental numeric-only `--kumo-compile` option uses SDM 0.3.0's private
 `_compile_predict` hook with torch 2.15.0, CUDA, `fullgraph=True` and `dynamic=False`.
 It keeps one compiled callable per resident model, includes lazy compilation in
-cold timing, and records compiler counters. Unsupported versions and graph breaks
-fail explicitly. Eager FP32 remains the default; compilation has no validated
-model-performance claim until a matched GPU pilot and saved-output checks pass.
+cold timing, and records compiler counters. Unsupported versions fail explicitly;
+the wrapper requests a full graph without enabling error suppression. Eager FP32
+remains the default. Studio job 4643 completed cleanly at `31d37ef` with payload
+exit 0 and all 84 saved batches independently CPU verified across eager Kumo,
+compiled Kumo and both fixed comparators. On the same H100 and single pinned pair,
+compiled warm p95 was 0.230659 s versus eager 0.393508 s (41.38% lower), with
+NRMSE 0.958373 versus 0.958344. Cold time rose from 5.785 s to 139.146 s;
+peak allocated CUDA memory was 979,753,984 versus 913,434,624 bytes.
+MatrixFormer+ p95 was 0.062749 s in this run: compiled Kumo is still 3.676 times
+slower and misses the target. Compiler counters show four unique graphs and an
+empty graph-break counter, but also internal unimplemented diagnostics; preserve
+those raw counters rather than asserting every internal operation compiled.
 
 Jobs 4549, 4575, 4580 and 4585 completed; failed setup attempts 4560 and 4563 are terminal.
 None of those jobs remains outstanding. TabPFN real-model preflight,

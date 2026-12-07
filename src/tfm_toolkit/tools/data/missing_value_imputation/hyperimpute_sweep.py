@@ -57,7 +57,9 @@ def main():
     def save():
         rows=[results[pair] for pair in expected if pair in results]
         report=dict(track='full_conventional_reference_cold_sweep',expected_pairs=462,
-            evaluated_pairs=len(rows),completed_pairs=sum(r['status']=='ok' and r.get('scorable') for r in rows),
+            evaluated_pairs=len(rows),completed_pairs=sum(r['status']=='ok' for r in rows),
+            metric_scorable_pairs=sum(r['status']=='ok' and r.get('scorable',False) for r in rows),
+            pairs_with_empty_mean_fallback=[r['pair'] for r in rows if r['status']=='ok' and not r.get('scorable',False)],
             completed_prediction_pairs=sum(r['status']=='ok' for r in rows),
             workers=args.workers,cpu_core_sets=cores,preparation_sha256=digest(args.data_root/'preparation.json'),
             canonical_preparation_sha256=digest(args.paired_preparation),all_462_array_pairs_identical=True,
@@ -104,8 +106,8 @@ def main():
         futures=[pool.submit(worker,rank) for rank in range(args.workers)]
         for future in futures:
             future.result()
-    print(json.dumps(dict(completed_pairs=sum(r['status']=='ok' and r.get('scorable') for r in results.values()),expected_pairs=462)))
-    return 0 if len(results)==462 and all(r['status']=='ok' and r.get('scorable') for r in results.values()) else 1
+    print(json.dumps(dict(completed_pairs=sum(r['status']=='ok' for r in results.values()),expected_pairs=462)))
+    return 0 if len(results)==462 and all(r['status']=='ok' for r in results.values()) else 1
 
 
 if __name__=='__main__':
