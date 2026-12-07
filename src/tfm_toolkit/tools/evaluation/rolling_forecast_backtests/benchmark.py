@@ -25,9 +25,9 @@ def run(repetitions=5):
             data = fixture_windows()
             specs = [ForecastSpec("fixture:persistence", "1", "1",
                                   json.dumps(dict(seed=0, configuration=i))) for i in range(3)]
-            def measure(scenario, current):
+            def measure(scenario, current, score_revision=1):
                 results = [backtest(data, spec=s, forecast=persistence, cache=cache,
-                                    scorer=lambda w, p: {"absolute_error_sum": sum(
+                                    scorer=lambda w, p: {"absolute_error_sum": score_revision * sum(
                                         abs(a - b) for a, b in zip(w.targets, p.point))}) for s in current]
                 record = dict(repetition=repetition, scenario=scenario,
                               elapsed_seconds=sum(r.elapsed_seconds for r in results),
@@ -42,8 +42,10 @@ def run(repetitions=5):
             changed = [replace(specs[0], implementation_revision="2"), *specs[1:]]
             model_change = measure("model_change", changed)
             assert sum(r.forecast_calls for r in model_change) == len(data)
-            rescore = measure("scorer_only", changed)
+            rescore = measure("scorer_only", changed, score_revision=2)
             assert sum(r.forecast_calls for r in rescore) == 0
+            assert [r.rows for r in model_change] == [r.rows for r in rescore]
+            assert model_change[0].scores != rescore[0].scores
             with tempfile.TemporaryDirectory() as interrupted:
                 def stop(count):
                     if count == int(.4 * len(data)):

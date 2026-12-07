@@ -38,6 +38,8 @@ def context(inputs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--checkpoint-root")
+    parser.add_argument("--source-revision")
     args = parser.parse_args()
     import torch
     if not torch.cuda.is_available():
@@ -46,9 +48,16 @@ def main():
         target="y", origin=origin, timestamps=(origin + 1, origin + 2),
         observations=[Observation(t, math.sin(t / 5), t) for t in range(65)],
         targets=(math.sin((origin + 1) / 5), math.sin((origin + 2) / 5))) for origin in (48, 56)]
-    spec = ForecastSpec("nums:causilo", "causilo-1.5", "direct-lag-horizon-v1",
+    checkpoint = None
+    if args.checkpoint_root:
+        candidates = list(Path(args.checkpoint_root).glob("**/regressor/model.safetensors"))
+        if len(candidates) != 1:
+            raise ValueError(f"Expected exactly one regressor checkpoint, found {len(candidates)}.")
+        checkpoint = str(candidates[0])
+    spec = ForecastSpec("nums:causilo", "causilo-1.5@4ca2275bae85014a19422e8c18fcf8f24c5c14e1", "direct-lag-horizon-v1",
                         '{"seed":0,"device":"cuda","task":"regression"}')
-    forecast = PredictorForecast(lambda: Predictor(backend=Causilo("regression", device="cuda")), context)
+    forecast = PredictorForecast(lambda: Predictor(backend=Causilo("regression", device="cuda",
+                                checkpoint_path=checkpoint)), context)
     torch.manual_seed(0)
     with tempfile.TemporaryDirectory() as directory:
         cold = backtest(data, spec=spec, forecast=forecast, cache=ArtifactCache(directory))
@@ -56,10 +65,11 @@ def main():
         if cold.rows != warm.rows or warm.forecast_calls:
             raise AssertionError("Clean restart/cache parity failed.")
     result = dict(scope="synthetic Causilo GPU point smoke; not GIFT/FEV or quantile verification",
-        git_commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        git_commit=args.source_revision or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         job_id=os.environ.get("SLURM_JOB_ID"), device=torch.cuda.get_device_name(),
         python=platform.python_version(), causilo=importlib.metadata.version("causilo"),
         torch=torch.__version__, spec=asdict(spec), origins=[48,56], seed=0,
+        checkpoint=checkpoint,
         cold=asdict(cold), warm=asdict(warm))
     Path(args.output).write_text(json.dumps(result, indent=2) + "\n")
 

@@ -1,5 +1,7 @@
 import dataclasses
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -119,6 +121,62 @@ class ReplayTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.run_case(scorer=failure)
         self.assertEqual(self.run_case().cache_hits, 1)
+
+    def test_sequences_are_snapshotted_and_crossed_outputs_can_replay(self):
+        from tfm_toolkit.tools.evaluation.rolling_forecast_backtests import ForecastInput
+        source = [Observation(1, 1., 1)]
+        x = ForecastInput("a", "b", "y", 2, [3], source, [])
+        window = Window(x, [1.])
+        source.append(Observation(4, 99., 4))
+        self.assertEqual(len(window.inputs.history), 1)
+        point = [1.]
+        prediction = Forecast(point, ((.1, [3.]), (.9, [2.])))
+        point[0] = 99.
+        prediction.validate(1)
+        self.assertEqual(prediction.point, (1.,))
+
+    def test_predictor_bridge_uses_fresh_predictor_per_uncached_window(self):
+        import pandas as pd
+        from tfm_toolkit import Predictor
+        from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.predictor import PredictorForecast
+        prepared = []
+        class MeanBackend:
+            def prepare(self, X, y):
+                prepared.append(len(X))
+                return lambda q: pd.Series(y.mean(), index=q.index)
+        def build(x):
+            X = pd.DataFrame({"time": [o.timestamp for o in x.history]})
+            y = pd.Series([o.value for o in x.history], index=X.index)
+            return X, y, pd.DataFrame({"time": x.timestamps})
+        bridge = PredictorForecast(lambda: Predictor(backend=MeanBackend()), build)
+        cold = backtest(windows(), spec=SPEC, forecast=bridge, cache=self.cache)
+        warm = backtest(windows(), spec=SPEC, forecast=bridge, cache=self.cache)
+        self.assertEqual(len(prepared), 6)
+        self.assertEqual(cold.rows, warm.rows)
+
+    def test_process_exit_before_and_after_atomic_replace(self):
+        # Bounded child processes die during commit, not through normal cleanup.
+        script = '''
+import os, sys
+from tfm_toolkit.tools.evaluation.rolling_forecast_backtests import ArtifactCache, Forecast
+cache = ArtifactCache(sys.argv[1])
+original = os.replace
+def terminate(source, destination):
+    if sys.argv[2] == "after":
+        original(source, destination)
+    os._exit(17)
+os.replace = terminate
+cache.put("a" * 64, Forecast((1.,)))
+'''
+        for boundary in ("before", "after"):
+            with tempfile.TemporaryDirectory() as directory:
+                child = subprocess.run([sys.executable, "-c", script, directory, boundary], timeout=10)
+                self.assertEqual(child.returncode, 17)
+                cache = ArtifactCache(directory)
+                if boundary == "before":
+                    self.assertIsNone(cache.get("a" * 64, 1))
+                else:
+                    self.assertEqual(cache.get("a" * 64, 1), Forecast((1.,)))
 
 
 if __name__ == "__main__":

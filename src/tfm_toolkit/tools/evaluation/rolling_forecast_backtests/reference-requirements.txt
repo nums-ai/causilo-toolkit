@@ -1,0 +1,10 @@
+# External reference environment; install separately from model runtimes.
+numpy==1.26.4
+pandas==2.2.3
+scipy==1.15.3
+packaging==25.0
+gluonts==0.15.1
+datasets==2.17.1
+pyarrow==15.0.2
+fev==0.10.0
+python-dotenv==1.0.1

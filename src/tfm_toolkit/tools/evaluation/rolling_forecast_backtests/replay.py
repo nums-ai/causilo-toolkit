@@ -50,6 +50,11 @@ class ForecastInput:
     history: tuple[Observation, ...]
     known_future: tuple[Observation, ...]
 
+    def __post_init__(self):
+        object.__setattr__(self, "timestamps", tuple(self.timestamps))
+        object.__setattr__(self, "history", tuple(self.history))
+        object.__setattr__(self, "known_future", tuple(self.known_future))
+
     @property
     def key(self):
         return (self.configuration, self.series_id, self.target, self.origin)
@@ -83,6 +88,7 @@ class Window:
                                  tuple(timestamps), history, future), tuple(targets))
 
     def __post_init__(self):
+        object.__setattr__(self, "targets", tuple(self.targets))
         x = self.inputs
         if not all(isinstance(k, str) and k for k in (x.configuration, x.series_id, x.target)):
             raise ValueError("Configuration, series and target must be nonempty strings.")
@@ -125,6 +131,10 @@ class Forecast:
     point: tuple[float, ...]
     quantiles: tuple[tuple[float, tuple[float, ...]], ...] = ()
 
+    def __post_init__(self):
+        object.__setattr__(self, "point", tuple(self.point))
+        object.__setattr__(self, "quantiles", tuple((q, tuple(values)) for q, values in self.quantiles))
+
     def validate(self, horizon):
         if len(self.point) != horizon or any(not math.isfinite(v) for v in self.point):
             raise ValueError("Point forecast must contain finite values for the full horizon.")
@@ -134,9 +144,6 @@ class Forecast:
         if any(len(v) != horizon or any(not math.isfinite(p) for p in v)
                for _, v in self.quantiles):
             raise ValueError("Each quantile must cover the full horizon with finite values.")
-        if any(a > b for (_, lo), (_, hi) in zip(self.quantiles, self.quantiles[1:])
-               for a, b in zip(lo, hi)):
-            raise ValueError("Quantile forecasts must not cross.")
 
 
 class ArtifactCache:
@@ -217,6 +224,7 @@ def backtest(windows: Sequence[Window], *, spec: ForecastSpec,
     rows, scores = [], []
     hits = calls = 0
     for count, window in enumerate(ordered, 1):
+        window.__post_init__()
         x = window.inputs
         key = cache.identity(x, spec)
         prediction = cache.get(key, len(x.timestamps))
