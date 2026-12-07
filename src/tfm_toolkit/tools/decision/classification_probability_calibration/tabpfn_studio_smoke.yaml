@@ -1,0 +1,12 @@
+version: 2
+workspace: /workspace
+results: /results
+environment: tabular-eval-runtime:v1
+caches:
+  - id: beyondarena-inputs:v1
+    target: /inputs/beyondarena
+    read_only: true
+    shared: true
+# GNU timeout accepts one numeric duration, not compound 14m45s notation.
+# 885 seconds + 15-second forced-kill allowance is a 15-minute hard envelope.
+command: [timeout, --signal=TERM, --kill-after=15s, 885s, bash, src/tfm_toolkit/tools/decision/classification_probability_calibration/tabpfn_studio_smoke.sh]

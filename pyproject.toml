@@ -12,6 +12,7 @@ dependencies = ["numpy>=1.26", "pandas>=2.2"]
 
 [project.optional-dependencies]
 causilo = ["causilo==1.5.1"]
+calibration = ["scipy==1.18.1", "scikit-learn==1.9.1"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

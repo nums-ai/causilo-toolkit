@@ -78,6 +78,7 @@ expected outputs, and verified results.
 
 | Tool | Use it when | Status |
 | --- | --- | --- |
+| [Classification Probability Calibration](src/tfm_toolkit/tools/decision/classification_probability_calibration/README.md) | You have held-out labels and class-aligned probabilities and need calibrated confidence. | Implemented saved-score workflow; full backend quality verification pending. |
 | [Regression Prediction Intervals](src/tfm_toolkit/tools/decision/regression_prediction_intervals/README.md) | You need calibrated bounds around regression predictions. | Proposal. |
 
 ### Evaluate and monitor
