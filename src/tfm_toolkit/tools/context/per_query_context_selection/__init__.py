@@ -10,8 +10,9 @@ from ....prediction import SelectContext
 
 from .selectors import FixedContext, HybridContext, LeafContext, MixedFeatureContext, cover_classes
 from .probability import ProbabilityPredictor
+from .bank import ContextBank, BankPredictor, PreparedBackendCache
 
-__all__ = ["NearestContext", "FixedContext", "MixedFeatureContext", "LeafContext", "HybridContext", "ProbabilityPredictor"]
+__all__ = ["NearestContext", "FixedContext", "MixedFeatureContext", "LeafContext", "HybridContext", "ContextBank", "BankPredictor", "PreparedBackendCache", "ProbabilityPredictor"]
 
 
 class NearestContext:

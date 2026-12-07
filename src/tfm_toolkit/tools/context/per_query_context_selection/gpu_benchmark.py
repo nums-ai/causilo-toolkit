@@ -22,7 +22,7 @@ import pandas as pd
 
 from tfm_toolkit import Predictor
 from tfm_toolkit.backends import Causilo, Kumo, TabPFN
-from . import FixedContext, HybridContext, LeafContext, MixedFeatureContext, NearestContext, ProbabilityPredictor
+from . import BankPredictor, ContextBank, FixedContext, HybridContext, LeafContext, MixedFeatureContext, NearestContext, ProbabilityPredictor
 from .example import ContextMean
 from .metrics import score_predictions
 from .inner_validation import choose_baseline, validate_folds
@@ -77,7 +77,8 @@ def load_split(args):
             raise ValueError(f"Split metadata lacks {field}.")
     metadata["file_sha256"] = {p: digest(root / p) for p in ("train.csv", "test.csv", "metadata.json")}
     metadata["official_gate_eligible"] = False  # Requires manifest verification by full-suite runner.
-    return pd.read_csv(root / "train.csv"), pd.read_csv(root / "test.csv"), metadata
+    return (pd.read_csv(root / "train.csv", float_precision="round_trip"),
+            pd.read_csv(root / "test.csv", float_precision="round_trip"), metadata)
 
 
 def synchronize(device):
@@ -111,7 +112,7 @@ def make_backend(args, classification):
     raise ValueError("Unknown backend.")
 
 
-def run(args, *, backend_override=None):
+def run(args, *, backend_override=None, backend_factory_override=None):
     amortized_requests = getattr(args, "amortized_requests", 0)
     if amortized_requests not in (0, 1000):
         raise ValueError("Use zero (disabled) or exactly 1000 actual amortization requests.")
@@ -145,6 +146,14 @@ def run(args, *, backend_override=None):
         policies["hybrid"] = HybridContext(args.k, classification=classification, seed=args.seed,
             fusion_weight=args.fusion_weight, thread_count=1,
             embedding_columns=getattr(args, "embedding_columns", ()))
+    if getattr(args, "include_bank", False):
+        policies["bank"] = ContextBank(HybridContext(args.k, classification=classification,
+            seed=args.seed, fusion_weight=args.fusion_weight, thread_count=1,
+            embedding_columns=getattr(args, "embedding_columns", ())),
+            bank_size=args.bank_size, seed=args.seed)
+    candidate_arm = getattr(args, "candidate_arm", "mixed")
+    if candidate_arm not in policies:
+        raise ValueError("Requested candidate arm is not enabled.")
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
     records, predictions = {}, []
@@ -154,6 +163,12 @@ def run(args, *, backend_override=None):
         # row fits, use the resident full-context path for every arm.
         if args.k >= len(train):
             policy = None
+        if isinstance(policy, ContextBank):
+            if backend_override is not None and backend_factory_override is None:
+                raise ValueError("Bank fixture requires an independent backend factory.")
+            options = argparse.Namespace(**{**vars(args), "reuse_model": False})
+            factory = backend_factory_override or (lambda: make_backend(options, classification))
+            return BankPredictor(backend_factory=factory, context_policy=policy, classes=classes)
         if classification:
             return ProbabilityPredictor(backend=backend, classes=classes, context_policy=policy)
         return Predictor(backend=backend, context_policy=policy)
@@ -211,6 +226,16 @@ def run(args, *, backend_override=None):
                     classification=classification, predictor_factory=make_predictor,
                     policy_options={**modality_options, "seed": args.seed, "thread_count": 1}, **inner_options)
                 policies["hybrid"] = HybridContext(**tuning["hybrid"]["selected_configuration"])
+            if getattr(args, "include_bank", False):
+                modality_options = {k: mixed_options[k] for k in
+                    ("numeric_weight", "categorical_weight", "text_weight", "embedding_columns")}
+                tuning["bank"] = tune_fusion_weights(train, y_train, n_neighbors=args.k,
+                    classification=classification,
+                    predictor_factory=lambda base: make_predictor(ContextBank(base, bank_size=args.bank_size, seed=args.seed)),
+                    policy_options={**modality_options, "seed": args.seed, "thread_count": 1}, **inner_options)
+                tuning["bank"]["bank_size"] = args.bank_size
+                policies["bank"] = ContextBank(HybridContext(**tuning["bank"]["selected_configuration"]),
+                    bank_size=args.bank_size, seed=args.seed)
             (output / "inner-tuning.json").write_text(json.dumps(tuning, indent=2) + "\n")
         candidates = {
             "fixed": lambda: make_predictor(FixedContext(args.k, seed=args.seed, classification=classification)),
@@ -276,7 +301,8 @@ def run(args, *, backend_override=None):
                          "warmup_ms": warmup_ms,
                          "peak_allocated_bytes": torch.cuda.max_memory_allocated(torch.device(args.device)) if args.device.startswith("cuda") else None,
                          "batch32_ms": batch_times, "requests": len(test),
-                         "context_rows": len(train) if policy is None else min(args.k, len(train))}
+                         "context_rows": len(train) if policy is None else min(args.k, len(train)),
+                         "resident_contexts": predictor.cache_count if isinstance(predictor, BankPredictor) else 1 if policy is None or name == "fixed" or args.k >= len(train) else 0}
         if amortized_requests:
             # Separate actual requests; repeating small held-out folds changes no
             # quality weighting and is explicit in the saved timing artifact.
@@ -347,6 +373,7 @@ def run(args, *, backend_override=None):
     result["retrieval_checks"] = retrieval_checks
     result["baseline_selection"] = baseline_selection
     result["inner_tuning"] = tuning
+    result["candidate_arm"] = candidate_arm
     result["probability_normalization"] = "float64_rows" if classification else "none"
     result["excluded_arms"] = {"numeric": "Explicit --skip-numeric; not part of required mixed-feature baseline set"} if getattr(args, "skip_numeric", False) else {}
     if args.backend == "kumo":
@@ -382,6 +409,9 @@ def main():
     parser.add_argument("--tabpfn-fit-mode", choices=("fit_with_cache", "fit_preprocessors"), default="fit_with_cache")
     parser.add_argument("--amortized-requests", type=int, choices=(0, 1000), default=0, help="Measure a separate actual 1000-request amortization run (use Pool for long runs)")
     parser.add_argument("--embedding-columns", nargs="*", default=[], help="Provided numeric embedding feature columns, compared by cosine distance")
+    parser.add_argument("--include-bank", action="store_true", help="Measure the unverified finite cached hybrid-context bank")
+    parser.add_argument("--bank-size", type=int, default=8, help="Prespecified maximum resident contexts, trained from source rows")
+    parser.add_argument("--candidate-arm", choices=("mixed", "hybrid", "bank"), default="mixed", help="Prespecified candidate; never choose on outer scores")
     parser.add_argument("--include-hybrid", action="store_true", help="Measure the unverified geometry/leaf RRF candidate")
     parser.add_argument("--fusion-weight", type=float, default=0.5, help="Prespecified mixed-rank weight; never tune on outer labels")
     parser.add_argument("--include-leaf", action="store_true", help="Also measure the pinned CatBoost leaf selector")

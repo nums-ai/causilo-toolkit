@@ -91,8 +91,13 @@ def main():
     plan = inner_plan(task, fold)
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
+    from .feature_io import feature_schema, encode_features
+    schema = None
     for name, rows in (("train", fold.train), ("test", fold.test)):
         frame = task.X(rows).copy()
+        if schema is None:
+            schema = feature_schema(frame)
+        frame = encode_features(frame, schema)
         if "target" in frame:
             raise ValueError("Feature name target conflicts with exported label column.")
         labels = task.y(rows)
@@ -111,7 +116,7 @@ def main():
                 "official_manifest_sha256": SPLIT_MANIFEST_SHA256,
                 "task_type": task_type,
                 "classes": list(range(len(classes))) if classes is not None else None,
-                "original_classes": task_view.get("classes"),
+                "original_classes": task_view.get("classes"), "feature_schema": schema,
                 "train_positions": fold.train.tolist(), "test_positions": fold.test.tolist(),
                 "task_view": task_view}
     metadata["inner_validation"] = plan

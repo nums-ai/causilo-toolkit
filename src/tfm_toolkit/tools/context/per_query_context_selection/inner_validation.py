@@ -1,6 +1,7 @@
 """Choose a capped baseline on declared inner folds, never outer-test labels."""
 
 from collections.abc import Mapping
+import weakref
 
 import numpy as np
 import pandas as pd
@@ -80,9 +81,15 @@ def choose_baseline(X_train, y_train, *, candidates: Mapping, folds, score,
         fold_errors = []
         for train, validation in checked:
             predictor = factory()
-            if any(predictor is prior for prior in fitted_predictors):
+            if any(predictor is prior() for prior in fitted_predictors):
                 raise ValueError("Factories must create fresh predictors for each inner fold.")
-            fitted_predictors.append(predictor)
+            # Keep identity guards without retaining every completed resident
+            # model/cache across the full grid. Non-weakrefable custom wrappers
+            # retain the conservative old behavior.
+            try:
+                fitted_predictors.append(weakref.ref(predictor))
+            except TypeError:
+                fitted_predictors.append(lambda predictor=predictor: predictor)
             predictor.fit(X_train.iloc[train], y_train.iloc[train])
             queries = X_train.iloc[validation]
             predict = getattr(predictor, prediction_method)

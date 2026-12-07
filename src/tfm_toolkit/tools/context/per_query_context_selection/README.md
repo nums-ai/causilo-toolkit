@@ -653,3 +653,39 @@ completed. Reusing the estimator object does not establish internal weight
 reuse: the measured repeated context fits remain much slower than cached
 global inference. These generated diagnostics add no official partitions and
 meet no adoption threshold. Binary zero error supplies no improvement claim.
+
+### Finite resident context-bank candidate
+
+`ContextBank` prepares up to eight contexts from seeded training anchors using
+the hybrid selector. A query routes to its nearest training anchor using mixed
+feature geometry fitted on anchors only. Each stored K-row context retains the
+base selector's class coverage; small anchor banks use proportional allocation
+without mandatory anchor coverage when classes exceed bank size. Dynamic
+eligibility is explicitly unsupported by this candidate.
+
+`BankPredictor` eagerly prepares independent resident providers during fit,
+then reuses callbacks through the unchanged shared Predictor grouping path.
+The cache fingerprints complete feature/label values, schema, order and row
+identity, including duplicate indices. It never evicts or exceeds the explicit
+bank bound. Every source fit creates a fresh cache; no outer labels or query
+peers train anchors, geometry, leaves or models. Independent resident providers
+may consume more GPU memory, which must be reported alongside latency.
+
+Use `--include-bank --bank-size 8 --candidate-arm bank`. With selector tuning,
+bank fusion weights are selected with actual freshly fitted bank predictors
+on source inner folds; the matched-size baseline set remains fixed/mixed/leaf.
+The bank is an unmeasured candidate, introduced because observed per-query
+context refits remain slower than resident global inference. CPU contracts do
+not establish quality or latency. `nums-bank-smoke.yaml` measures the mechanism
+on generated 8,192-row / K1,024 / 32-query data under a 900-second Studio cap.
+`nums-large-pool.yaml` uses NUMS Pool for a time-bounded full official split,
+tuned baselines/candidates and 1,000 actual amortization requests. Its worker
+requires a reviewed dataset license and exact row hashes, and rejects source
+pools outside [8,192, 200,000] rather than omitting required pool comparisons.
+No real-bank or full-suite result has yet been measured.
+
+New source exports declare their training feature schema and encode categorical
+scalars before CSV serialization. Numeric-looking categories, literal `N/A`,
+empty strings and missing values remain distinct; numeric columns use floating
+point round-trip reading. Encoding uses no learned test statistics. Legacy
+pilot artifacts retain their original numeric-only inputs and scoring.

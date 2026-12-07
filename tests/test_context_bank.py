@@ -74,8 +74,11 @@ class BankTests(unittest.TestCase):
                 ContextBank(MixedFeatureContext(2), bank_size=size)
         with self.assertRaisesRegex(ValueError, 'dynamic eligibility'):
             ContextBank(MixedFeatureContext(2, eligibility=lambda q: [True] * 6))
-        with self.assertRaisesRegex(ValueError, 'Class count'):
-            ContextBank(MixedFeatureContext(2, classification=True), bank_size=1).prepare(self.X, self.y)
+        small = ContextBank(MixedFeatureContext(2, classification=True), bank_size=1)
+        self.assertEqual(len(list(small.prepare(self.X, self.y)(self.Q))), len(self.Q))
+        self.assertEqual(len(small.anchor_positions_), 1)
+        for rows in small.prepared_contexts_:
+            self.assertEqual(set(self.y.iloc[list(rows)]), {0, 1})
         bank = ContextBank(MixedFeatureContext(2))
         bank.base_policy.eligibility = lambda q: [True] * 6
         with self.assertRaisesRegex(ValueError, 'dynamic eligibility'):

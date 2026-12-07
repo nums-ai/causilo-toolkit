@@ -8,6 +8,7 @@ fit: a content fingerprint identifies context, not the evaluation fit boundary.
 import hashlib
 import pickle
 
+import numpy as np
 import pandas as pd
 
 from .selectors import FixedContext, HybridContext, MixedFeatureContext, _budget
@@ -17,8 +18,9 @@ class ContextBank:
     """Route each query to a deterministic training-anchor context.
 
     Base policy must be MixedFeatureContext or HybridContext without dynamic
-    eligibility. Anchor sampling reserves every training class in classification
-    mode, so bank_size must accommodate the class count. Routing uses only
+    eligibility. Anchors use seeded proportional stratification, reserving each
+    class only when the bank can fit them; selected K-row contexts always apply
+    the base policy class-coverage rule. Routing uses only
     anchor features with train-only robust mixed geometry and row-position ties.
     ``routing_options`` can override modality weights or embedding columns.
     """
@@ -60,9 +62,24 @@ class ContextBank:
             self.anchor_positions_ = (0,)
             self.prepared_contexts_ = (rows,)
             return lambda queries: (rows for _ in range(len(queries)))
-        anchors = next(FixedContext(self.bank_size,
-                                   classification=self.base_policy.classification,
-                                   seed=self.seed).prepare(X, y)(X.iloc[:1]))
+        if self.base_policy.classification and y.nunique() > self.bank_size:
+            # Anchors route queries; they are not model training contexts. A
+            # small bank need not contain every class when every K-row context
+            # still reserves each eligible class through the base selector.
+            ranking = np.random.default_rng(self.seed).permutation(len(X))
+            labels = y.reset_index(drop=True)
+            classes = pd.unique(labels.iloc[ranking])
+            counts = np.array([(labels == c).sum() for c in classes])
+            quotas = self.bank_size * counts / counts.sum()
+            allocation = np.floor(quotas).astype(int)
+            remainder = self.bank_size - allocation.sum()
+            allocation[np.argsort(-(quotas - allocation), kind="stable")[:remainder]] += 1
+            anchors = tuple(sorted(int(row) for c, count in zip(classes, allocation)
+                for row in [r for r in ranking if labels.iloc[r] == c][:count]))
+        else:
+            anchors = next(FixedContext(self.bank_size,
+                                       classification=self.base_policy.classification,
+                                       seed=self.seed).prepare(X, y)(X.iloc[:1]))
         anchor_frame = X.iloc[list(anchors)]
         base_select = self.base_policy.prepare(X, y)
         anchor_contexts = tuple(base_select(anchor_frame))
