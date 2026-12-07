@@ -227,12 +227,17 @@ command with exact configuration keys:
 
 ```sh
 tool=src/tfm_toolkit/tools/context/time_series_forecasting_context
+commit=$(git rev-parse HEAD)
 nums submit --target pool --gpus 8 --site vessl \
   --manifest "$tool/nums-pool-causilo.yaml" --dry-run -- \
-  timeout 2h bash "$tool/nums_native_causilo.sh" /results causilo pool \
+  env TFM_COMMIT="$commit" timeout 2h bash "$tool/nums_native_causilo.sh" /results causilo pool \
   hospital/M/short restaurant/D/short saugeen/D/short ett1/15T/short \
   bizitobs_application/10S/long solar/10T/long
 ```
+
+The preview should show the same commit in the source snapshot and the
+command. The explicit variable lets the forecast workers record that
+revision without depending on Git metadata in the staged checkout.
 
 Without the configuration arguments, the manifest requests all 97.
 Long runs can use disjoint configuration tranches to keep time bounds
