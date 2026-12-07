@@ -483,3 +483,11 @@ verified hardlinks; Kumo captured one preprocessing footprint per fit. Against
 fastest qualifying shapiq, five-repeat p95 reductions were5.77%/-3.72% for
 Kumo regression/classification and5.81%/1.22% for TabPFN. These pilots do not meet
 the30% target or full51-dataset criterion.
+
+`data-preflight` and `data-preflight-all` are model-free modes for an isolated
+Studio zero-GPU job under900s. They validate two smoke tasks or all51 official
+inputs using the unchanged workload loader. The process is restricted to four
+allowed CPUs and at most48GiB address space, including existing library threads.
+Only metadata, shapes, dtypes, aggregate label counts and official sample indices
+are retained; raw frames/cache stay outside results. Every selected task records
+a completed or exact failed input check; this is not model/explanation coverage.

@@ -26,7 +26,7 @@ case "$ATTRIBUTION_RUN_MODE" in
     ATTRIBUTION_REQUIREMENTS=src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-tabpfn.lock ;;
   fast-backends) ATTRIBUTION_SDK=(structured-data-models==0.3.0 tabpfn==10.3.0)
     ATTRIBUTION_REQUIREMENTS=src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-tabpfn.lock ;;
-  synthetic) ATTRIBUTION_SDK=() ;;
+  synthetic|data-preflight|data-preflight-all) ATTRIBUTION_SDK=() ;;
   pilot|precision|fixed32|fixed256|pool-causilo|pool-causilo-exact|tabarena-pilot) ;;
   *) echo "Unknown attribution run mode" >&2; exit 2 ;;
 esac
@@ -74,6 +74,11 @@ case "$ATTRIBUTION_RUN_MODE" in
       --queries 1 --repeats 1 --batch-size 256
       --backend-options '{"n_estimators":1,"model_version":"1.5","use_kv_cache":true,"retain_preprocessing":true,"native_batch_rows":256}')
     ATTRIBUTION_OUTPUT_ARGS=(--output "$OUTPUT_DIR/tabarena-pilot.json") ;;
+  data-preflight|data-preflight-all) ATTRIBUTION_ENTRY=data_preflight
+    ATTRIBUTION_OUTPUT_ARGS=(--output "$OUTPUT_DIR/input-preflight.json")
+    if [[ "$ATTRIBUTION_RUN_MODE" == data-preflight ]]; then
+      ATTRIBUTION_ARGS=(--dataset airfoil_self_noise --dataset maternal_health_risk)
+    fi ;;
   synthetic) ATTRIBUTION_ENTRY=benchmark
     ATTRIBUTION_ARGS=(--queries 4 --repeats 3 --execution-target studio)
     ATTRIBUTION_OUTPUT_ARGS=(--output "$OUTPUT_DIR/synthetic-audit.json") ;;

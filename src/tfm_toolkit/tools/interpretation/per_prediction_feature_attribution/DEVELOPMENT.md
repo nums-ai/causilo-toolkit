@@ -168,3 +168,14 @@ donors,1query/1repeat, unchangedbudgetgrid, fixednative256. Scopeexplicitpilot,
 notfullcoverage. ThischecksOpenML loader andactual taskworkflow while Pool3321
 waitsforroundrobin. Retainfulltablesremotely andonlysmallreceipts/aggregatessent
 toMac. Do notresubmitacceptedPoolrequest.
+
+## Input-preflight fallback prepared
+
+CPU-only data_preflight module has9 mocked tests passing. It validates official
+inputs without loading models, under4CPU/48GiB process bounds; modes
+data-preflight(two tasks) /data-preflight-all(all51) require a0GPU900s isolated
+job. It has not executed actualdata yet. Waituntil officialStudio requestb308
+admission is resolved before anydifferentStudio request (oneoutstandingrule).
+Pool3321 lastsuccessfulstatus:pendingroundrobin,5900squeued,0allocatedGPUhours.
+A status/resource coordinationupdate wenttotheexistingresearchleadchat under
+userAGENTS task-relatedfollow-upauthorization; nootherjobs werechanged.
