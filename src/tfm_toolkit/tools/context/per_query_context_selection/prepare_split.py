@@ -116,7 +116,14 @@ def main():
                 "task_view": task_view}
     metadata["inner_validation"] = plan
     (output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    print(json.dumps({k: v for k, v in metadata.items() if k not in ("train_positions", "test_positions", "task_view")}, indent=2))
+    summary = {k: v for k, v in metadata.items() if k not in (
+        "train_positions", "test_positions", "task_view", "inner_validation")}
+    summary["inner_validation"] = {"generator": plan["generator"],
+        "train_rows": len(plan["folds"][0]["train"]),
+        "validation_rows": len(plan["folds"][0]["validation"]),
+        "train_source_sha256": plan["train_source_sha256"],
+        "validation_source_sha256": plan["validation_source_sha256"]}
+    print(json.dumps(summary, indent=2))
 
 
 if __name__ == "__main__":

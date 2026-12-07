@@ -13,6 +13,11 @@ def main():
             interpreters.add(str(root / "bin/python"))
         if root.exists():
             interpreters.update(str(p) for p in root.glob("*/bin/python"))
+            registry = root / "registry.json"
+            if registry.exists():
+                for entry in json.loads(registry.read_text()).values():
+                    if isinstance(entry, dict) and isinstance(entry.get("python"), str):
+                        interpreters.add(entry["python"])
     source = '''import importlib.metadata as m, json, sys
 packages = ("torch", "numpy", "pandas", "scipy", "scikit-learn", "causilo", "tabpfn", "catboost", "safetensors", "huggingface-hub", "data-foundry")
 versions = {}
@@ -23,7 +28,10 @@ print(json.dumps({"python": sys.executable, "versions": versions}))
 '''
     results = []
     for interpreter in sorted(interpreters):
-        process = subprocess.run([interpreter, "-c", source], capture_output=True, text=True, timeout=20)
+        if not Path(interpreter).exists():
+            results.append({"interpreter": interpreter, "status": "missing-declared-interpreter"})
+            continue
+        process = subprocess.run([interpreter, "-I", "-c", source], capture_output=True, text=True, timeout=20)
         results.append({"interpreter": interpreter, "exit_code": process.returncode,
                         "stdout": process.stdout, "stderr": process.stderr})
     output = Path(os.environ.get("NUMS_RESULT_DIR", "/results"))

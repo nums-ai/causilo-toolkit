@@ -251,6 +251,11 @@ changing class identity. The exporter also saves a source-derived inner plan
 using Data Foundry's `validation_split`, preserving group/unit/time/gap rules.
 It refuses random inner fallback when temporal/grouped role identities are
 missing, and independently checks every group/unit boundary and time ordering.
+With `--include-leaf --select-baseline`, the benchmark freshly fits fixed,
+mixed-feature and supervised leaf selectors on that declared inner split,
+scores single-query requests and saves `inner-selection.json` before outer
+evaluation. It does not use outer-test error to choose the baseline. Modality
+weight tuning beyond the default weights remains acceptance work.
 It saves original positions and explicitly declares its row-hash encoding.
 The manifest's pinned SHA256 and both ordered row hashes must match before
 any bundle is written. The pinned manifest independently contains 4,000 rows
@@ -379,7 +384,7 @@ or deployment has been performed.
 | 4524 / `c5fe099cf2ef4390aab636613a4ffe73` | Completed 0:0, 84 seconds | Generated-data H100 smoke; negative quality/latency result above. Saved predictions independently rescored on CPU. |
 | 4536 / `e5f980886f204edeba132b309e34cbf2` | Failed 127:0, 15 seconds | Scheduler selected node-03; node-05 host-local checkout/runtime absent there. |
 | `5a559ccbea174a138423b36733524f03` | Rejected, no job | Frozen portable preview changed; a fresh preview was reviewed before the next request. |
-| 4552 / `65fd69aadb864884adcfbdf1c94992c3` | Pending `JobHeldUser` | Portable CPU runtime probe; monitor this accepted job, do not resubmit it or release managed holds. NUMS status reads currently return a hub rejection. |
+| 4552 / `65fd69aadb864884adcfbdf1c94992c3` | Failed 1:0, 42 seconds | Direct script launch let the tool's `selectors.py` shadow the Python standard-library module. Probe manifest now uses isolated Python mode (`-I`); a launch regression check covers this failure. No model inference attempted. |
 
 The successful smoke used installed Causilo 1.5.1 from source commit
 `5caa7c834fdd9ab3ceaf51d4bdb30d50b1b769f1`, torch 2.14.1 and the offline

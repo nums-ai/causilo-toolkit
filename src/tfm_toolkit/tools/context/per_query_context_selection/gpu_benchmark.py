@@ -24,6 +24,7 @@ from tfm_toolkit.backends import Causilo
 from . import FixedContext, LeafContext, MixedFeatureContext, NearestContext, ProbabilityPredictor
 from .example import ContextMean
 from .metrics import score_predictions
+from .inner_validation import choose_baseline, validate_folds
 
 
 def digest(path):
@@ -121,6 +122,28 @@ def run(args, *, backend_override=None):
                 "latency_ms": latency, "task_type": task,
                 "classes": json.dumps(classes) if classification else ""}
 
+    baseline_selection = None
+    if getattr(args, "select_baseline", False):
+        if not args.include_leaf:
+            raise ValueError("Inner baseline selection requires --include-leaf for the full baseline set.")
+        plan = metadata.get("inner_validation")
+        if not plan or plan.get("generator") != "DataFoundry.BenchmarkTask.validation_split":
+            raise ValueError("Inner baseline selection requires a source-derived Data Foundry plan.")
+        folds = [(f["train"], f["validation"]) for f in plan["folds"]]
+        boundaries = plan.get("boundary_groups", {})
+        for boundary in boundaries.values():
+            validate_folds(len(train), folds, groups=boundary)
+        candidates = {
+            "fixed": lambda: make_predictor(FixedContext(args.k, seed=args.seed, classification=classification)),
+            "mixed": lambda: make_predictor(MixedFeatureContext(args.k, classification=classification)),
+            "leaf": lambda: make_predictor(LeafContext(args.k, seed=args.seed, thread_count=1, classification=classification)),
+        }
+        baseline_selection = choose_baseline(train, y_train, candidates=candidates, folds=folds,
+            score=lambda expected, prediction: score_predictions(expected, prediction, task=task, classes=classes)["error"],
+            regime=plan["regime"], groups=next(iter(boundaries.values()), None), times=plan.get("times"),
+            prediction_method="predict_proba" if classification else "predict", query_batch_size=1)
+        (output / "inner-selection.json").write_text(json.dumps(baseline_selection, indent=2) + "\n")
+
     for name, policy in policies.items():
         synchronize(args.device)
         if args.device.startswith("cuda"):
@@ -197,6 +220,7 @@ def run(args, *, backend_override=None):
               "job_id": os.environ.get("SLURM_JOB_ID"), "hostname": platform.node(), "versions": versions,
               "device": device, "results": records}
     result["retrieval_checks"] = retrieval_checks
+    result["baseline_selection"] = baseline_selection
     result["git_status"] = subprocess.check_output(["git", "status", "--porcelain"], cwd=repository, text=True).splitlines()
     result["tracked_diff_sha256"] = hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD"], cwd=repository)).hexdigest()
     result["checkpoint_sha256"] = digest(Path(args.checkpoint)) if args.checkpoint else None
@@ -218,6 +242,7 @@ def main():
     parser.add_argument("--reuse-model", action="store_true", help="Reuse resident Causilo weights across context refits")
     parser.add_argument("--checkpoint", help="Explicit approved task checkpoint file; hash recorded")
     parser.add_argument("--include-leaf", action="store_true", help="Also measure the pinned CatBoost leaf selector")
+    parser.add_argument("--select-baseline", action="store_true", help="Fresh-fit fixed/mixed/leaf on source-derived inner validation")
     parser.add_argument("--model-mode", choices=("light", "default"), default="light")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--k", type=int, default=64)

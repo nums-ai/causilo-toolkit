@@ -55,7 +55,8 @@ def validate_folds(n_rows, folds, *, regime="iid", groups=None, times=None):
 
 
 def choose_baseline(X_train, y_train, *, candidates: Mapping, folds, score,
-                    regime="iid", groups=None, times=None, prediction_method="predict"):
+                    regime="iid", groups=None, times=None, prediction_method="predict",
+                    query_batch_size=None):
     """Fit fresh candidate predictors on each inner training fold.
 
     candidates maps stable names to zero-argument fresh-predictor factories.
@@ -69,6 +70,9 @@ def choose_baseline(X_train, y_train, *, candidates: Mapping, folds, score,
         raise ValueError("At least one baseline factory is required.")
     if prediction_method not in ("predict", "predict_proba"):
         raise ValueError("Use predict or predict_proba for inner scoring.")
+    if query_batch_size is not None and (isinstance(query_batch_size, bool)
+            or not isinstance(query_batch_size, int) or query_batch_size < 1):
+        raise ValueError("query_batch_size must be a positive integer or None.")
     checked = validate_folds(len(X_train), folds, regime=regime, groups=groups, times=times)
     errors = {}
     fitted_predictors = []
@@ -80,7 +84,10 @@ def choose_baseline(X_train, y_train, *, candidates: Mapping, folds, score,
                 raise ValueError("Factories must create fresh predictors for each inner fold.")
             fitted_predictors.append(predictor)
             predictor.fit(X_train.iloc[train], y_train.iloc[train])
-            prediction = getattr(predictor, prediction_method)(X_train.iloc[validation])
+            queries = X_train.iloc[validation]
+            predict = getattr(predictor, prediction_method)
+            prediction = (predict(queries) if query_batch_size is None else pd.concat(
+                [predict(queries.iloc[i:i + query_batch_size]) for i in range(0, len(queries), query_batch_size)]))
             error = float(score(y_train.iloc[validation], prediction))
             if not np.isfinite(error) or error < 0:
                 raise ValueError(f"Invalid inner-validation error from {name}.")
@@ -89,5 +96,6 @@ def choose_baseline(X_train, y_train, *, candidates: Mapping, folds, score,
                        "geometric_error": float(np.exp(np.mean(np.log(np.maximum(fold_errors, 1e-12)))))}
     winner = min(sorted(errors), key=lambda name: errors[name]["geometric_error"])
     return {"selected": winner, "regime": regime, "candidates": errors,
+            "query_batch_size": query_batch_size,
             "folds": [{"train": train.tolist(), "validation": validation.tolist()}
                       for train, validation in checked]}
