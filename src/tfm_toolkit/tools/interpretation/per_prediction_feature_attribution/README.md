@@ -414,3 +414,14 @@ eight requests with105 remote tests passing (source22ebe9f, small/one estimator,
 q500, budget16, one repeat). Candidate L1=0/nDCG=1 on both queries. This proves
 initial compatibility for that mode only; other modes and all TabArena coverage
 remain unverified.
+
+TabPFN setup job4616 passed112 remote tests but produced no games: SDK10.3.0
+resolved the approved safetensors snapshot symlink to an extensionless HF blob,
+then dispatched to the Torch reader. The factory now stages verified bytes as
+a regular file with the exact repository basename, using a hardlink or an
+EXDEV copy fallback. It verifies staged SHA256/size and retains the private
+staging owner through lazy predictions. Regular safetensors paths are unchanged;
+no SDK code or deserialization policy is modified. The correction requires a
+new actual-model smoke. After a successful TabPFN pilot, the launcher also
+runs four synthetic queries/three repeats remotely with source/execution
+receipts. Those fixture timings cannot establish full-workload p95.

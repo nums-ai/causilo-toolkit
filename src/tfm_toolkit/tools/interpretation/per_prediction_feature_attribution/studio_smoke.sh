@@ -62,3 +62,10 @@ esac
   --commit "${1:?Pass the full committed source revision}" \
   --source-sha256 "${2:?Pass the committed Python source fingerprint}" \
   --execution-id "${3:?Pass the NUMS request ID}" "${ATTRIBUTION_OUTPUT_ARGS[@]}" "${ATTRIBUTION_ARGS[@]}"
+
+if [[ "$ATTRIBUTION_RUN_MODE" == tabpfn ]]; then
+  "$PY" -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.benchmark \
+    --queries 4 --repeats 3 --commit "${1:?}" --source-sha256 "${2:?}" \
+    --execution-target studio --execution-id "${3:?}" \
+    --output "$OUTPUT_DIR/synthetic-audit.json"
+fi
