@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 
 from .datasets import load_aqua_dataset
+from ._provenance import source_commit
 from .noise import calibrated_class_matrix, inject_train_only, make_aqua_noise
 
 
@@ -37,7 +38,7 @@ def main():
                'data_manifest': data.manifest,
                'data_manifest_sha256': hashlib.sha256(encoded_manifest).hexdigest(),
                'noise_manifest': injected.manifest,
-               'preparation_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+               'preparation_commit': source_commit(),
                'scope': 'synthetic injection only; original labels retained by evaluator'}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, indent=2) + '\n')

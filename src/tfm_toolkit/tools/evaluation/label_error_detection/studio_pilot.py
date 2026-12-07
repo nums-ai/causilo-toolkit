@@ -4,11 +4,13 @@ This executes real source acquisition, exact uniform noise, Causilo OOF,
 Cleanlab, independent CatBoost OOF and equal-budget downstream correction.
 SimiFeat and full adoption coverage remain separate required measurements.
 """
+import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import signal
+import re
 import subprocess
 import sys
 import time
@@ -21,6 +23,11 @@ PIP_SHA256 = 'f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13'
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source-commit', required=True, help='Exact commit from the committed NUMS execution plan.')
+    args = parser.parse_args()
+    if not re.fullmatch('[0-9a-f]{40}', args.source_commit):
+        parser.error('Use the full source commit SHA from the plan.')
     required = ('SLURM_JOB_ID', 'SLURMD_NODENAME', 'SLURM_JOB_NODELIST', 'SLURM_CPUS_PER_TASK')
     print(json.dumps({'worker_variables_present': {key: bool(os.environ.get(key)) for key in required}}), flush=True)
     if sys.platform != 'linux' or not all(os.environ.get(key) for key in required):
@@ -36,7 +43,7 @@ def main():
     scratch.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, OMP_NUM_THREADS=str(cpus), MKL_NUM_THREADS=str(cpus),
                OPENBLAS_NUM_THREADS=str(cpus), PIP_CACHE_DIR=str(scratch / 'pip-cache'),
-               HF_HOME=str(scratch / 'huggingface'))
+               HF_HOME=str(scratch / 'huggingface'), TFM_SOURCE_COMMIT=args.source_commit)
     wheel = scratch / 'pip.whl'
     body = urllib.request.urlopen(PIP_URL, timeout=60).read()
     if hashlib.sha256(body).hexdigest() != PIP_SHA256:

@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from . import collect_oof, review_budget
+from ._provenance import source_commit, source_file_sha256
 from .baselines import CatBoostProbabilityEstimator
 from .benchmark import _metrics, evaluate_cache
 from .datasets import AQUA_REVISION, grouped_oof_folds, load_aqua_dataset
@@ -90,7 +91,7 @@ def _cached_oof(data, observed, folds, factory, identity, path):
                'metadata': {'cache_identity': identity, 'oof_seconds': seconds,
                             'model_provenance': provenance,
                             'inference_job_id': os.environ.get('SLURM_JOB_ID'),
-                            'inference_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()}}
+                            'inference_commit': source_commit()}}
     payload['metadata']['probabilities_sha256'] = _digest(payload['probabilities'])
     _write(path, payload)
     return payload
@@ -177,7 +178,7 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
                                 manifest_sha256=_digest(source_identity), split_sha256=_digest(list(folds)),
                                 oof_cache_sha256=result['cache_sha256'], noise_artifact_sha256=_digest(artifact),
                                 source_receipt_sha256=_digest(source_receipt) if source_receipt else None,
-                                git_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+                                git_commit=source_commit(), evaluation_source_sha256=source_file_sha256(__file__),
                                 inference_provenance=payload['metadata']),
                   complete_cell_wall_seconds=time.perf_counter() - start)
     _write(directory / 'result.json', result)

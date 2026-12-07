@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from . import OOFProbabilities, rank_label_errors, review_budget
+from ._provenance import source_commit, source_file_sha256
 
 
 def evaluate_cache(path: str | Path, *, include_full_rankings: bool = False) -> dict:
@@ -69,13 +70,10 @@ def evaluate_cache(path: str | Path, *, include_full_rankings: bool = False) -> 
     arms["cleanlab_confident_learning_self_confidence"] = _metrics(
         planted, filtered_scores, budget, filter_seconds, average_precision_score, include_full_rankings)
     arms["cleanlab_confident_learning_self_confidence"]["flagged_count"] = len(issues)
-    try:
-        git_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    except (OSError, subprocess.CalledProcessError):
-        git_commit = None
+    git_commit = source_commit(required=False)
     return {"scope": "single_cache_synthetic_injection", "adoption_gate": "not_evaluated",
             "cache_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-            "evaluation_commit": git_commit,
+            "evaluation_commit": git_commit, "evaluation_source_sha256": source_file_sha256(__file__),
             "versions": {p: version(p) for p in ["numpy", "pandas", "scikit-learn", "cleanlab"]},
             "metadata": payload.get("metadata", {}), "rows": len(y),
             "realized_flip_rate": float(planted.mean()), "review_budget": budget,

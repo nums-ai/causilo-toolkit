@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 from .datasets import AQUA_REVISION, load_aqua_dataset
+from ._provenance import source_commit
 from .noise import inject_train_only, make_aqua_noise
 from .run_cell import _digest, _write, validate_noise
 
@@ -174,7 +175,7 @@ def main():
                     source_sha256=source.source_hashes, preprocessing=preprocessing,
                     model_config=model_config, device=args.device, cpus=args.cpus,
                     versions={p: version(p) for p in ('numpy', 'pandas', 'scipy', 'scikit-learn', 'torch', 'torchvision')},
-                    git_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+                    git_commit=source_commit(),
                     job_id=os.environ['SLURM_JOB_ID'],
                     source_loading='selected unchanged modules; unused noise exports empty; no modality initializers')
     if args.operation == 'simifeat':
