@@ -833,3 +833,16 @@ native scaling/PCA/large-class behavior. Native source-ID ties, class coverage
 reservation and dynamic eligibility masks are unsupported and disclosed. This
 path has CPU contracts only; dependency bootstrap and a real allocated GPU smoke
 remain required before claiming an external reference result.
+
+
+`nums-tabdpt.yaml` / `portable_tabdpt.py` provide a 900-second, one-GPU Studio
+smoke in `tabular-eval-runtime:v1`. The private hashed dependency overlay pins
+FAISS 1.12, OmegaConf 2.3 and a compatible Hugging Face Hub; framework NumPy,
+packaging and PyYAML come from the immutable registered image. No shared
+installation is modified. This smoke runs generated 2,048-row training pools
+with 32 queries: regression K256/512/1024 and binary/multiclass K1024, eight
+estimators, seed42, compile disabled and flash enabled. One batch32 timing and
+CPU score/p95 replay are saved per case. Actual1000 amortization is disabled
+for this diagnostic. Pass the exact frozen commit with `--code-revision` when
+launching the portable controller; archived sources have no `.git` directory.
+Weights are checksum-verified and retained only in allocated scratch.

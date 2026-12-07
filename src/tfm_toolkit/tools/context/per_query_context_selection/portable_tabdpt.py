@@ -1,0 +1,118 @@
+"""Pinned private TabDPT reference GPU smoke in the registered runtime.
+
+Generated inputs only. Checkpoints are downloaded inside allocated scratch;
+saved predictions are replayed on CPU before any case is recorded complete.
+"""
+import argparse
+import importlib.util
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+_spec = importlib.util.spec_from_file_location("portable_runtime", Path(__file__).with_name("portable_smoke.py"))
+runtime = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(runtime)
+
+SDK = ("https://files.pythonhosted.org/packages/8c/6c/bc43e2efe11cf2e2cbb7d4683eaf6ab334d3bdbbf252b7d56f4fe00b5a75/tabdpt-1.3.2-py3-none-any.whl",
+       "e40d1dd5574be8e97b862e71acd66dd3bf4db6122bc60dd408b8dba419ad051e")
+REVISION = "a5ca6e01c0fa09ec68c73e958e5199d1932abb3a"
+CHECKSUM = "97dc3b60bfad6b42ec1a07b7e121d86b0fc7c9fd67c8d2eaac3d815da197eacb"
+FILENAME = "tabdpt1_3.safetensors"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--code-revision", required=True)
+    args = parser.parse_args()
+    if not re.fullmatch(r"[0-9a-f]{40}", args.code_revision):
+        parser.error("Expected frozen 40-character source commit")
+    workspace = Path(__file__).resolve().parents[5]
+    output = Path(os.environ.get("NUMS_RESULT_DIR", os.environ.get("RESULT_DIR", "/results")))
+    output.mkdir(parents=True, exist_ok=True)
+    scratch = Path(os.environ.get("TMPDIR", "/tmp")) / "context-tabdpt-smoke"
+    scratch.mkdir(parents=True, exist_ok=False)
+    registry = json.loads(Path("/opt/tabular-eval/runtime/registry.json").read_text())
+    python = registry.get("beyondarena", registry.get("tabarena"))["python"]
+    overlay = scratch / "sdk"
+    env = {**os.environ, "PYTHONPATH": f"{overlay}{os.pathsep}{workspace / 'src'}",
+        "OMP_NUM_THREADS": "6", "MKL_NUM_THREADS": "6", "OPENBLAS_NUM_THREADS": "1",
+        "HF_HOME": str(scratch / "hf"), "HF_HUB_OFFLINE": "1"}
+    lock = Path(__file__).with_name("tabdpt-overlay.lock")
+    receipt = {"source_commit": args.code_revision, "sdk_sha256": SDK[1],
+        "model_revision": REVISION, "checkpoint_sha256": CHECKSUM,
+        "scope": "generated-external-reference-smoke-not-Core2K-gate",
+        "dependency_lock_sha256": runtime.sha256(lock), "attempts": [], "cases": {}}
+
+    def save():
+        (output / "portable-tabdpt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+
+    def invoke(name, command, timeout=180):
+        attempt = {"name": name, "command": command, "timeout_seconds": timeout}
+        receipt["attempts"].append(attempt)
+        save()
+        started = time.monotonic()
+        with (output / f"{name}.log").open("x") as log:
+            try:
+                result = subprocess.run(command, cwd=workspace, env=env,
+                    stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+                attempt.update(exit_code=result.returncode, status="ok" if result.returncode == 0 else "failed")
+            except subprocess.TimeoutExpired:
+                attempt.update(exit_code=None, status="timeout")
+        attempt["seconds"] = time.monotonic() - started
+        save()
+        print(json.dumps(attempt), flush=True)
+        if attempt["status"] != "ok":
+            raise SystemExit(f"{name} failed; inspect retained log")
+
+    wheel = scratch / "tabdpt-1.3.2-py3-none-any.whl"
+    runtime.download(SDK[0], wheel, SDK[1])
+    invoke("sdk-setup", ["/usr/local/bin/uv", "pip", "install", "--python", python,
+        "--target", str(overlay), "--no-deps", str(wheel)])
+    # NumPy, packaging and PyYAML are supplied by the immutable registered image.
+    # All overlaid dependencies, including the pure-Python ANTLR source, are hashed.
+    invoke("dependencies", ["/usr/local/bin/uv", "pip", "install", "--python", python,
+        "--target", str(overlay), "--no-deps", "--require-hashes", "-r", str(lock)])
+    invoke("imports", [python, "-c", "import importlib.metadata as m,json; "
+        "names=('tabdpt','faiss-cpu','omegaconf','antlr4-python3-runtime','huggingface-hub','numpy','packaging','pyyaml','torch'); "
+        "print(json.dumps({p:m.version(p) for p in names}),flush=True); "
+        "import tabdpt,faiss,omegaconf,torch; print(torch.cuda.get_device_name(0),flush=True)"])
+    checkpoint = scratch / FILENAME
+    runtime.download(f"https://huggingface.co/Layer6/TabDPT/resolve/{REVISION}/{FILENAME}",
+                     checkpoint, CHECKSUM, max_bytes=260 * 1024 * 1024)
+    receipt["checkpoint_bytes"] = checkpoint.stat().st_size
+    save()
+    for task, k in (("regression", 256), ("regression", 512), ("regression", 1024),
+                    ("binary", 1024), ("multiclass", 1024)):
+        case = f"{task}-k{k}"
+        root = output / case
+        invoke(case, [python, "-u", "-m",
+            "tfm_toolkit.tools.context.per_query_context_selection.external_benchmark",
+            "--smoke", "--task", task, "--pool-rows", "2048", "--queries", "32",
+            "--k", str(k), "--device", "cuda", "--no-compile", "--flash",
+            "--checkpoint", str(checkpoint), "--checkpoint-sha256", CHECKSUM,
+            "--code-revision", args.code_revision, "--batch32-batches", "1",
+            "--amortized-requests", "0", "--output", str(root)])
+        invoke(case + "-cpu-replay", [python, "-m",
+            "tfm_toolkit.tools.context.per_query_context_selection.rescore_pilot",
+            str(root / "predictions.csv"), "--output", str(root / "cpu-rescore.json")])
+        result = json.loads((root / "result.json").read_text())
+        replay = json.loads((root / "cpu-rescore.json").read_text())["scores"]["external_tabdpt"]
+        measured = result["results"]["external_tabdpt"]
+        if replay["queries"] != 32 or measured["requests"] != 32:
+            raise SystemExit("Incomplete generated smoke query coverage")
+        for field in ("error", "p95_single_query_ms"):
+            if not math.isclose(replay[field], measured[field], rel_tol=1e-10, abs_tol=1e-9):
+                raise SystemExit("External reference CPU replay differs from measurement")
+        receipt["cases"][case] = {"complete": True, "cpu_replay_verified": True,
+            "artifact_sha256": {p.name: runtime.sha256(p) for p in root.iterdir() if p.is_file()}}
+        save()
+    receipt["complete"] = True
+    save()
+
+
+if __name__ == "__main__":
+    main()
