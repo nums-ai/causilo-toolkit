@@ -121,3 +121,18 @@ class ForecastReplayTests(unittest.TestCase):
         measured = paired_latency(reuse, control, draws=50)
         np.testing.assert_allclose(measured["ci95"], np.quantile(expected, [.025, .975]))
         self.assertEqual(measured["samples_per_arm"], 7)
+
+    def test_bounded_feature_suffix_matches_full_reduction_with_changing_horizons(self):
+        history = pd.Series(np.arange(120, dtype=float) ** 2, pd.date_range("2024-01-01", periods=120))
+        bounded = ForecastContextBuilder(max_rows_per_horizon=3)
+        full = ForecastContextBuilder(reuse=False)
+        for end, horizon in ((90, 5), (92, 4), (92, 22), (94, 6), (69, 8)):
+            args = {"cutoff": history.index[end], "horizon": horizon, "freq": "D"}
+            actual = bounded.build(history, **args)
+            expected = full.build(history, **args)
+            kept = expected.context_keys.groupby("horizon", sort=False).tail(3).index
+            assert_frame_equal(actual.X_query, expected.X_query)
+            assert_frame_equal(actual.query_keys, expected.query_keys)
+            assert_frame_equal(actual.X_context, expected.X_context.loc[kept].reset_index(drop=True))
+            assert_frame_equal(actual.context_keys, expected.context_keys.loc[kept].reset_index(drop=True))
+            assert_series_equal(actual.y_context, expected.y_context.loc[kept].reset_index(drop=True))

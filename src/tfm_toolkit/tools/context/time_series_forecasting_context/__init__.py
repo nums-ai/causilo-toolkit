@@ -24,6 +24,7 @@ class _History:
     frequency: pd.DateOffset
     index: pd.DatetimeIndex
     values: np.ndarray
+    feature_start: int
     lags: np.ndarray
     calendar: np.ndarray
 
@@ -71,7 +72,7 @@ class ForecastContextBuilder:
             "dayofweek", "week", "hour", "minute", "second",
         ]
 
-    def _prepare(self, past, series_id, frequency):
+    def _prepare(self, past, series_id, frequency, feature_start):
         index = past.index
         values = past.to_numpy(dtype=float, na_value=np.nan, copy=True)
         if not np.isfinite(values).all():
@@ -91,21 +92,25 @@ class ForecastContextBuilder:
                 pd.date_range(cached.index[-1], periods=len(extension) + 1, freq=frequency)[1:]
             ):
                 raise ValueError("observed history must have the explicit regular frequency")
-            if not len(extension):
+            if not len(extension) and feature_start == cached.feature_start:
                 return cached
         elif not index.equals(pd.date_range(index[0], periods=len(index), freq=frequency)):
             raise ValueError("observed history must have the explicit regular frequency")
 
-        positions = np.arange(max(start, self._first_origin), len(index))
+        # With a row budget, no feature before the earliest selected origin
+        # can reach either model table. Lag lookups can still read earlier values.
+        reuse_suffix = start and cached.feature_start <= feature_start < start
+        compute_start = start if reuse_suffix else feature_start
+        positions = np.arange(compute_start, len(index))
         lag_positions = positions[:, None] - self._lags
-        # With initial padding, use the first observed value for unavailable lags.
-        # This observation is known at every included origin.
+        # At a padded origin, use the first observation for unavailable lags.
         lag_values = values[np.maximum(lag_positions, 0)]
-        calendar = _calendar(index[start:])
-        if start:
-            lag_values = np.concatenate((cached.lags, lag_values))
-            calendar = np.concatenate((cached.calendar, calendar))
-        result = _History(series_id, frequency, index.copy(), values, lag_values, calendar)
+        calendar = _calendar(index[compute_start:])
+        if reuse_suffix:
+            keep = feature_start - cached.feature_start
+            lag_values = np.concatenate((cached.lags[keep:], lag_values))
+            calendar = np.concatenate((cached.calendar[keep:], calendar))
+        result = _History(series_id, frequency, index.copy(), values, feature_start, lag_values, calendar)
         if self._reuse:
             self._cache = result
         return result
@@ -129,13 +134,13 @@ class ForecastContextBuilder:
         if len(past) <= self._first_origin + horizon:
             raise ValueError("history is too short for the lags and horizon")
         frequency = pd.tseries.frequencies.to_offset(freq)
-        data = self._prepare(past, series_id, frequency)
-
         steps = np.arange(1, horizon + 1)
-        stops = len(data.index) - steps
+        stops = len(past) - steps
         starts = np.full(horizon, self._first_origin)
         if self._max_rows_per_horizon is not None:
             starts = np.maximum(starts, stops - self._max_rows_per_horizon)
+        feature_start = int(starts[-1])
+        data = self._prepare(past, series_id, frequency, feature_start)
         origins = np.concatenate([np.arange(a, b) for a, b in zip(starts, stops)])
         context_steps = np.repeat(steps, stops - starts)
         targets = origins + context_steps
@@ -143,7 +148,7 @@ class ForecastContextBuilder:
 
         return ForecastContext(
             X_context=pd.DataFrame(np.column_stack((
-                data.lags[origins - self._first_origin], context_steps, data.calendar[targets],
+                data.lags[origins - data.feature_start], context_steps, data.calendar[targets - data.feature_start],
             )), columns=self._columns),
             y_context=pd.Series(data.values[targets], name="target"),
             X_query=pd.DataFrame(np.column_stack((
