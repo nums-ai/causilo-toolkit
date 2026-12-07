@@ -17,7 +17,7 @@ from .comparators import ExtensionsImputer, HyperImputeHeldout, MedianMode, Unsu
 from .downstream import evaluate_downstream
 from .masking import AuditMasker
 from .metrics import columnwise_nrmse
-from .mixed_data import sha256, index_sha256
+from .mixed_data import sha256, index_sha256, categorical_inputs
 from .runtime import BACKENDS, PACKAGES, PredictorFactory, operating_point
 
 PATTERNS = ('mcar10', 'mcar30', 'mar30')
@@ -103,6 +103,7 @@ def run_pair(entry, metadata, X_train, X_test, y_train, y_test, *, pattern, meth
     train_mask = masker.mask(X_train, seed=seed_for(entry['task_id'], pattern, 'train'))
     test_mask = masker.mask(X_test, seed=seed_for(entry['task_id'], pattern, 'test'))
     train, test = X_train.mask(train_mask), X_test.mask(test_mask)
+    train, test = categorical_inputs(train, test, entry['categorical_predictors'])
     output.mkdir(parents=True, exist_ok=True)
     np.savez(output / 'masks.npz', train=train_mask.to_numpy(), test=test_mask.to_numpy())
     def synchronize():
@@ -113,6 +114,7 @@ def run_pair(entry, metadata, X_train, X_test, y_train, y_test, *, pattern, meth
     for method in methods:
         record = dict(task_id=entry['task_id'], dataset_id=entry['dataset_id'], pattern=pattern,
                       method=method, backend=backend, status='failed', reconstruction_status='not_run',
+                      categorical_vocabulary_policy='observed_masked_training_only',
                       downstream_status='not_run',
                       train_seed=seed_for(entry['task_id'], pattern, 'train'),
                       test_seed=seed_for(entry['task_id'], pattern, 'test'),
@@ -224,6 +226,9 @@ def load_prepared_task(data_root, entry, source_manifest_sha256):
     frames = [pd.read_parquet(directory / (name + '.parquet')) for name in
               ['X_train', 'X_test', 'y_train', 'y_test']]
     X_train, X_test, y_train, y_test = frames[0], frames[1], frames[2].iloc[:, 0], frames[3].iloc[:, 0]
+    for column in entry['categorical_predictors']:
+        if isinstance(X_train[column].dtype, pd.CategoricalDtype) and set(X_train[column].cat.categories) != set(X_train[column].dropna()):
+            raise ValueError('Training categorical dtype contains unobserved categories')
     if (len(X_train) != len(train) or len(X_test) != len(test) or
             index_sha256(X_train.index) != metadata['train_row_index_sha256'] or
             index_sha256(X_test.index) != metadata['test_row_index_sha256'] or

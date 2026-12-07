@@ -33,6 +33,19 @@ def configure_openml_cache(cache):
     return openml
 
 
+def categorical_inputs(train, test, columns):
+    """Fit category vocabularies on observed training values only.
+
+    Query values remain objects so unseen observed values survive without
+    extending the training vocabulary. Call again after artificial masking.
+    """
+    train, test = train.copy(deep=True), test.copy(deep=True)
+    for column in columns:
+        train[column] = pd.Categorical(train[column].astype(object))
+        test[column] = test[column].astype(object)
+    return train, test
+
+
 def load_official_task(entry):
     """Separate targets before returning training/test predictor frames."""
     import openml
@@ -51,11 +64,15 @@ def load_official_task(entry):
         raise ValueError('Expected a single-target DataFrame task.')
     if task.target_name in X.columns or not y.index.equals(X.index) or y.isna().any():
         raise ValueError('Predictors must exclude intact aligned downstream targets.')
-    actual_categories = {name for name, flag in zip(names, categorical) if flag}
+    sdk_categories = {name for name, flag in zip(names, categorical) if flag}
+    features = getattr(dataset, 'features', None)
+    actual_categories = ({feature.name for feature in features.values()
+                          if feature.name in X.columns and feature.data_type == 'nominal'}
+                         if features else sdk_categories)
     if actual_categories != set(entry['categorical_predictors']):
         raise ValueError('Native categorical predictor schema differs from frozen manifest.')
-    for column in actual_categories:
-        X[column] = X[column].astype('category')
+    if sdk_categories - actual_categories:
+        raise ValueError('SDK reports undeclared categorical predictors.')
     train, test = task.get_train_test_split_indices(repeat=0, fold=0, sample=0)
     train, test = np.asarray(train, dtype=np.int64), np.asarray(test, dtype=np.int64)
     if (len(np.unique(train)) != len(train) or len(np.unique(test)) != len(test)
@@ -66,6 +83,9 @@ def load_official_task(entry):
     if source_file is None or not Path(source_file).is_file():
         raise ValueError('Cannot capture the actual downloaded OpenML source file identity.')
     metadata = dict(source_rows=len(X), train_rows=len(train), test_rows=len(test),
+                    categorical_role_source='openml_feature_metadata' if features else 'sdk_indicator',
+                    sdk_categorical_indicator_omissions=sorted(actual_categories-sdk_categories),
+                    categorical_vocabulary_policy='observed_training_only',
                     train_row_index_sha256=index_sha256(X.iloc[train].index),
                     test_row_index_sha256=index_sha256(X.iloc[test].index), source_file_sha256=sha256(source_file), source_format=Path(source_file).suffix,
                     task_id=entry['task_id'], dataset_id=entry['dataset_id'],
@@ -75,7 +95,8 @@ def load_official_task(entry):
                     license=entry['license'], declared_source_md5=entry['data_md5'],
                     train_split_sha256=hashlib.sha256(train.tobytes()).hexdigest(),
                     test_split_sha256=hashlib.sha256(test.tobytes()).hexdigest())
-    return X.iloc[train].copy(), X.iloc[test].copy(), y.iloc[train].copy(), y.iloc[test].copy(), train, test, metadata
+    X_train, X_test = categorical_inputs(X.iloc[train], X.iloc[test], actual_categories)
+    return X_train, X_test, y.iloc[train].copy(), y.iloc[test].copy(), train, test, metadata
 
 
 def main():

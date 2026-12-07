@@ -88,7 +88,7 @@ synthetic smoke predictions contain no user data.
 ## Evaluation
 
 [Contract tests](../../../../../tests/test_missing_value_imputation.py):
-`python -m unittest discover -s tests` (42 offline tests passed, including optional adapter and bounded-residency contracts).
+`python -m unittest discover -s tests` (46 offline tests passed, including optional adapter and bounded-residency contracts).
 [Smoke benchmark](benchmark.py):
 
 ```sh
@@ -236,7 +236,7 @@ the adapter does not bypass that gate. No provider source was copied into toolki
 
 ### Current evidence checkpoint
 
-CPU suite: 42 tests pass, including preservation, training-only context, masks,
+CPU suite: 46 tests pass, including preservation, training-only context, masks,
 categorical round trips, model sessions, official scoring and data/split integrity.
 A synthetic runner fixture and installed-wheel imports/manifests were also checked.
 
@@ -530,3 +530,17 @@ and completion for all 21 batches in both runs. Post-run code/weight validation
 passed. This removes measurement overhead; it does not establish the full adoption
 latency target. The batched public Causilo API still executes neural passes
 sequentially, so merely switching to it is not a demonstrated speedup.
+
+The full mixed-input preflight job 4611 prepared and verified 33/34 eligible tasks.
+Task 363691 exposed a disagreement between OpenML's dtype-derived categorical
+indicator and its declared feature metadata. The loader now checks native roles
+against the frozen declared feature schema, records omitted SDK indicators and
+fits categorical dtype vocabularies only on observed training values after the
+official split. Query-only observed values remain intact as objects. The mixed
+runner repeats vocabulary fitting after artificial masking so hidden training
+categories cannot leak through unused pandas category levels. Existing input
+verification rejects unused training levels. CPU contracts exercise boolean
+nominal storage, query-only categories and masked-only category removal.
+`studio_bundle --track mixed-data` requests a 4-CPU/32-GiB, 45-minute CPU-only job,
+prepares every eligible task and verifies every bound input/split without loading
+foundation models. It does not count as model or adoption coverage.

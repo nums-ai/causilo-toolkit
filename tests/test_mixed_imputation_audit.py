@@ -16,7 +16,7 @@ from tfm_toolkit.tools.data.missing_value_imputation.comparators import (
     ExtensionsImputer, HyperImputeHeldout, MedianMode, TrainSchema, UnsupportedComparator)
 from tfm_toolkit.tools.data.missing_value_imputation.downstream import evaluate_downstream
 from tfm_toolkit.tools.data.missing_value_imputation.mixed_benchmark import reconstruction, seed_for, load_prepared_task, run_pair
-from tfm_toolkit.tools.data.missing_value_imputation.mixed_data import load_official_task, sha256, index_sha256
+from tfm_toolkit.tools.data.missing_value_imputation.mixed_data import load_official_task, sha256, index_sha256, categorical_inputs
 
 
 class MixedAuditTests(unittest.TestCase):
@@ -66,16 +66,17 @@ class MixedAuditTests(unittest.TestCase):
             ExtensionsImputer(device='cpu').fit(train)
 
     def test_official_split_order_and_target_separation(self):
-        X = pd.DataFrame({'num': [10., 20., 30., 40.], 'cat': ['a', 'b', 'a', 'b']}, index=[5, 6, 7, 8])
+        X = pd.DataFrame({'num': [10., 20., 30., 40.], 'cat': ['a', 'b', 'a', 'b'], 'flag':[True,False,True,False]}, index=[5, 6, 7, 8])
         y = pd.Series([0, 1, 0, 1], index=X.index, name='target')
         class Dataset:
             dataset_id, version = 123, 9
             md5_checksum = 'test-fixture'
+            features = {i:types.SimpleNamespace(name=name,data_type=kind) for i,(name,kind) in enumerate([('num','numeric'),('cat','nominal'),('flag','nominal')])}
             data_file = None
             parquet_file = None
             def get_data(self, **kwargs):
                 self.kwargs = kwargs
-                return X.copy(), y.copy(), [False, True], ['num', 'cat']
+                return X.copy(), y.copy(), [False, True, False], ['num', 'cat', 'flag']
         class Task:
             target_name = 'target'
             def get_dataset(self):
@@ -85,7 +86,7 @@ class MixedAuditTests(unittest.TestCase):
                     raise AssertionError('Wrong official split')
                 return [2, 0], [3, 1]
         entry = dict(task_id=99, dataset_id=123, dataset_version='9', target_features=['target'],
-                     categorical_predictors=['cat'], official_metric='roc_auc', problem_type='binary',
+                     categorical_predictors=['cat','flag'], official_metric='roc_auc', problem_type='binary',
                      license='CC0', data_md5='test-fixture')
         with tempfile.TemporaryDirectory() as scratch:
             source = Path(scratch) / 'data.arff'
@@ -101,6 +102,11 @@ class MixedAuditTests(unittest.TestCase):
         self.assertEqual(test_y.index.tolist(), test.index.tolist())
         self.assertNotIn('target', train.columns)
         self.assertEqual(metadata['repeat'], 0)
+        self.assertEqual(metadata['sdk_categorical_indicator_omissions'],['flag'])
+        self.assertEqual(list(train['cat'].cat.categories),['a'])
+        self.assertEqual(test['cat'].tolist(),['b','b'])
+        self.assertEqual(list(train['flag'].cat.categories),[True])
+        self.assertEqual(test['flag'].tolist(),[False,False])
 
     def test_official_binary_loss_receives_aligned_positive_probabilities(self):
         captured = []
@@ -221,3 +227,14 @@ class MixedAuditTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TrainingCategorySchemaContracts(unittest.TestCase):
+    def test_masked_only_and_query_only_categories_do_not_enter_training_vocabulary(self):
+        train=pd.DataFrame({'cat':pd.Categorical(['visible',None],categories=['visible','masked_truth','query_only'])})
+        test=pd.DataFrame({'cat':pd.Categorical(['query_only',None],categories=['visible','masked_truth','query_only'])})
+        fitted,query=categorical_inputs(train,test,['cat'])
+        self.assertEqual(list(fitted['cat'].cat.categories),['visible'])
+        self.assertEqual(query.iloc[0,0],'query_only')
+        self.assertTrue(pd.isna(query.iloc[1,0]))
+        self.assertEqual(list(train['cat'].cat.categories),['visible','masked_truth','query_only'])
