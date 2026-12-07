@@ -562,3 +562,10 @@ checkpoint redistribution or public input asset is performed. Pass the frozen
 source commit with `--code-revision`; retain `portable-kumo.json`, phase logs,
 result JSON and prediction CSV. This diagnostic supplies no official-split or
 large-pool evidence and cannot satisfy the adoption gate.
+
+GPU job 4579 (`05bda7f7176d4f6fb0d6f2e9b88b47ec`, source `8cafc37`)
+failed after 60 seconds before predictions: SDM target FlipSign required a CUDA
+generator for CUDA tensors. SDK imports (torch 2.15.0+cu132, pyarrow 24.0.0)
+and the pinned regressor load succeeded. The adapter now creates its seeded
+generator on the configured tensor device; this fix needs a real-model retry.
+No quality or latency result is inferred from this failure.

@@ -27,6 +27,9 @@ def fake_runtime():
             return tensor
 
     class Generator:
+        def __init__(self, *, device):
+            self.device = device
+
         def manual_seed(self, seed):
             self.seed = seed
             return self
@@ -103,6 +106,13 @@ class KumoTests(unittest.TestCase):
             self.assertEqual(state.models[0].options["num_estimators"], 8)
             self.assertEqual(state.models[0].options["estimator_batch_size"], 1)
             self.assertEqual(state.models[0].options["generator"].seed, 42)
+
+    def test_cuda_generator_matches_tensor_device(self):
+        with fake_runtime() as state:
+            backend = Kumo("classification", checkpoint_path=self.checkpoint, device="cuda:0")
+            backend.prepare_proba(self.X, self.y)
+            self.assertEqual(state.models[0].options["generator"].device, "cuda:0")
+            self.assertTrue(all(t.device == "cuda:0" for t in state.tensors))
 
     def test_public_point_predictor_and_independent_contexts(self):
         with fake_runtime() as state:

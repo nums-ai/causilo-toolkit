@@ -286,7 +286,11 @@ class HybridContext:
         targets = y_context.copy(deep=True)
         labels = targets.reset_index(drop=True)
         positions = np.arange(len(training))
-        rankers = None
+        # Static full pools can build their index during preparation, so setup
+        # costs are comparable to LeafContext. Dynamic eligibility stays lazy.
+        rankers = ((self.mixed.prepare_ranker(training, targets),
+                    self.leaf.prepare_ranker(training, targets))
+                   if self.eligibility is None and len(training) > self.n_neighbors else None)
 
         def select(queries):
             nonlocal rankers

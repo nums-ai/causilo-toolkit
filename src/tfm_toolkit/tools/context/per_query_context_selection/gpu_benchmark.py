@@ -248,13 +248,37 @@ def run(args, *, backend_override=None):
                          "batch32_ms": batch_times, "requests": len(test),
                          "context_rows": len(train) if policy is None else min(args.k, len(train))}
         pd.DataFrame(predictions).to_csv(output / "predictions.csv", index=False)
-    # Uniform matched-neighbor control uses exactly the mixed selector's rows.
+    # CPU matched-neighbor control includes retrieval, assembly and reduction.
+    start = perf_counter()
     selector = MixedFeatureContext(args.k, classification=classification).prepare(train, y_train)
-    matched = [([float((y_train.iloc[list(rows)] == c).mean()) for c in classes] if classification
-                else float(y_train.iloc[list(rows)].mean())) for rows in selector(test)]
-    records["matched_neighbor_knn"] = measurements(matched)
-    for i, value in enumerate(matched):
-        predictions.append(request_record("matched_neighbor_knn", i, value, None))
+    knn_setup_ms = (perf_counter() - start) * 1000
+
+    def knn(queries):
+        values = []
+        for rows in selector(queries):
+            labels = y_train.iloc[list(rows)]
+            values.append([float((labels == c).mean()) for c in classes] if classification
+                          else float(labels.mean()))
+        return values
+
+    start = perf_counter()
+    knn(test.iloc[:1])
+    knn_warmup_ms = (perf_counter() - start) * 1000
+    matched, knn_latencies, knn_batches = [], [], []
+    for i in range(len(test)):
+        start = perf_counter()
+        value = knn(test.iloc[i:i + 1])[0]
+        knn_latencies.append((perf_counter() - start) * 1000)
+        matched.append(value)
+        predictions.append(request_record("matched_neighbor_knn", i, value, knn_latencies[-1]))
+    for i in range(0, len(test), 32):
+        start = perf_counter()
+        knn(test.iloc[i:i + 32])
+        knn_batches.append((perf_counter() - start) * 1000)
+    records["matched_neighbor_knn"] = {**measurements(matched), "setup_ms": knn_setup_ms,
+        "warmup_ms": knn_warmup_ms, "p95_single_query_ms": float(np.quantile(knn_latencies, .95)),
+        "batch32_ms": knn_batches, "requests": len(test), "context_rows": min(args.k, len(train)),
+        "execution_device": "cpu", "peak_allocated_bytes": None}
     pd.DataFrame(predictions).to_csv(output / "predictions.csv", index=False)
     versions = {p: version(p) for p in ("numpy", "pandas")}
     try:

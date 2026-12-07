@@ -20,7 +20,7 @@ class Kumo:
     The reference checkpoint is nvidia/Kumo-Tabular v1.0.1, revision
     3c3e10bbdb590ace29e7026847f92db3c603096d. Caller supplies the approved
     classifier/regressor file and matching size. Default execution is eight
-    estimators, one estimator per batch, with a CPU generator seeded to 42.
+    estimators, one estimator per batch, with a device-matched generator seeded to 42.
 
     Regression's native output is 999 quantiles. ``regression_summary='mean'``
     averages those quantiles as an approximate predictive mean; ``'median'``
@@ -108,7 +108,7 @@ class Kumo:
         generation = self._generation
         model.fit(x=x, y=y, num_estimators=self.num_estimators,
                   estimator_batch_size=self.estimator_batch_size,
-                  generator=torch.Generator().manual_seed(self.seed))
+                  generator=torch.Generator(device=self.device).manual_seed(self.seed))
         columns = features.columns.copy()
 
         def predict_frame(queries):

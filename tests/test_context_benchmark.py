@@ -54,6 +54,8 @@ class BenchmarkTests(unittest.TestCase):
             for arm in ("global", "fixed", "numeric", "mixed", "matched_neighbor_knn"):
                 self.assertAlmostEqual(receipt["results"][arm]["error"], replay["scores"][arm]["error"])
                 self.assertEqual(replay["scores"][arm]["metric"], "1-auroc")
+            self.assertGreater(receipt["results"]["matched_neighbor_knn"]["p95_single_query_ms"], 0)
+            self.assertEqual(receipt["results"]["matched_neighbor_knn"]["requests"], 32)
             self.assertTrue(receipt["retrieval_checks"]["mixed"]["peer_and_order_independent"])
 
 
