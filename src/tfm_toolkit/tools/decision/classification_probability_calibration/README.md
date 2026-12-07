@@ -306,8 +306,10 @@ The concrete [runtime bootstrap](pool_runtime.py) prepares all three private
 SDKs and external providers with hash-locked dependencies. It verifies the
 allocated runtime and tool contracts, then captures and source-verifies fresh
 official churn probabilities for every backend at 128/512/full. A failed check
-stops before the full sweep. The launcher bounds setup, pilots and capture
-together to eight hours including forced termination. Submit the concrete path:
+stops before the full sweep. The launcher bounds setup, pilots, capture and
+CPU replay together to eight hours including forced termination. It reserves
+two hours for CPU replay, so setup/pilots/capture share a six-hour ceiling.
+Submit the concrete path:
 
 ```sh
 calibration_revision="$(git -C "$calibration_project" rev-parse HEAD)"
@@ -322,8 +324,11 @@ nums submit --project "$calibration_project" --target pool --gpus 8 --site vessl
 Review the pins/profile and repeat without `--dry-run`. SDKs, model weights and
 predictions remain private under `/results/calibration-pool`; no shared image
 is modified. Live phase/task events and retained receipts support monitoring.
-Full calibration replay runs later on bounded remote CPU resources. An eight-GPU
-capture finishing successfully alone does not establish the quality criterion.
+After GPU children finish, [CPU replay](pool_cpu_replay.py) uses three parallel
+CPU-only workers with four disjoint CPUs each. This keeps private capture trees
+in the same approved allocation; no team asset is published. Immutable index
+snapshots and per-backend source verification bind the reports. The combined
+criterion stays unverified unless every backend has complete checked evidence.
 
 Supply prepared, approved backend runtimes and stable model/provenance JSON
 paths using the module's documented config schema. Freeze the plan before
@@ -354,7 +359,8 @@ probability arrays. Full attempted coverage is exactly 4,338 backend/split
 identities, including explicit failures. `--allow-partial` retains missing
 coverage. Source trees and alternative attempts remain intact. Use the combined
 root with the existing source-verified `benchmark --capture-dir` command in a
-bounded remote CPU allocation; attempted coverage alone cannot satisfy the
+bounded approved CPU environment. The concrete Pool bootstrap performs this
+privately in the same allocation; attempted coverage alone cannot satisfy the
 quality criterion. Keep large prediction artifacts remote.
 
 ## Evaluation

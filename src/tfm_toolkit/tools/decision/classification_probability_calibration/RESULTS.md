@@ -225,11 +225,12 @@ preflight and fresh official calibration pilots precede full dispatch. Setup,
 pilots and capture share one original eight-hour deadline. Actual combined
 runtime/model verification remains required; the accepted request is tracked below.
 
-## Accepted full-sweep Pool request
+## Initial full-sweep Pool request, withdrawn before allocation
 
 Pool job **3322**, request `6b90eee711874fc09865edc43862518c`, was accepted with
-source **`46b2acc0aeac9d99cef3af7c1bb61f05f9b4e112`** on Nebius. Initial status is
-PENDING, waiting for the normal round-robin user turn, with no GPU time allocated.
+source **`46b2acc0aeac9d99cef3af7c1bb61f05f9b4e112`** on Nebius. It was pending
+for the normal round-robin user turn before withdrawal. Authoritative final
+status is CANCELLED, no node assigned, zero allocated GPUs and zero GPU hours.
 The reviewed whole-node profile is eight GPUs, 124 CPUs and 1,536 GiB RAM;
 capture workers pin four CPUs each (32 total). The native profile has no time
 limit. The application wrapper bounds setup, pilots and dispatch to eight hours
@@ -244,3 +245,19 @@ Studio submission checkout and orphan records remain unchanged.
 Use the Pool request ID with `nums status/logs/results/fetch`. Its numeric job ID
 belongs to Pool and must not be queried against the unrelated Studio Slurm
 controller. No calibration model probability or quality delta is yet available.
+
+Operations confirmed that personal retained directories cannot be mounted
+directly into a later Studio CPU project. The supported directory-asset route
+shares the data with the team, which has not been separately authorized.
+The pending request was therefore withdrawn before any allocation to add private
+CPU replay to the same full Pool pipeline. No unrelated request was changed.
+
+The revised runtime reserves two hours of the original eight-hour budget for
+three parallel CPU-only replays, each pinned to four distinct CPUs. GPU setup,
+pilots and capture share the preceding six-hour ceiling and drain window.
+Original index hashes are bound to terminal dispatch receipts; each CPU worker
+keeps a request-local index snapshot, invokes the unchanged source-verifying
+benchmark and retains its actual backend report. Combined certification requires
+all three full coverage/method/source/partition gates and original criterion
+statuses. Incomplete evidence remains unverified. Forty targeted Pool tests pass;
+the replacement has not yet been submitted.
