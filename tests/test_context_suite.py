@@ -88,6 +88,7 @@ class SuiteTests(unittest.TestCase):
             config[field] = int(config[field])
         if "bank_size" in config:
             config["bank_size"] = int(config["bank_size"])
+        config["bank_global_fraction"] = float(config["bank_global_fraction"])
         config.setdefault("include_bank", False)
         config.setdefault("embedding_columns", [])
         output = Path(config["output"])
@@ -154,6 +155,77 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(argv[argv.index("--candidate-arm") + 1], "bank")
         self.assertEqual(argv[argv.index("--bank-size") + 1], "8")
         self.assertIn("outputs with spaces", argv[argv.index("--output") + 1])
+
+    def test_bank_fraction_is_prespecified_validated_and_checked(self):
+        original = self.plan(pilot_limit=1)
+        plan = self.plan(pilot_limit=1, bank_global_fraction=0.25)
+        case = plan["cases"][0]
+        self.assertEqual(original["cases"][0]["bank_global_fraction"], 0.0)
+        self.assertNotEqual(original["cases"][0]["case_id"], case["case_id"])
+        self.assertEqual(plan["planned_coverage"]["bank_global_fraction"], 0.25)
+        self.assertEqual(case["argv"][case["argv"].index("--bank-global-fraction") + 1], "0.25")
+        report = suite.execute_suite(plan, timeout_seconds=10, executor=self.fake_executor)
+        self.assertEqual(report["status_counts"], {"complete": 1})
+        artifact = Path(case["output_dir"]) / "attempt-0001/artifacts/result.json"
+        result = json.loads(artifact.read_text())
+        result["config"]["bank_global_fraction"] = 0.0
+        artifact.write_text(json.dumps(result))
+        report = suite.execute_suite(plan, timeout_seconds=10, executor=self.fake_executor)
+        self.assertEqual(report["status_counts"], {"invalid_complete_receipt": 1})
+        for fraction in (-0.1, 1.1, float("nan"), float("inf"), True, "0.2"):
+            with self.subTest(fraction=fraction), self.assertRaisesRegex(ValueError, "bank_global_fraction"):
+                self.plan(bank_global_fraction=fraction)
+
+    def test_actual_csv_records_bind_identity_and_prevent_short_predictions(self):
+        original = self.plan(pilot_limit=1)
+        self.assertEqual(original["cases"][0]["bundle"]["test_rows"], 30)
+        path = Path(self.bundles["alpha/r0f0"]) / "test.csv"
+        with path.open("a", newline="") as stream:
+            csv.writer(stream).writerow(["quoted feature with a\nsecond line", 0])
+        plan = self.plan(pilot_limit=1)
+        self.assertEqual(plan["cases"][0]["bundle"]["test_rows"], 31)
+        self.assertNotEqual(original["cases"][0]["case_id"], plan["cases"][0]["case_id"])
+        report = suite.execute_suite(plan, timeout_seconds=10, executor=self.fake_executor)
+        self.assertEqual(report["status_counts"], {"invalid_artifacts": 1})
+        self.assertFalse((Path(plan["cases"][0]["output_dir"]) / "complete.json").exists())
+        # Independent saved-row validation also refuses a self-reported 30-row subset.
+        output = Path(plan["cases"][0]["output_dir"]) / "attempt-0001/artifacts"
+        result = json.loads((output / "result.json").read_text())
+        with self.assertRaisesRegex(ValueError, "actual test.csv"):
+            suite._verify_requests(result, output, 31)
+
+    def test_optional_ordered_positions_match_pinned_hashes_and_csv_count(self):
+        # Structural hashes use the source protocol's ordered little-endian int64 bytes.
+        import hashlib
+        import struct
+        positions = {"train": list(range(32)), "test": list(range(100, 130))}
+        hashes = {role: hashlib.sha256(b"".join(struct.pack("<q", p) for p in values)).hexdigest()
+                  for role, values in positions.items()}
+        for row in self.rows:
+            if row["dataset"] == "alpha":
+                row.update({f"{role}_row_sha256": value for role, value in hashes.items()})
+        self.write_manifest()
+        path = Path(self.bundles["alpha/r0f0"]) / "metadata.json"
+        metadata = json.loads(path.read_text())
+        metadata.update({f"{role}_positions": values for role, values in positions.items()})
+        metadata.update({f"{role}_row_sha256": value for role, value in hashes.items()})
+        with patch.object(suite, "SPLIT_MANIFEST_SHA256", suite.file_sha256(self.manifest)):
+            metadata["official_manifest_sha256"] = suite.SPLIT_MANIFEST_SHA256
+            path.write_text(json.dumps(metadata))
+            self.assertEqual(self.plan(pilot_limit=1)["cases"][0]["bundle"]["status"], "ready")
+            for role in ("train", "test"):
+                bad = copy.deepcopy(metadata)
+                bad[f"{role}_positions"].reverse()
+                path.write_text(json.dumps(bad))
+                bundle = self.plan(pilot_limit=1)["cases"][0]["bundle"]
+                self.assertEqual(bundle["status"], "invalid_bundle")
+                self.assertIn("pinned row hash", bundle["error"])
+            path.write_text(json.dumps(metadata))
+            with (path.parent / "test.csv").open("a", newline="") as stream:
+                csv.writer(stream).writerow(["extra", 0])
+            bundle = self.plan(pilot_limit=1)["cases"][0]["bundle"]
+            self.assertEqual(bundle["status"], "invalid_bundle")
+            self.assertIn("actual test.csv row count", bundle["error"])
 
     def test_shards_are_disjoint_and_pilot_limit_is_explicit(self):
         full = self.plan()

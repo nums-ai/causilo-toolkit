@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import struct
 import time
 
 
@@ -118,6 +119,17 @@ def _backend(config, python):
     return result
 
 
+def _position_hash(positions):
+    if (not isinstance(positions, list) or not positions
+            or any(isinstance(value, bool) or not isinstance(value, int)
+                   or not 0 <= value < 2**63 for value in positions)):
+        raise ValueError("Ordered metadata positions must be nonempty nonnegative int64 lists.")
+    digest = hashlib.sha256()
+    for value in positions:
+        digest.update(struct.pack("<q", value))
+    return digest.hexdigest()
+
+
 def _bundle(partition, path):
     if path is None:
         return {"status": "unavailable_bundle", "path": None, "file_sha256": {}, "error": "No approved bundle supplied."}
@@ -126,6 +138,20 @@ def _bundle(partition, path):
     try:
         hashes = {name: file_sha256(root / name) for name in ("train.csv", "test.csv", "metadata.json")}
         metadata = json.loads((root / "metadata.json").read_text())
+        with (root / "test.csv").open(newline="") as stream:
+            reader = csv.DictReader(stream, strict=True)
+            if not reader.fieldnames:
+                raise ValueError("Bundle test.csv has no header.")
+            test_rows = sum(1 for _ in reader)
+        if not test_rows:
+            raise ValueError("Bundle test.csv has no held-out rows.")
+        for role in ("train", "test"):
+            positions = metadata.get(f"{role}_positions")
+            if f"{role}_positions" in metadata:
+                if _position_hash(positions) != partition[f"{role}_row_sha256"]:
+                    raise ValueError(f"Ordered metadata {role} positions differ from the pinned row hash.")
+                if role == "test" and len(positions) != test_rows:
+                    raise ValueError("Metadata test positions differ from the actual test.csv row count.")
         for field in ("dataset", "split_id", "task_type", "train_row_sha256", "test_row_sha256"):
             if metadata.get(field) != partition[field]:
                 raise ValueError(f"Bundle {field} differs from the pinned partition metadata.")
@@ -147,8 +173,8 @@ def _bundle(partition, path):
         if (not isinstance(embeddings, list) or not all(isinstance(c, str) and not c.startswith("-") for c in embeddings)
                 or len(set(embeddings)) != len(embeddings)):
             raise ValueError("Embedding columns must be an explicit unique list.")
-        return {"status": "ready", "path": str(root), "file_sha256": hashes, "embedding_columns": embeddings}
-    except (OSError, ValueError, TypeError) as error:
+        return {"status": "ready", "path": str(root), "file_sha256": hashes, "embedding_columns": embeddings, "test_rows": test_rows}
+    except (OSError, ValueError, TypeError, csv.Error) as error:
         return {"status": "invalid_bundle", "path": str(root), "file_sha256": hashes,
                 "error": f"{type(error).__name__}: {error}"}
 
@@ -162,6 +188,7 @@ def _argv(case, output):
             "--checkpoint", checkpoint["path"], "--checkpoint-sha256", checkpoint["sha256"],
             "--k", str(case["k"]), "--seed", "42", "--reuse-model", "--include-leaf", "--select-baseline",
             "--tune-selectors", "--include-hybrid", "--candidate-arm", case["candidate_arm"],
+            "--bank-global-fraction", str(case["bank_global_fraction"]),
             "--amortized-requests", "1000", "--skip-numeric", "--output", str(output)]
     if case["candidate_arm"] == "bank":
         argv.extend(["--include-bank", "--bank-size", str(case["bank_size"])])
@@ -178,7 +205,7 @@ def _argv(case, output):
 
 def plan_suite(manifest_path, bundle_map, backend_configs, *, source_commit, output_root, python,
                shard_index=0, shard_count=1, pilot_limit=None, include_default_sensitivity=False,
-               candidate_arm="bank", bank_size=8):
+               candidate_arm="bank", bank_size=8, bank_global_fraction=0.0):
     """Return a deterministic serial plan; missing bundles remain explicit cases.
 
     Sharding selects full-matrix positions modulo shard_count, then an explicit
@@ -193,6 +220,10 @@ def plan_suite(manifest_path, bundle_map, backend_configs, *, source_commit, out
         raise ValueError("Prespecify mixed, hybrid, or bank as the candidate arm.")
     if isinstance(bank_size, bool) or not isinstance(bank_size, int) or bank_size < 1:
         raise ValueError("bank_size must be a positive integer.")
+    if (isinstance(bank_global_fraction, bool) or not isinstance(bank_global_fraction, (int, float))
+            or not math.isfinite(bank_global_fraction) or not 0 <= bank_global_fraction <= 1):
+        raise ValueError("bank_global_fraction must be a finite number in [0, 1].")
+    bank_global_fraction = float(bank_global_fraction) if bank_global_fraction else 0.0
     if (isinstance(shard_count, bool) or not isinstance(shard_count, int) or shard_count < 1
             or isinstance(shard_index, bool) or not isinstance(shard_index, int) or not 0 <= shard_index < shard_count):
         raise ValueError("Declare a valid zero-based shard index/count.")
@@ -224,7 +255,8 @@ def plan_suite(manifest_path, bundle_map, backend_configs, *, source_commit, out
                     continue
                 identity = {"source_commit": source_commit, "manifest_sha256": SPLIT_MANIFEST_SHA256,
                     "partition": partition, "backend_config": config, "k": k, "bundle": bundles[partition["split_id"]],
-                    "candidate_arm": candidate_arm, "bank_size": bank_size if candidate_arm == "bank" else None}
+                    "candidate_arm": candidate_arm, "bank_size": bank_size if candidate_arm == "bank" else None,
+                    "bank_global_fraction": bank_global_fraction}
                 case_id = _digest(identity)
                 case = {**identity, "case_id": case_id,
                     "purpose": "default-sensitivity" if config["backend"] == "causilo" and config["mode"] == "default" else "primary",
@@ -238,6 +270,7 @@ def plan_suite(manifest_path, bundle_map, backend_configs, *, source_commit, out
             "planned_coverage": {"expected_datasets": EXPECTED_DATASETS, "expected_splits": EXPECTED_SPLITS,
                 "budgets": list(BUDGETS), "backend_configurations": configs,
                 "candidate_arm": candidate_arm, "bank_size": bank_size if candidate_arm == "bank" else None,
+                "bank_global_fraction": bank_global_fraction,
                 "missing_required_backends": sorted(set(VERSIONS) - set(names)),
                 "missing_primary_backends": sorted(set(VERSIONS) - {config["backend"] for config in configs
                     if config["backend"] != "causilo" or config["mode"] == "light"}),
@@ -253,7 +286,7 @@ def plan_suite(manifest_path, bundle_map, backend_configs, *, source_commit, out
 
 
 def _identity(case):
-    return {field: case[field] for field in ("source_commit", "manifest_sha256", "partition", "backend_config", "k", "bundle", "candidate_arm", "bank_size")}
+    return {field: case[field] for field in ("source_commit", "manifest_sha256", "partition", "backend_config", "k", "bundle", "candidate_arm", "bank_size", "bank_global_fraction")}
 
 
 def _positive(value):
@@ -277,7 +310,7 @@ def _verify_result(case, artifacts):
         "amortized_requests": 1000, "skip_numeric": True, "bundle": case["bundle"]["path"],
         "checkpoint": checkpoint["path"], "checkpoint_sha256": checkpoint["sha256"], "output": str(artifacts),
         "embedding_columns": case["bundle"].get("embedding_columns", []), "candidate_arm": case["candidate_arm"],
-        "include_bank": case["candidate_arm"] == "bank"}
+        "include_bank": case["candidate_arm"] == "bank", "bank_global_fraction": case["bank_global_fraction"]}
     if case["candidate_arm"] == "bank":
         expected["bank_size"] = case["bank_size"]
     if result.get("candidate_arm") != case["candidate_arm"]:
@@ -312,7 +345,7 @@ def _verify_result(case, artifacts):
         error = record.get("error")
         if (not isinstance(error, (int, float)) or isinstance(error, bool) or not math.isfinite(error) or error < 0
                 or not _positive(record.get("p95_single_query_ms")) or not isinstance(record.get("requests"), int)
-                or record["requests"] < 30):
+                or record["requests"] < 30 or record["requests"] != case["bundle"]["test_rows"]):
             raise ValueError(f"Incomplete/invalid outer measurements for {arm}.")
         if arm != "matched_neighbor_knn":
             amortization = record.get("actual_amortization", {})
@@ -324,7 +357,7 @@ def _verify_result(case, artifacts):
         raise ValueError("Inner selection artifact differs from the result receipt.")
     if json.loads((artifacts / "inner-tuning.json").read_text()) != result["inner_tuning"]:
         raise ValueError("Inner tuning artifact differs from the result receipt.")
-    _verify_requests(result, artifacts)
+    _verify_requests(result, artifacts, case["bundle"]["test_rows"])
     from .rescore_pilot import rescore
     rescored = rescore(artifacts / "predictions.csv")["scores"]
     for arm in _arms(case["candidate_arm"]):
@@ -340,7 +373,7 @@ def _arms(candidate):
     return ("global", "fixed", "mixed", "leaf", "hybrid") + (("bank",) if candidate == "bank" else ()) + ("matched_neighbor_knn",)
 
 
-def _verify_requests(result, artifacts):
+def _verify_requests(result, artifacts, expected_test_rows):
     arms = _arms(result["candidate_arm"])
     counts, identities = Counter(), {arm: hashlib.sha256() for arm in arms}
     task = result["split"]["task_type"]
@@ -365,8 +398,8 @@ def _verify_requests(result, artifacts):
                     raise ValueError("Saved probability rows do not match the declared classes.")
             identities[arm].update(json.dumps([counts[arm], row["target"]], separators=(",", ":")).encode())
             counts[arm] += 1
-    if any(counts[arm] != result["results"][arm]["requests"] for arm in arms):
-        raise ValueError("Saved prediction counts differ from result measurements.")
+    if any(counts[arm] != expected_test_rows or counts[arm] != result["results"][arm]["requests"] for arm in arms):
+        raise ValueError("Saved prediction counts differ from actual test.csv rows or result measurements.")
     if len({digest.hexdigest() for digest in identities.values()}) != 1:
         raise ValueError("Prediction arms do not share held-out query identities and targets.")
     amortized = Counter()
@@ -553,6 +586,7 @@ def main():
     planning.add_argument("--include-default-sensitivity", action="store_true")
     planning.add_argument("--candidate-arm", choices=("mixed", "hybrid", "bank"), default="bank")
     planning.add_argument("--bank-size", type=int, default=8)
+    planning.add_argument("--bank-global-fraction", type=float, default=0.0)
     execution = commands.add_parser("execute")
     execution.add_argument("--plan-file", required=True)
     execution.add_argument("--timeout-seconds", type=int, required=True)
@@ -565,7 +599,7 @@ def main():
             output_root=args.output_root, python=args.python, shard_index=args.shard_index,
             shard_count=args.shard_count, pilot_limit=args.pilot_limit,
             include_default_sensitivity=args.include_default_sensitivity,
-            candidate_arm=args.candidate_arm, bank_size=args.bank_size)
+            candidate_arm=args.candidate_arm, bank_size=args.bank_size, bank_global_fraction=args.bank_global_fraction)
         _write(Path(args.plan_file), plan)
     else:
         report = execute_suite(json.loads(Path(args.plan_file).read_text()), timeout_seconds=args.timeout_seconds,
