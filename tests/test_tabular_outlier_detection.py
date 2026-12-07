@@ -196,5 +196,29 @@ class OptionalBackendTests(unittest.TestCase):
         self.assertEqual([(g.device,g.seed) for g in generators],[('cpu',17),('cpu',17)])
 
 
+class CheckpointContractTests(unittest.TestCase):
+    def test_wrong_tabpfn_weights_fail_before_optional_model_import(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        import sys
+        import tempfile
+        from unittest.mock import patch
+        from tfm_toolkit.tools.decision.tabular_outlier_detection.benchmark import main
+        with tempfile.TemporaryDirectory() as folder:
+            checkpoint=Path(folder)/'wrong-weights'
+            checkpoint.write_text('not the pinned standard TabPFN 3.5 checkpoint')
+            output=Path(folder)/'outcome.json'
+            arguments=['benchmark','--synthetic','--route','tabpfn-residual',
+                       '--checkpoint',str(checkpoint),'--output',str(output)]
+            with patch.object(sys,'argv',arguments), redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit):main()
+            record=json.loads(output.read_text())
+        self.assertEqual(record['status'],'failed')
+        self.assertEqual(record['source'],'synthetic')
+        self.assertIn('pinned standard TabPFN 3.5 checkpoint',record['error'])
+
+
 if __name__ == '__main__':
     unittest.main()

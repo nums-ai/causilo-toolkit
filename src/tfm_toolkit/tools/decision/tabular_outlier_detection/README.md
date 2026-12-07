@@ -191,7 +191,7 @@ login-host checkout. Committed-project submission avoids that assumption.
 
 ## Measured results
 
-Initial CPU contract suite: 21 tests passed, including score parity between reuse
+Initial CPU contract suite: 22 tests passed, including score parity between reuse
 and reprepare, feature withholding, unlabeled fit, order, train-only imputation,
 constant columns, input failures and failed-refit state. This is interface
 evidence only. Nine small parity checks against the unmodified pinned upstream generator pass
