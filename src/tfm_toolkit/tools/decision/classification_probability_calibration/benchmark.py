@@ -1,0 +1,443 @@
+"""Evaluate identical saved probabilities with train-only calibration.
+
+Input is JSON: ``{schema_version: 1, metadata: {...}, records: [...]}``.
+Each successful record declares backend/dataset/split_id/regime, classes,
+model_fit_ids/calibration_ids/test_ids, p_calibration/y_calibration/p_test/y_test,
+budgets (128/512/full -> calibration positions), and provenance. Failure records
+declare status=failed|ineligible and reason instead of probability arrays.
+Optional selection_folds maps each budget to [{train: [...], valid: [...]}].
+No inference or model fitting occurs here. Run large evaluations on bounded
+remote CPU allocations, not the control machine.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import importlib.metadata
+import json
+from pathlib import Path
+import platform
+import subprocess
+import time
+
+import numpy as np
+import pandas as pd
+
+from .calibration import EPSILON, ProbabilityCalibrator, loss, probabilities
+
+PINNED_REVISION = "ec07168e1df86ba4b008ab6c11fdc2056f1f8ffb"
+PINNED_SPLIT_SHA256 = "9d384edf87b010b02bd1317e30c2b88db378b9d8d73558256f5c651c5b855d84"
+BACKENDS = ("causilo", "kumo", "tabpfn")
+BUDGETS = ("128", "512", "full")
+BASELINES = ("raw", "sigmoid", "isotonic", "temperature", "flexible", "conventional_policy")
+PROVENANCE_FIELDS = ("model_version", "execution_mode", "device", "job_id", "git_commit", "seed")
+BIN_EDGES = np.linspace(0, 1, 11)
+
+
+def read_official_manifest(path):
+    """Verify the export bytes, not a caller's claim that a pilot is complete."""
+    content = Path(path).read_bytes()
+    digest = hashlib.sha256(content).hexdigest()
+    if digest != PINNED_SPLIT_SHA256:
+        raise ValueError("Official split export does not match the pinned SHA256.")
+    rows = csv.DictReader(content.decode().splitlines())
+    pairs = {(row["dataset"], row["split_id"]) for row in rows
+             if row["task_type"] in ("binary", "multiclass", "classification")}
+    if len(pairs) != 1446 or len({dataset for dataset, _ in pairs}) != 98:
+        raise ValueError("Pinned classification manifest must contain 98 datasets / 1446 splits.")
+    return pairs
+
+
+def _ids(values, name):
+    index = pd.Index(values)
+    if not len(index) or not index.is_unique or index.hasnans:
+        raise ValueError(f"{name} must be nonempty, unique, and non-missing.")
+    return index
+
+
+def validate_record(record):
+    """Validate leakage and shape before any calibration or test scoring."""
+    for key in ("backend", "dataset", "split_id", "regime", "provenance"):
+        if key not in record:
+            raise ValueError(f"Missing record field {key}.")
+    if record["regime"] not in ("iid", "grouped", "temporal"):
+        raise ValueError("regime must be iid, grouped, or temporal.")
+    for field in PROVENANCE_FIELDS:
+        if field not in record["provenance"] or record["provenance"][field] is None:
+            raise ValueError(f"Missing provenance {field}.")
+    if record.get("status", "ok") != "ok":
+        if record["status"] not in ("failed", "ineligible") or not record.get("reason"):
+            raise ValueError("Failure/ineligible records require a status and reason.")
+        return None
+    fit = _ids(record["model_fit_ids"], "model_fit_ids")
+    calibration = _ids(record["calibration_ids"], "calibration_ids")
+    test = _ids(record["test_ids"], "test_ids")
+    if (len(fit.intersection(calibration)) or len(fit.intersection(test))
+            or len(calibration.intersection(test))):
+        raise ValueError("Model fit, calibration, and official test IDs must be disjoint.")
+    classes = pd.Index(record["classes"])
+    pc = pd.DataFrame(record["p_calibration"], index=calibration, columns=classes)
+    pt = pd.DataFrame(record["p_test"], index=test, columns=classes)
+    probabilities(pc)
+    probabilities(pt, classes)
+    yc = pd.Series(record["y_calibration"], index=calibration)
+    yt = pd.Series(record["y_test"], index=test)
+    for labels in (yc, yt):
+        if labels.isna().any() or not labels.isin(classes).all():
+            raise ValueError("Labels must belong to all declared class columns.")
+    budgets = record["budgets"]
+    if set(budgets) - set(BUDGETS):
+        raise ValueError("Unknown calibration budget.")
+    previous = set()
+    for budget in BUDGETS:
+        if budget not in budgets:
+            if budget == "full":
+                raise ValueError("The full calibration-pool budget is required.")
+            reason = record.get("budget_exclusions", {}).get(budget)
+            if not reason:
+                raise ValueError(f"Missing {budget} budget requires budget_exclusions reason.")
+            continue
+        positions = budgets[budget]
+        if (not positions or any(isinstance(x, bool) or not isinstance(x, int) for x in positions)
+                or len(set(positions)) != len(positions)
+                or min(positions) < 0 or max(positions) >= len(calibration)):
+            raise ValueError("Budget positions must be unique valid calibration positions.")
+        selected = set(positions)
+        if not previous.issubset(selected):
+            raise ValueError("Calibration budgets must be nested.")
+        if record["regime"] == "iid" and budget != "full" and len(positions) != int(budget):
+            raise ValueError("IID budgets must realize the requested label count exactly.")
+        if record["regime"] != "iid" and budget != "full" and len(positions) > int(budget):
+            raise ValueError("Grouped/temporal realized labels must not exceed the budget.")
+        if budget == "full" and selected != set(range(len(calibration))):
+            raise ValueError("full must use the complete eligible calibration pool.")
+        previous = selected
+    return fit, pc, yc, pt, yt
+
+
+def metrics(p, y, classes):
+    """Brier is mean(sum_k (p_k - 1[y=k])**2), range [0,2]."""
+    encoded = pd.Index(classes).get_indexer(y)
+    onehot = np.eye(len(classes))[encoded]
+    return {"log_loss": loss(p, encoded),
+            "brier": float(np.square(p-onehot).sum(axis=1).mean()),
+            "accuracy": float((p.argmax(axis=1) == encoded).mean())}
+
+
+def classwise_reliability(p, y, classes):
+    """Ten fixed-width bins, [left,right), with probability 1 in the last bin."""
+    rows = []
+    encoded = pd.Index(classes).get_indexer(y)
+    for column, label in enumerate(classes):
+        observed = encoded == column
+        assigned = np.minimum((p[:, column] * 10).astype(int), 9)
+        for bucket in range(10):
+            mask = assigned == bucket
+            count = int(mask.sum())
+            rows.append({"class_index": column, "class_label": label,
+                         "class_test_support": int(observed.sum()), "bin": bucket,
+                         "left": float(BIN_EDGES[bucket]), "right": float(BIN_EDGES[bucket+1]),
+                         "count": count,
+                         "mean_probability": float(p[mask, column].mean()) if count else None,
+                         "observed_frequency": float(observed[mask].mean()) if count else None})
+    return rows
+
+
+def evaluate_record(record, *, seed=19):
+    prepared = validate_record(record)
+    identity = {key: record[key] for key in ("backend", "dataset", "split_id", "regime")}
+    if prepared is None:
+        return [], [], [{**identity, "status": record["status"], "reason": record["reason"]}]
+    fit_ids, pc, yc, pt, yt = prepared
+    scores, reliability, failures = [], [], []
+    methods = ("raw", "sigmoid", "isotonic", "temperature",
+               "beta" if len(pc.columns) == 2 else "dirichlet", "conventional_policy", "blend")
+    for budget in BUDGETS:
+        if budget not in record["budgets"]:
+            failures.append({**identity, "budget": budget, "status": "ineligible",
+                             "reason": record["budget_exclusions"][budget]})
+            continue
+        selected = record["budgets"][budget]
+        folds = record.get("selection_folds", {}).get(budget)
+        cv_splits = None if folds is None else [(fold["train"], fold["valid"]) for fold in folds]
+        for method in methods:
+            try:
+                calibrator = ProbabilityCalibrator(method, seed=seed)
+                start = time.perf_counter()
+                kwargs = {"model_fit_ids": fit_ids}
+                # Parent adds regime-aware OOF folds to the core API; keep this
+                # explicit so older cores cannot silently certify non-IID runs.
+                kwargs.update(regime=record["regime"], cv_splits=cv_splits)
+                calibrator.fit(pc.iloc[selected], yc.iloc[selected], **kwargs)
+                fit_seconds = time.perf_counter()-start
+                out = calibrator.transform(pt)
+                warm = []
+                for _ in range(3):
+                    start = time.perf_counter()
+                    calibrator.transform(pt)
+                    warm.append(time.perf_counter()-start)
+                score = {**identity, "budget": budget, "method": method,
+                         "policy": "flexible" if method in ("beta", "dirichlet") else method,
+                         "n_calibration_labels": len(selected),
+                         "class_support": calibrator.class_support_.tolist(),
+                         "fallback_reason": calibrator.fallback_reason_,
+                         "selection": calibrator.selection_,
+                         "fit_seconds": fit_seconds,
+                         "warm_batch_seconds_median": float(np.median(warm)),
+                         "warm_batch_seconds_p95": float(np.quantile(warm, .95)),
+                         "test_rows": len(pt), **metrics(out.to_numpy(), yt, pc.columns)}
+                scores.append(score)
+                reliability.extend({**identity, "budget": budget, "method": method, **row}
+                                   for row in classwise_reliability(out.to_numpy(), yt, pc.columns))
+            except Exception as error:
+                failures.append({**identity, "budget": budget, "method": method,
+                                 "status": "failed", "reason": f"{type(error).__name__}: {error}"})
+    return scores, reliability, failures
+
+
+def paired_relative(rows, candidate, reference, *, metric="log_loss", seed=19, bootstrap=2000):
+    """Split ratios, then mean within dataset, then equal dataset macro mean.
+
+    Ratios use max(reference, 1e-12). Paired bootstrap samples dataset means,
+    preserving pairing and all splits inside each sampled dataset.
+    """
+    candidate_rows = {(row["dataset"], row["split_id"]): row for row in rows
+                      if (row["policy"], row["budget"]) == candidate}
+    reference_rows = {(row["dataset"], row["split_id"]): row for row in rows
+                      if (row["policy"], row["budget"]) == reference}
+    common = sorted(candidate_rows.keys() & reference_rows.keys())
+    by_dataset = {}
+    for key in common:
+        a, b = candidate_rows[key][metric], reference_rows[key][metric]
+        by_dataset.setdefault(key[0], []).append((a-b) / max(b, EPSILON))
+    means = np.array([np.mean(values) for values in by_dataset.values()])
+    if not len(means):
+        return {"macro_relative_change": None, "ci95": None, "datasets": 0, "splits": 0}
+    rng = np.random.default_rng(seed)
+    # Small batches avoid a bootstrap x dataset temporary for huge manifests.
+    samples = [float(rng.choice(means, size=len(means), replace=True).mean())
+               for _ in range(bootstrap)]
+    return {"macro_relative_change": float(means.mean()),
+            "ci95": np.quantile(samples, [.025, .975]).tolist(),
+            "datasets": len(means), "splits": len(common)}
+
+
+def _common_rows(rows, budget):
+    """Use one cohort across all fixed policies and the candidate."""
+    policies = set(BASELINES) | {"blend"}
+    keys = None
+    for policy in policies:
+        found = {(r["dataset"], r["split_id"]) for r in rows
+                 if r["budget"] == budget and r["policy"] == policy}
+        keys = found if keys is None else keys & found
+    return [r for r in rows if (r["dataset"], r["split_id"]) in (keys or set())]
+
+
+def aggregate_scores(scores):
+    """Absolute proper scores by backend/regime/budget/policy, datasets equal."""
+    groups = {}
+    for row in scores:
+        key = tuple(row[k] for k in ("backend", "regime", "budget", "policy"))
+        groups.setdefault(key, []).append(row)
+    results = []
+    for key, rows in sorted(groups.items()):
+        datasets = sorted({row["dataset"] for row in rows})
+        result = dict(zip(("backend", "regime", "budget", "policy"), key))
+        result.update(datasets=len(datasets), splits=len(rows),
+                      fallback_events=sum(row["fallback_reason"] is not None for row in rows),
+                      calibration_label_count_min=min(row["n_calibration_labels"] for row in rows),
+                      calibration_label_count_max=max(row["n_calibration_labels"] for row in rows))
+        for metric in ("log_loss", "brier", "accuracy", "fit_seconds", "warm_batch_seconds_median"):
+            result[metric] = float(np.mean([np.mean([row[metric] for row in rows if row["dataset"] == dataset])
+                                            for dataset in datasets]))
+        results.append(result)
+    return results
+
+
+def summarize(scores, records, failures, expected=None, *, seed=19, bootstrap=2000):
+    """Report pilot results without claiming full benchmark success."""
+    keys = [(r["backend"], r["dataset"], r["split_id"]) for r in records]
+    if len(keys) != len(set(keys)):
+        raise ValueError("Duplicate backend/dataset/split records are not allowed.")
+    observed_backends = sorted({r["backend"] for r in records})
+    reports = {}
+    for backend in sorted(set(BACKENDS) | set(observed_backends)):
+        rows = [row for row in scores if row["backend"] == backend]
+        backend_records = [r for r in records if r["backend"] == backend]
+        attempted = {(r["dataset"], r["split_id"]) for r in backend_records}
+        fixed = _common_rows(rows, "128")
+        # Strongest fixed policy uses the same 128-label cohort for all methods.
+        conventional = {policy: paired_relative(fixed, (policy, "128"), ("raw", "128"),
+                                                seed=seed, bootstrap=bootstrap)
+                        for policy in BASELINES}
+        viable = {policy: result["macro_relative_change"] for policy, result in conventional.items()
+                  if result["macro_relative_change"] is not None}
+        strongest = min(viable, key=viable.get) if viable else None
+        comparisons = {}
+        if strongest is not None:
+            comparisons["128_vs_strongest_fixed"] = paired_relative(
+                fixed, ("blend", "128"), (strongest, "128"), seed=seed, bootstrap=bootstrap)
+            comparisons["128_brier_vs_strongest_fixed"] = paired_relative(
+                fixed, ("blend", "128"), (strongest, "128"), metric="brier", seed=seed, bootstrap=bootstrap)
+        regime_reports = {}
+        for regime in ("iid", "grouped", "temporal"):
+            regime_rows = [r for r in rows if r["regime"] == regime]
+            regime_reports[regime] = paired_relative(
+                regime_rows, ("blend", "128"), ("raw", "128"), seed=seed, bootstrap=bootstrap)
+        # Select the 512-label reference as a fixed policy on the *paired*
+        # all-policy cohort. Never choose a different comparator per dataset.
+        paired_rows = _common_rows(_common_rows(rows, "128"), "512")
+        reference_scores = {policy: paired_relative(
+            paired_rows, (policy, "512"), ("raw", "512"), seed=seed, bootstrap=bootstrap)
+                            for policy in BASELINES}
+        viable512 = {p: v["macro_relative_change"] for p, v in reference_scores.items()
+                     if v["macro_relative_change"] is not None}
+        reference512 = min(viable512, key=viable512.get) if viable512 else None
+        label_efficiency = paired_relative(
+            paired_rows, ("blend", "128"), (reference512 or "raw", "512"),
+            seed=seed, bootstrap=bootstrap)
+        full_attempt = expected is not None and attempted == expected
+        complete_methods = not any(f["backend"] == backend and f["status"] == "failed" for f in failures)
+        selection_covered = not any(row["fallback_reason"] == "selection_folds_unavailable" for row in rows)
+        successful = {(row["dataset"], row["split_id"]) for row in rows
+                      if row["budget"] == "full" and row["policy"] == "blend"}
+        # An attempted but unsupported split is a coverage result, not evidence
+        # that the complete Success Criterion has been verified on that split.
+        complete_coverage = expected is not None and successful == expected
+        quality = (strongest is not None
+                   and comparisons["128_vs_strongest_fixed"]["macro_relative_change"] <= -.02
+                   and comparisons["128_brier_vs_strongest_fixed"]["macro_relative_change"] <= .01
+                   and all(v["macro_relative_change"] is None or v["macro_relative_change"] <= .02
+                           for v in regime_reports.values())
+                   and label_efficiency["macro_relative_change"] is not None
+                   and label_efficiency["macro_relative_change"] <= .01)
+        reports[backend] = {
+            "attempted_datasets": len({d for d, _ in attempted}), "attempted_splits": len(attempted),
+            "expected_datasets": 98, "expected_splits": 1446, "full_manifest_attempted": full_attempt,
+            "successful_splits_by_budget": {budget: len({(r["dataset"], r["split_id"]) for r in rows
+                                                         if r["budget"] == budget and r["policy"] == "blend"})
+                                            for budget in BUDGETS},
+            "strongest_fixed_policy_128": strongest, "fixed_policies_128_vs_raw": conventional,
+            "comparisons": comparisons, "regime_128_vs_raw": regime_reports,
+            "strongest_fixed_policy_512_paired": reference512,
+            "label_efficiency_128_vs_512": label_efficiency,
+            "selection_folds_covered": selection_covered, "all_methods_completed": complete_methods,
+            "all_official_splits_scored": complete_coverage,
+            "criterion_status": ("met" if quality else "not_met")
+                                if full_attempt and complete_coverage and complete_methods and selection_covered else "unverified",
+            "measured_thresholds_pass_on_observed_cohort": bool(quality),
+        }
+    return {"scope": "full" if expected is not None else "pilot",
+            "criterion_status": "met" if all(reports[b]["criterion_status"] == "met" for b in BACKENDS)
+                                else "unverified" if any(reports[b]["criterion_status"] == "unverified" for b in BACKENDS)
+                                else "not_met",
+            "backends": reports,
+            "aggregates_by_backend_regime_budget_policy": aggregate_scores(scores),
+            "relative_rule": "mean within dataset of split relative changes, then equal dataset mean; denominator max(reference,1e-12)",
+            "brier_definition": "mean over rows of sum over classes squared probability error; range [0,2]",
+            "bootstrap": {"unit": "paired dataset", "replicates": bootstrap, "seed": seed},
+            "reliability_bins": BIN_EDGES.tolist(), "epsilon": EPSILON}
+
+
+def _write_plots(output, reliability):
+    """Write raw/blend classwise reliability SVGs, one per split and budget."""
+    grouped = {}
+    for row in reliability:
+        if row["method"] in ("raw", "blend"):
+            key = (row["backend"], row["dataset"], row["split_id"], row["budget"])
+            grouped.setdefault(key, []).append(row)
+    directory = output / "reliability-plots"
+    directory.mkdir(exist_ok=True)
+    for key, rows in grouped.items():
+        classes = sorted({r["class_index"] for r in rows})
+        width, panel = 320, 300
+        chunks = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width*len(classes)}" height="{panel}">',
+                  '<rect width="100%" height="100%" fill="white"/>']
+        for i, column in enumerate(classes):
+            x0, y0 = i*width+45, 250
+            chunks.extend([f'<path d="M{x0},30 V{y0} H{x0+220}" fill="none" stroke="black"/>',
+                           f'<path d="M{x0},{y0} L{x0+220},30" stroke="#999" stroke-dasharray="4"/>',
+                           f'<text x="{x0}" y="20" font-size="12">Class index {column}; raw blue, blend red</text>'])
+            for method, color in (("raw", "#2769a6"), ("blend", "#b74135")):
+                points = [r for r in rows if r["class_index"] == column and r["method"] == method and r["count"]]
+                coords = " ".join(f'{x0+220*r["mean_probability"]:.3f},{y0-220*r["observed_frequency"]:.3f}' for r in points)
+                chunks.append(f'<polyline points="{coords}" fill="none" stroke="{color}"/>')
+                for r in points:
+                    chunks.append(f'<circle cx="{x0+220*r["mean_probability"]:.3f}" cy="{y0-220*r["observed_frequency"]:.3f}" r="3" fill="{color}"/>')
+            chunks.extend([f'<text x="{x0}" y="275" font-size="12">Mean predicted probability (0 to 1)</text>',
+                           f'<text x="{x0}" y="292" font-size="10">y: observed class frequency (0 to 1)</text>'])
+        chunks.append("</svg>")
+        name = hashlib.sha256(json.dumps(key).encode()).hexdigest()[:20]
+        (directory / f"{name}.svg").write_text("\n".join(chunks))
+        (directory / f"{name}.json").write_text(json.dumps({"backend": key[0], "dataset": key[1],
+                                                         "split_id": key[2], "budget": key[3]}))
+
+
+def run(bundle, *, expected=None, seed=19, bootstrap=2000):
+    if bundle.get("schema_version") != 1:
+        raise ValueError("Expected bundle schema_version 1.")
+    if importlib.metadata.version("scikit-learn") != "1.9.1":
+        raise RuntimeError("The frozen benchmark requires scikit-learn==1.9.1.")
+    records = bundle["records"]
+    if not records:
+        raise ValueError("The benchmark needs at least one attempted split.")
+    keys = [(r["backend"], r["dataset"], r["split_id"]) for r in records]
+    if len(keys) != len(set(keys)):
+        raise ValueError("Duplicate backend/dataset/split records are not allowed.")
+    if expected is not None and any((r["dataset"], r["split_id"]) not in expected for r in records):
+        raise ValueError("A record is not in the pinned official classification manifest.")
+    scores, reliability, failures = [], [], []
+    for record in records:
+        try:
+            result = evaluate_record(record, seed=seed)
+            scores.extend(result[0]); reliability.extend(result[1]); failures.extend(result[2])
+        except Exception as error:
+            failures.append({**{k: record.get(k) for k in ("backend", "dataset", "split_id", "regime")},
+                             "status": "failed", "reason": f"{type(error).__name__}: {error}"})
+    return {"summary": summarize(scores, records, failures, expected, seed=seed, bootstrap=bootstrap),
+            "scores": scores, "reliability": reliability, "failures": failures,
+            "records_provenance": [{**{k: r.get(k) for k in ("backend", "dataset", "split_id", "regime")},
+                                    "provenance": r.get("provenance")} for r in records]}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--official-splits", type=Path)
+    parser.add_argument("--seed", type=int, default=19)
+    parser.add_argument("--bootstrap", type=int, default=2000)
+    args = parser.parse_args()
+    if args.bootstrap < 1:
+        parser.error("--bootstrap must be positive")
+    content = args.input.read_bytes()
+    bundle = json.loads(content)
+    expected = read_official_manifest(args.official_splits) if args.official_splits else None
+    result = run(bundle, expected=expected, seed=args.seed, bootstrap=args.bootstrap)
+    try:
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
+        dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], text=True,
+                                            stderr=subprocess.DEVNULL).strip())
+    except (OSError, subprocess.CalledProcessError):
+        commit = None
+        dirty = None
+    result["reproduction"] = {"input_sha256": hashlib.sha256(content).hexdigest(),
+                              "manifest_revision": PINNED_REVISION,
+                              "manifest_sha256": PINNED_SPLIT_SHA256 if expected is not None else None,
+                              "metadata": bundle.get("metadata", {}), "git_commit": commit, "git_dirty": dirty,
+                              "source_sha256": {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
+                                                for name in ("calibration.py", "benchmark.py")},
+                              "python": platform.python_version(),
+                              "packages": {p: importlib.metadata.version(p) for p in ("numpy", "pandas", "scipy", "scikit-learn")}}
+    args.output.mkdir(parents=True, exist_ok=True)
+    for name, value in result.items():
+        (args.output / f"{name}.json").write_text(json.dumps(value, indent=2, allow_nan=False))
+    _write_plots(args.output, result["reliability"])
+    print(json.dumps({"criterion_status": result["summary"]["criterion_status"],
+                      "scores": len(result["scores"]), "failures": len(result["failures"]),
+                      "output": str(args.output)}, indent=2))
+
+
+if __name__ == "__main__":
+    main()
