@@ -1,8 +1,7 @@
 # Feature licensing
 
 Keep shared license sources in the registry below. Record how a feature uses
-them once, in its benchmark README or in its runnable example when it has no
-benchmark. Use the same feature name as the implementation.
+them once in its document at `docs/features/<feature>.md`.
 
 ## Feature record
 

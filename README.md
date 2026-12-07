@@ -9,8 +9,9 @@ first workflows.
 
 - [Contributing](CONTRIBUTING.md) explains which features fit the project and how
   to organize them.
-- [Benchmark guide](benchmarks/README.md) defines how to compare a feature with
+- [Benchmark guide](docs/benchmarking.md) defines how to compare a feature with
   the workflow users already have.
 - [License and artifact guide](docs/licensing.md) covers code, model weights,
   hosted services, benchmark data, and published results.
 - [Agent guide](AGENTS.md) explains how to navigate and extend the repository.
+- [Attribution design](docs/features/per_prediction_feature_attribution.md) is a worked feature proposal.

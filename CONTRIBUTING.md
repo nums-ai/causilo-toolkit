@@ -27,11 +27,11 @@ switch from their current workflow.
    while holding the model and other inputs fixed. For an adapter or file
    format, use an output contract and fixture suite to demonstrate the
    integration benefit. For a quality or performance claim, include a
-   reproducible comparison. See the [benchmark guide](benchmarks/README.md).
-5. **Record sources and use.** Add one short record to the feature's benchmark
-   README or runnable example. Cite the papers and implementations that informed
-   the feature. Record terms for any material incorporated or used at runtime
-   or in evaluation. See the [feature licensing guide](docs/licensing.md).
+   reproducible comparison. See the [benchmark guide](docs/benchmarking.md).
+5. **Record sources and use.** In the feature document, cite the papers and
+   implementations that informed the feature. Record terms for material
+   incorporated or used at runtime or in evaluation. See the
+   [feature licensing guide](docs/licensing.md).
 
 General helpers belong with the first workflow that uses them. Give a helper a
 public API once multiple workflows need the same contract or users need to call
@@ -47,8 +47,9 @@ it directly.
 | `evaluation` | Measure behavior under a controlled protocol | Rolling evaluation of context policies |
 | `backends` | Connect the toolkit to a model or service | Translate labeled context and query rows |
 
-Add a group when the first feature needs it. Use the same feature name under
-`src/tfm_toolkit/`, `examples/`, and `benchmarks/` so contributors can find
-the implementation, runnable example, and evidence. Put correctness and
-failure-case tests under `tests/`. Link released workflows from the README
-once there is a runnable example.
+Start with one file at `docs/features/<feature>.md` for the feature's
+purpose, design, sources, and evaluation plan. Link its implementation in
+`src/tfm_toolkit/`, runnable usage in `examples/`, and evaluation code
+in `benchmarks/` as each becomes available. Use a consistent feature name
+across them. Add task groups when the first implementation needs them. Put
+correctness and failure-case tests under `tests/`.

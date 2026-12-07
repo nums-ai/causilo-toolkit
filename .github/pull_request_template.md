@@ -5,8 +5,8 @@ Which backend capabilities does it need?
 
 ## Evidence
 
-Link the example and benchmark or contract test. Include the comparison,
-success criterion, reproduction command, and result.
+Link the feature document and any available example, benchmark, or contract
+test. Include the comparison, success criterion, and measured result when available.
 
 ## Sources and use
 
