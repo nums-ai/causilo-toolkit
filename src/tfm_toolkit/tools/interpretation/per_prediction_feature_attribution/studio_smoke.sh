@@ -1,10 +1,14 @@
 #!/bin/bash
-# Launch with nums submit --target studio --gpus 1; whole command limited to 900s.
+# Managed Studio: timeout900, one GPU. Pool: timeout14400, eight GPUs.
+# Source, request and mode arguments are required by the documented submission.
 set -euo pipefail
 export OMP_NUM_THREADS=4
 export MKL_NUM_THREADS=4
 export OPENBLAS_NUM_THREADS=4
-export HF_HOME="${TMPDIR:?}/hf"
+ATTRIBUTION_TMP_ROOT="${TMPDIR:-/tmp}"
+export TMPDIR="$ATTRIBUTION_TMP_ROOT/tfm-attribution-${3:?Pass the exact NUMS request ID}"
+mkdir -p "$TMPDIR"
+export HF_HOME="$TMPDIR/hf"
 export UV_CACHE_DIR="$TMPDIR/uv"
 export XDG_CACHE_HOME="$TMPDIR/cache"
 export TORCHINDUCTOR_CACHE_DIR="$TMPDIR/torchinductor"
@@ -36,6 +40,7 @@ PY
 "$PY" -m unittest discover -s tests
 ATTRIBUTION_RUN_MODE="${4:-pilot}"
 ATTRIBUTION_ARGS=()
+ATTRIBUTION_OUTPUT_ARGS=(--output "$OUTPUT_DIR/model-smoke.json")
 case "$ATTRIBUTION_RUN_MODE" in
   pilot) ATTRIBUTION_ENTRY=model_smoke ;;
   precision) ATTRIBUTION_ENTRY=precision_diagnostic ;;
@@ -43,9 +48,17 @@ case "$ATTRIBUTION_RUN_MODE" in
   fixed256) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--native-batch-rows 256) ;;
   kumo) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--backend kumo --batch-size 1 --budget 16 --repeats 1) ;;
   tabpfn) ATTRIBUTION_ENTRY=model_smoke; ATTRIBUTION_ARGS=(--backend tabpfn --batch-size 1 --budget 16 --repeats 1) ;;
-  *) echo "Mode must be pilot, precision, fixed32, fixed256, kumo, or tabpfn" >&2; exit 2 ;;
+  pool-causilo|pool-causilo-exact) ATTRIBUTION_ENTRY=pool_benchmark
+    ATTRIBUTION_OUTPUT_ARGS=(--output-directory "$OUTPUT_DIR/causilo-benchmark")
+    ATTRIBUTION_ARGS=(--backend causilo --batch-size 256 --queries 32 --repeats 20
+      --backend-options '{"n_estimators":1,"model_version":"1.5","use_kv_cache":true,"retain_preprocessing":true,"native_batch_rows":256}')
+    if [[ "$ATTRIBUTION_RUN_MODE" == pool-causilo-exact ]]; then
+      ATTRIBUTION_ARGS+=(--oracle-only --exact-only)
+      ATTRIBUTION_OUTPUT_ARGS=(--output-directory "$OUTPUT_DIR/causilo-exact-oracles")
+    fi ;;
+  *) echo "Mode must be pilot, precision, fixed32, fixed256, kumo, tabpfn, pool-causilo, or pool-causilo-exact" >&2; exit 2 ;;
 esac
 "$PY" -m "tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.$ATTRIBUTION_ENTRY" \
   --commit "${1:?Pass the full committed source revision}" \
   --source-sha256 "${2:?Pass the committed Python source fingerprint}" \
-  --execution-id "${3:?Pass the NUMS request ID}" --output "$OUTPUT_DIR/model-smoke.json" "${ATTRIBUTION_ARGS[@]}"
+  --execution-id "${3:?Pass the NUMS request ID}" "${ATTRIBUTION_OUTPUT_ARGS[@]}" "${ATTRIBUTION_ARGS[@]}"

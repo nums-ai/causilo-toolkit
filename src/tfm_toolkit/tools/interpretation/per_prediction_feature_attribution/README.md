@@ -371,3 +371,46 @@ TabPFN runtime pins skrub0.10.1 to satisfy its <0.11 constraint. Record actual
 installed versions as well as these locks. Models and outputs are used for
 noncommercial research evaluation under the pinned model terms; no checkpoint
 or raw TabArena data is included in this implementation.
+
+## Bounded Pool collection and full timing runs
+
+[pool_benchmark.py](pool_benchmark.py) runs eight separate one-GPU children,
+each pinned to four disjoint CPU cores with four numerical-library threads.
+It requires exactly eight allocated whole-GPU UUIDs and at least32 CPU cores.
+Each child has a48GiB physical-RSS watchdog and a3600-second dataset deadline;
+the parent stops at14100 seconds under an external14400-second limit. RSS is
+sampled once per second, not enforced through a cgroup hard cap. Cleanup
+signals only process groups created by this job. The fresh worker bootstrap
+sets affinity and restores signal masks before exec; no preexec hooks inherit
+NumPy/BLAS threads. Dataset shards, logs, resource receipts and all51 coverage
+cells are retained atomically. Exit zero does not override a failed dataset.
+
+The `--oracle-only` child mode saves exact/reference evidence and skips every
+method warmup/timing. The Pool `--exact-only` selection schedules all18 exact
+datasets and marks33 full-width cells not_selected. Neither option is a full
+benchmark acceptance result. Default Pool mode requests all51 datasets,32
+queries and20 repeats over the unchanged budget grid. Exact datasets run first.
+
+From the clean committed remote checkout, dry-run and inspect the receipt:
+
+```sh
+nums submit --target pool --gpus 8 --request-id NUMS_REQUEST_ID \
+  --manifest src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/nums-pool.yaml \
+  --dry-run -- timeout --kill-after=30 14400 bash \
+  src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/studio_smoke.sh \
+  FULL_SOURCE_COMMIT PYTHON_SOURCE_SHA256 NUMS_REQUEST_ID pool-causilo-exact
+```
+
+Remove --dry-run only after readiness is confirmed; monitor the accepted
+request through termination. `pool-causilo-exact` collects18x32 exact games
+for CPU fidelity evaluation; `pool-causilo` requests full live measurements.
+Both explicitly use Causilo one-estimator/KV-cache/retained-preprocessing and
+fixed-native256 mode, with per-query game validation. Unsupported input limits,
+setup failures, nonconvergence and resource timeouts remain visible. Choose a
+fresh result directory for every request; do not overwrite or silently retry.
+
+Kumo initial Studio job4612 completed two native-singleton synthetic games and
+eight requests with105 remote tests passing (source22ebe9f, small/one estimator,
+q500, budget16, one repeat). Candidate L1=0/nDCG=1 on both queries. This proves
+initial compatibility for that mode only; other modes and all TabArena coverage
+remain unverified.

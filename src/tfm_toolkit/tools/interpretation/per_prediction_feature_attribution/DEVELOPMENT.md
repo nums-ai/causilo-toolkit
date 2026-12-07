@@ -165,3 +165,21 @@ are locked; selected SDK installs no-deps preserve image Torch. Approved
 TabPFN checkpoint876MB is fetched remotely after allocation checks; Kumo
 small chosen onlyforpilot. No current Kumo/TabPFN live result yet. Pool runner
 is integrated but must finish lead resource review before actual submission.
+
+## Kumo compatibility and staged larger-run path
+
+Job4612 / requestbdc8e5be9fa14b529b46de653f38f899 completed0:0 in3m29s.
+Source22ebe9fea143d07324446111b61b22229a19988f passed105 remote tests.
+Kumo SDM0.3.0 small/oneestimator/q500, native singleton: both exact synthetic
+games and all8 requests completed; candidate L1=0/nDCG=1. One timed repeat
+cannot support p95. Actual checkpoint hashes verified against immutable Hub.
+
+Source now includes bounded Pool orchestration, fresh affinity bootstrap,
+explicit oracle-only collection and exact-only selection. Focused Pool15 and
+runner8 tests passed locally. Next stage TabPFN900s singleton pilot and
+Pool18x32 Causilo exact-game collection (fourCPU/48GiB perGPU child;3600s
+dataset/14100s parent/14400s external). Dry-run each request; no Pool job has
+yet been submitted. Keep one outstanding Studio job from this chat and monitor
+all accepted jobs. No full51/18 acceptance or30% speed target has been met.
+Notionitem42f90e8b997381e7b202c9bc1750bfd9 now Inprogress with draftPR and
+pilot regressions; criteria/protocol unchanged. Owner was not guessed.
