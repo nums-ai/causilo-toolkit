@@ -123,3 +123,45 @@ candidates. These are native uncertainty routes, separately labeled from plain
 point conformal. They remain experimental and have no measured adoption claim.
 Serving measurements must include any inference needed to compute scale; a
 callable that predicts native bands again can exceed the overhead budget.
+
+## Pinned inventory preflight and measured pilot
+
+Build the inventory before execution (both inputs are hash-checked):
+
+```sh
+python -m tfm_toolkit.tools.decision.regression_prediction_intervals.manifest \
+  split-results.csv BeyondArena_tasks_metadata.csv > manifest.json
+```
+
+The official export is pinned above. Metadata is from TabArena/BeyondArena
+revision `51f76f86f6d9550560d315da80d3f805b2c6697e`, path
+`packages/tabarena/src/tabarena/benchmark/task/metadata/sources/data/BeyondArena_tasks_metadata.csv`.
+The manifest preserves all 44 datasets and 554 splits, including 98 IID splits
+that cannot provide 50 calibration rows at the fixed 20% holdout. Metadata
+supplies group-time constraints on 39 splits; those constraints take precedence
+over a grouped-only label. Dataset access, group support and chronological
+eligibility still need data-level checks before execution.
+
+[Studio pilot 4528](results/pilot-4528.json) used Causilo 1.5.1 light mode on
+concrete-strength r0f0 with an H100, 548 proper-train rows, 138 calibration rows
+and 344 official test rows. The cached official train/test hashes were reconciled
+with the pinned export. Point coverage was 93.90%, scaled width 0.55005 and
+scaled score 0.78666; symmetric CQR coverage was 92.15%, width 0.42365 and score
+0.60861. Both exactly reproduced MAPIE, so their improvement was **0%**.
+MAPIE default asymmetric CQR is separately reported. A single split does not
+establish a regime coverage gate or paired dataset uncertainty.
+
+Warm batch-32 p95 was 48.21 ms point-only versus 49.34 ms point interval (+2.34%).
+Native bands were 52.69 ms versus 51.16 ms CQR interval; the apparent negative
+overhead is timing noise, not a speedup claim. There were 3 warmups and 30 paired
+measurements. These measurements cover the unscaled routes only.
+
+The full adoption rule remains unchanged: each recommended backend/route must
+improve both scaled 90% interval score and width by at least 5% against the
+strongest same-backend comparator at matched coverage, cover 87–93% per supported
+regime with sufficient independent units, have no >=5 percentage-point slice
+coverage drop, and add at most 10% serving p95 overhead. Required coverage is all
+44 datasets / 554 splits with explicit exclusions, all three available backend
+routes, dataset-equal aggregation, dataset-level paired uncertainty and
+within-dataset groups/temporal blocks. Keep TabPFN 10.3.0/v3.5 CQR separate as an
+external adoption reference. No current result establishes these requirements.
