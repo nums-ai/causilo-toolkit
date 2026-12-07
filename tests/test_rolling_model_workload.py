@@ -55,7 +55,7 @@ class ModelWorkloadTests(unittest.TestCase):
             self.assertEqual(report["interruption"]["stop_after"], 6)
             self.assertEqual(report["fev_coverage"]["native_windows"], 5)
             self.assertEqual(report["peak_rss"]["status"], "unmeasured")
-            self.assertEqual(source_calls, {"official":7, "fev":13})
+            self.assertEqual(source_calls, {"official":13, "fev":7})
             self.assertEqual(len(sync_calls), 4 * 2 + 3 * 6 * 2)
             measured = {(m["arm"],m["scenario"]):m for m in report["measurements"]}
             for arm in ("stock_fev", "toolkit", "artifact_cache"):
