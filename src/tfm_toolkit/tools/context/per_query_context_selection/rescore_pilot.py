@@ -1,0 +1,49 @@
+"""Recompute regression pilot errors and p95 from saved requests on CPU."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+
+def rescore(path):
+    frame = pd.read_csv(path)
+    if frame.empty:
+        raise ValueError("Prediction artifact is empty.")
+    if frame.duplicated(["arm", "query_position"]).any():
+        raise ValueError("Duplicate arm/query requests in prediction artifact.")
+    if not np.isfinite(frame[["target", "prediction"]].to_numpy(float)).all():
+        raise ValueError("Prediction artifact contains invalid targets or predictions.")
+    reference = None
+    scores = {}
+    for arm, rows in frame.groupby("arm"):
+        rows = rows.sort_values("query_position")
+        if not np.array_equal(rows.query_position.to_numpy(), np.arange(len(rows))):
+            raise ValueError("Each arm must contain every contiguous query position.")
+        identity = rows[["query_position", "target"]].reset_index(drop=True)
+        if reference is None:
+            reference = identity
+        elif not identity.equals(reference):
+            raise ValueError("Arms do not share the same held-out query positions and targets.")
+        latency = rows.latency_ms
+        if latency.notna().any() and (not np.isfinite(latency).all() or (latency <= 0).any()):
+            raise ValueError("Timed arms require a positive finite latency for every query.")
+        scores[arm] = {"rmse": float(np.sqrt(np.mean((rows.prediction - rows.target) ** 2))),
+                       "queries": len(rows), "p95_single_query_ms": float(np.quantile(latency, .95)) if latency.notna().all() else None}
+    return {"prediction_file_sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(), "scores": scores}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("predictions")
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args()
+    result = rescore(args.predictions)
+    Path(args.output).write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -53,7 +53,7 @@ def load_split(args):
 def synchronize(device):
     if device.startswith("cuda"):
         import torch
-        torch.cuda.synchronize()
+        torch.cuda.synchronize(torch.device(device))
 
 
 def run(args):
@@ -80,6 +80,9 @@ def run(args):
     retrieval_checks = {}
     for name, policy in policies.items():
         synchronize(args.device)
+        if args.device.startswith("cuda"):
+            import torch
+            torch.cuda.reset_peak_memory_stats(torch.device(args.device))
         start = perf_counter()
         if name == "fixed":
             rows = list(next(policy.prepare(train, y_train)(test.iloc[:1])))
@@ -97,8 +100,10 @@ def run(args):
                 raise ValueError(f"{name} retrieval changed with query peers or order.")
             retrieval_checks[name] = {"peer_and_order_independent": True,
                 "selected_positions_sha256": hashlib.sha256(json.dumps(selected).encode()).hexdigest()}
+        warmup_start = perf_counter()
         predictor.predict(test.iloc[:1])
         synchronize(args.device)
+        warmup_ms = (perf_counter() - warmup_start) * 1000
         latencies, values = [], []
         for i in range(len(test)):
             synchronize(args.device)
@@ -124,6 +129,8 @@ def run(args):
                 records.setdefault("batch_prediction_difference", []).append(name)
         records[name] = {"rmse": float(np.sqrt(np.mean((np.array(values) - y_test.to_numpy()) ** 2))),
                          "setup_ms": setup_ms, "p95_single_query_ms": float(np.quantile(latencies, .95)),
+                         "warmup_ms": warmup_ms,
+                         "peak_allocated_bytes": torch.cuda.max_memory_allocated(torch.device(args.device)) if args.device.startswith("cuda") else None,
                          "batch32_ms": batch_times, "requests": len(test),
                          "context_rows": len(train) if policy is None else args.k}
         pd.DataFrame(predictions).to_csv(output / "predictions.csv", index=False)
@@ -131,13 +138,16 @@ def run(args):
     selector = MixedFeatureContext(args.k).prepare(train, y_train)
     matched = np.array([y_train.iloc[list(rows)].mean() for rows in selector(test)])
     records["matched_neighbor_knn"] = {"rmse": float(np.sqrt(np.mean((matched - y_test.to_numpy()) ** 2)))}
+    for i, value in enumerate(matched):
+        predictions.append({"arm": "matched_neighbor_knn", "query_position": i,
+                            "target": float(y_test.iloc[i]), "prediction": float(value), "latency_ms": None})
+    pd.DataFrame(predictions).to_csv(output / "predictions.csv", index=False)
     versions = {p: version(p) for p in ("numpy", "pandas", "tfm-toolkit")}
     device = {"requested": args.device}
     if args.backend == "causilo":
         import torch
         versions.update({p: version(p) for p in ("causilo", "torch", "scikit-learn")})
-        device.update({"name": torch.cuda.get_device_name() if args.device.startswith("cuda") else platform.processor(),
-                       "peak_allocated_bytes": torch.cuda.max_memory_allocated() if args.device.startswith("cuda") else None})
+        device.update({"name": torch.cuda.get_device_name(torch.device(args.device)) if args.device.startswith("cuda") else platform.processor()})
     repository = Path(__file__).resolve().parents[5]
     result = {"schema_version": 1, "scope": "regression-pilot-not-Core2K-gate", "config": vars(args),
               "split": metadata, "git_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip(),
@@ -148,6 +158,9 @@ def run(args):
     result["git_status"] = subprocess.check_output(["git", "status", "--porcelain"], cwd=repository, text=True).splitlines()
     result["tracked_diff_sha256"] = hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD"], cwd=repository)).hexdigest()
     result["checkpoint_sha256"] = digest(Path(args.checkpoint)) if args.checkpoint else None
+    if args.checkpoint:
+        model_config = Path(args.checkpoint).with_name("config.json")
+        result["checkpoint_config_sha256"] = digest(model_config) if model_config.exists() else None
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
 

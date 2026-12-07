@@ -85,7 +85,7 @@ class FixedContext:
             selected = []
             for c, count in zip(classes, allocation):
                 selected.extend([r for r in eligible if labels.iloc[r] == c][:count])
-            return tuple(sorted(selected))
+            return tuple(sorted(map(int, selected)))
 
         rows = sample(ranking) if self.eligibility is None else None
 
