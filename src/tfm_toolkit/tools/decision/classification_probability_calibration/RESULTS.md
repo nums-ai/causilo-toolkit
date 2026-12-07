@@ -178,7 +178,7 @@ this is not evidence that Pool itself is unavailable.
 Operations identified the exact reason: Pool reserves at least eight GPUs per
 job. The runtime and both directory cache assets are active and ready on VESSL
 and Nebius. A full sweep can use eight disjoint GPU workers; one-GPU smoke work
-belongs on Studio. No Pool job has been submitted.
+belongs on Studio. That preview created no Pool job.
 
 Operations recorded both durable orphan reproductions and the distinct
 application failure in their [deployment state record](https://github.com/nums-ai/research-cluster-infra/blob/b00c10fea32d438669df44e7c4908124deec9c6d/docs/current-state.md#studio-requests-left-in-staging-before-native-admission--2026-12-08).
@@ -222,5 +222,25 @@ with shell syntax and diff checks. Its private overlay pins Causilo 1.5.1,
 SDM 0.3.0 and TabPFN 10.3.0 with the exact original 3.5 checkpoint; source and
 dependency-lock hashes are recorded in the module. A tool-only CPU contract
 preflight and fresh official calibration pilots precede full dispatch. Setup,
-pilots and capture share one original eight-hour deadline. No Pool job has yet
-been submitted; actual combined runtime/model verification remains required.
+pilots and capture share one original eight-hour deadline. Actual combined
+runtime/model verification remains required; the accepted request is tracked below.
+
+## Accepted full-sweep Pool request
+
+Pool job **3322**, request `6b90eee711874fc09865edc43862518c`, was accepted with
+source **`46b2acc0aeac9d99cef3af7c1bb61f05f9b4e112`** on Nebius. Initial status is
+PENDING, waiting for the normal round-robin user turn, with no GPU time allocated.
+The reviewed whole-node profile is eight GPUs, 124 CPUs and 1,536 GiB RAM;
+capture workers pin four CPUs each (32 total). The native profile has no time
+limit. The application wrapper bounds setup, pilots and dispatch to eight hours
+including forced termination; allocation monitoring remains necessary.
+
+The structured receipt confirms the environment SHA256 `e92f10093e8a284b9c86c35479683d7ad2aa9008ab18b5f45bd2b9caa1834841`,
+BeyondArena cache SHA256 `46b8cf78ba56dfd8adb8eca87a3c947783be4c8216b7a56c625868f029787ecf`,
+and Causilo checkpoint cache SHA256 `c690225b4d5eaedb301c40642cc2968a8fd9186e17d7e54d50218376487197d8`.
+The detached submission checkout preserves the frozen source; the earlier
+Studio submission checkout and orphan records remain unchanged.
+
+Use the Pool request ID with `nums status/logs/results/fetch`. Its numeric job ID
+belongs to Pool and must not be queried against the unrelated Studio Slurm
+controller. No calibration model probability or quality delta is yet available.
