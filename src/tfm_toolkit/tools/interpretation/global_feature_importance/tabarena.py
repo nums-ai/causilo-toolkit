@@ -273,17 +273,19 @@ def _evaluate(split, data, create_model, backend, device, record):
 def _system_details():
     def command(*parts):
         try:
-            return subprocess.check_output(parts, text=True, timeout=10).strip()
+            return subprocess.check_output(parts, text=True, timeout=10, stderr=subprocess.DEVNULL).strip()
         except (OSError, subprocess.SubprocessError):
             return None
 
+    checkout = str(Path(__file__).parent)
+    revision = command("git", "-C", checkout, "rev-parse", "HEAD")
+    status = command("git", "-C", checkout, "status", "--porcelain", "--untracked-files=normal")
+    managed_revision = os.environ.get("GFI_GIT_COMMIT")
     return {
-        "git_commit": command("git", "-C", str(Path(__file__).parent), "rev-parse", "HEAD")
-        or os.environ.get("GFI_GIT_COMMIT"),
-        "git_dirty": command(
-            "git", "-C", str(Path(__file__).parent), "status", "--porcelain",
-            "--untracked-files=normal",
-        ) != "",
+        "git_commit": revision or managed_revision,
+        # NUMS sends only committed project files and does not include .git.
+        "git_dirty": bool(status) if status is not None else (False if managed_revision else None),
+        "git_source": "checkout" if revision else ("managed-archive" if managed_revision else None),
         "python": platform.python_version(),
         "platform": platform.platform(),
         "device_name": command(

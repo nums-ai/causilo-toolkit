@@ -218,7 +218,8 @@ def summarize(splits, directories: list[Path], verify_predictions: bool = False)
         summary["comparisons"] = comparisons
         summary["full_workload_evidence"] = (
             not missing and not counts["failed"] and not counts["interrupted"] and bool(completed)
-            and not completed[0]["execution"]["git_dirty"]
+            and bool(completed[0]["execution"]["git_commit"])
+            and completed[0]["execution"]["git_dirty"] is False
             and verify_predictions and summary["config"].get("prediction_evidence_version", 1) >= 2
         )
         permutation, sage = comparisons["permutation"], comparisons["sage"]
