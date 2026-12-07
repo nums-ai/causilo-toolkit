@@ -6,6 +6,9 @@ export MKL_NUM_THREADS=4
 export OPENBLAS_NUM_THREADS=4
 export HF_HOME="${TMPDIR:?}/hf"
 export UV_CACHE_DIR="$TMPDIR/uv"
+export XDG_CACHE_HOME="$TMPDIR/cache"
+export TORCHINDUCTOR_CACHE_DIR="$TMPDIR/torchinductor"
+export TRITON_CACHE_DIR="$TMPDIR/triton"
 PY=/opt/ts-eval/runtime/venv/bin/python
 export PYTHONPATH="$PWD/src:$TMPDIR/attribution-deps"
 uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" --no-deps causilo==1.5.1
@@ -13,4 +16,6 @@ uv pip install --python "$PY" --target "$TMPDIR/attribution-deps" --no-deps caus
 OUTPUT_DIR="${NUMS_RESULT_DIR:-${RESULT_DIR:-/results/output}}"
 mkdir -p "$OUTPUT_DIR"
 "$PY" -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.model_smoke \
-  --commit "${1:?Pass the committed source revision}" --output "$OUTPUT_DIR/model-smoke.json"
+  --commit "${1:?Pass the full committed source revision}" \
+  --source-sha256 "${2:?Pass the committed Python source fingerprint}" \
+  --execution-id "${3:?Pass the NUMS request ID}" --output "$OUTPUT_DIR/model-smoke.json"

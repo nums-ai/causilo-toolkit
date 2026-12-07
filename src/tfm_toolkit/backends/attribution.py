@@ -5,7 +5,7 @@ Importing this module does not import or download any model runtime. Package
 versions are checked when a factory is used. Causilo/TabPFN local bytes are
 verified against immutable Hub metadata; only small config/metadata responses
 are fetched by verification. Callers own checkpoint approval and batch parity.
-Kumo's package-pinned tag is recorded with its remaining hash-verification gap.
+Kumo's package-pinned tag is checked against immutable checkpoint hashes too.
 """
 
 from dataclasses import dataclass
@@ -152,6 +152,29 @@ def _verify_causilo(task, value=None, revision=_CAUSILO_REVISION):
                                    "sha256": config_hash, "bytes": len(config_bytes)}]}
 
 
+def _verify_kumo(task, size):
+    """Verify the exact tag-cached file loaded by pinned SDM, without downloads."""
+    repository = "nvidia/Kumo-Tabular"
+    revision = "3c3e10bbdb590ace29e7026847f92db3c603096d"
+    filename = f"{size}/{'classifier' if task == 'classification' else 'regressor'}.pt"
+    hub = import_module("huggingface_hub")
+    cached = hub.try_to_load_from_cache(repository, filename, revision="v1.0.1")
+    if not isinstance(cached, str):
+        raise RuntimeError("Checkpoint verification setup blocked: fitted Kumo tag-cached file is unavailable.")
+    path = Path(cached).resolve(strict=True)
+    record = _hub_metadata(repository, revision)
+    expected = next((r for r in record["siblings"] if r["rfilename"] == filename), None)
+    if expected is None or expected.get("size") != path.stat().st_size:
+        raise ValueError("Kumo checkpoint size/task does not match the approved revision.")
+    observed = _sha256_file(path)
+    if observed != _lfs_hash(expected):
+        raise ValueError("Kumo checkpoint SHA256 does not match the approved immutable revision.")
+    return {"checkpoint_repository": repository, "checkpoint_revision": revision,
+            "checkpoint_tag": "v1.0.1", "checkpoint_verification": "local_sha256_matches_immutable_hub_metadata",
+            "checkpoint_files": [{"path": str(path), "repository_file": filename,
+                                  "sha256": observed, "bytes": path.stat().st_size}]}
+
+
 def _version(name):
     package, expected = _VERSIONS[name]
     try:
@@ -200,6 +223,13 @@ class PreparedAttributionBackend:
         self.classes_ = None if classes is None else np.asarray(classes).copy()
         self._predict_label = predict_label
         self.provenance = dict(provenance or {})
+        self.requests = 0
+        self.scored_rows = 0
+
+    def _invoke(self, callable_, queries):
+        self.requests += 1
+        self.scored_rows += len(queries)
+        return callable_(queries)
 
     def _queries(self, queries):
         if (not isinstance(queries, pd.DataFrame) or not queries.columns.is_unique
@@ -214,12 +244,12 @@ class PreparedAttributionBackend:
         queries = self._queries(queries)
         if queries.empty:
             return pd.Series(index=queries.index, dtype=float, name="prediction")
-        return pd.Series(_array(self._predict(queries), queries), index=queries.index,
+        return pd.Series(_array(self._invoke(self._predict, queries), queries), index=queries.index,
                          name="prediction")
 
     def _probabilities(self, queries):
         queries = self._queries(queries)
-        values = _array(self._predict(queries), queries, matrix=True)
+        values = _array(self._invoke(self._predict, queries), queries, matrix=True)
         if (self.classes_ is None or values.shape[1] != len(self.classes_)
                 or np.any(values < 0) or np.any(values > 1)
                 or not np.allclose(values.sum(axis=1), 1, rtol=1e-5, atol=1e-6)):
@@ -236,7 +266,7 @@ class PreparedAttributionBackend:
         probabilities = self._probabilities(query)
         position = int(np.argmax(probabilities[0]))
         if self._predict_label is not None:
-            label = self._predict_label(query)
+            label = self._invoke(self._predict_label, query)
             if isinstance(label, pd.Series) and not label.index.equals(query.index):
                 raise ValueError("Backend output index must match the query index.")
             label = np.asarray(label)
@@ -359,6 +389,7 @@ def _prepare_kumo(task, features, labels, device, seed, options, provenance):
     if not isinstance(output, str) or output not in {f"q{i:03d}" for i in range(1, 1000)}:
         raise ValueError("Kumo regression_output must be q001 through q999.")
     model = sdm.models.KumoTabular(task=task, device=device, **options)
+    provenance.update(_verify_kumo(task, options.get("size", "large")))
     model.eval()
     with torch.inference_mode():
         model.fit(x=tensor(features), y=target_tensor, num_estimators=num_estimators,
@@ -376,10 +407,8 @@ def _prepare_kumo(task, features, labels, device, seed, options, provenance):
             return frame[expected].to_numpy()
         return frame[output].to_numpy()
 
-    provenance.update(checkpoint_revision="3c3e10bbdb590ace29e7026847f92db3c603096d",
-                      checkpoint_tag="v1.0.1", regression_output=output,
+    provenance.update(regression_output=output,
                       num_estimators=num_estimators,
-                      checkpoint_verification="package_pinned_tag_only_actual_file_hash_not_verified",
                       effective_options={"task": task, "size": "large", "pretrained": True,
                                          "device": device, **options,
                                          "num_estimators": num_estimators,

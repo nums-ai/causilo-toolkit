@@ -105,13 +105,17 @@ Normalized L1 uses a 1e-8 floor; near-zero vectors also retain absolute L1.
 Top-3 nDCG uses absolute oracle contributions as linear relevance and stable
 feature-order tie breaking. Direction agreement uses material values >1e-8.
 Each timed call includes construction, masking, prediction and attribution,
-following one untimed warmup. No per-query coalition cache survives a request.
+following one untimed warmup. The live workload rebinds the class for each
+warm request and measures that cost, reporting `binding_ms`, `attribution_ms`
+and end-to-end `elapsed_ms` separately. Request/row counts include binding;
+`game_requests` and `game_scored_rows` isolate the masking game. No per-query
+coalition cache survives a request.
 The one-query development smoke is not a p95 or full-coverage acceptance result.
 
-Model smoke (allocated CUDA Slurm job only):
+Model smoke (verified managed Studio GPU job only):
 
 ```sh
-python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.model_smoke --output model-smoke.json
+python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.model_smoke --output model-smoke.json --commit FULL_SOURCE_COMMIT --source-sha256 PYTHON_SOURCE_SHA256 --execution-id NUMS_REQUEST_ID
 ```
 
 ### Remaining acceptance work
@@ -177,7 +181,8 @@ allocation, with Python >=3.12, the chosen backend pin above,
 ```sh
 python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.tabarena_benchmark \
   --backend causilo --backend-options '{"use_kv_cache": true, "retain_preprocessing": true}' \
-  --commit SOURCE_COMMIT --output /results/attribution-causilo.json
+  --commit FULL_SOURCE_COMMIT --source-sha256 PYTHON_SOURCE_SHA256 --execution-id NUMS_REQUEST_ID \
+  --output /results/attribution-causilo.json
 ```
 
 [workload.py](workload.py) verifies manifest SHA256
@@ -216,7 +221,7 @@ environment and packages source for workers. From the repository root:
 ```sh
 nums submit --target studio --gpus 1 \
   --manifest src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/nums-smoke.yaml \
-  --dry-run -- timeout 900 bash src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/studio_smoke.sh SOURCE_COMMIT
+  --dry-run -- timeout 900 bash src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/studio_smoke.sh FULL_SOURCE_COMMIT PYTHON_SOURCE_SHA256 NUMS_REQUEST_ID
 ```
 
 Submit once ready, omit `--dry-run`, retain the request/job IDs and monitor to
@@ -225,3 +230,53 @@ a 6-CPU or 10-CPU profile under the shared account limits. Keep at most one
 outstanding job for this chat. Use NUMS Pool for the long full sweep. Write
 outputs under `NUMS_RESULT_DIR` (with `/results/output` fallback) and caches
 under `TMPDIR`. Do not mutate shared environments or running research work.
+
+## Evidence and execution checks
+
+`validate_batch_game` compares 16 fixed mixed donor/mask rows with singleton
+scoring before enabling batching/reuse. It includes empty/full masks and seeded
+mixed masks; it is an empirical check, not proof for arbitrary batches. Its
+requests and scored rows are recorded separately from interactive timing.
+
+The optional backend factory verifies Causilo and TabPFN local checkpoint bytes
+against immutable Hub SHA256 metadata, with explicit architecture/task checks
+for Causilo. Kumo's actual v1.0.1 tag-cached weight bytes are checked against
+the frozen resolved revision. Unavailable metadata or mismatched bytes stops
+setup rather than substituting a checkpoint. Configured and effective model
+options are retained. `--regression-options` and `--classification-options`
+can override common `--backend-options` when task-specific paths/modes are needed.
+TabPFN 3.5 base checkpoints are multitask and can serve both task types.
+
+Before submission from the clean committed checkout, obtain the Python source
+fingerprint with the installed toolkit:
+
+```sh
+python -c 'from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.execution import python_source_identity; print(python_source_identity()["python_source_sha256"])'
+```
+
+Pass its SHA256, full 40-character Git commit and the exact preselected NUMS
+request ID as shown above; submit with the same `nums submit --request-id ID`.
+Staged source is checked against the fingerprint. Local Git, when available,
+must be clean and match the declared commit. NUMS containers may omit Slurm
+environment variables; their authenticated submission/status receipts remain
+the job identity authority. The smoke prints CUDA availability/device count
+separately and requires a CUDA device. Pool runs use `--execution-target pool`
+and the exact request ID; join their actual scheduler job ID from the receipt.
+
+Complete exact coalition tables are saved for CPU-only fidelity replay:
+
+```sh
+python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.replay \
+  --input /results/attribution-causilo.json --output /results/replayed-fidelity.json
+python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.report \  --input /results/causilo-shard.json /results/kumo-shard.json /results/tabpfn-shard.json \  --output /results/attribution-report.json
+```
+
+Replay omits latency and inference-count claims. The report recomputes exact
+oracles and seeded full-width reference agreement from saved numerical values,
+retains all 153 backend/dataset cells, and rejects overlapping fitted shards.
+Exact and full-width summaries stay separate; nonconverged rows keep their
+cost/coverage evidence. Full-width convergence is reported rather than assumed
+for all rows. Exact matched comparison requires all 18 x 32 x 20 timed tuples
+at a common qualifying operating point. Passing pilot comparisons cannot
+satisfy full-scope gates. Runtime/checkpoint/hardware/source and synthetic
+fixture receipts still require manual evidence audit before any acceptance claim.

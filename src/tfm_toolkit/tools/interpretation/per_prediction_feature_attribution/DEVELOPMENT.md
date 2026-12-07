@@ -14,8 +14,8 @@ acceptance or speed claim has been established.
   coalition reuse, reuse-disabled control, exact weighting when the visited
   table is complete, scalar probability binding, optional backend factories,
   direct SHAP invariant reuse and shapiq baseline, workload loader and runner.
-- Focused checks: 9 core contracts, 8 backend stub contracts, 5 real pinned-SHAP
-  contracts and 4 evaluation contracts passed. The one-query synthetic audit
+- Focused checks: 11 core, 14 backend/checkpoint, 5 pinned-SHAP, 6 evaluation,
+  2 replay, 4 execution and 9 report contracts passed. The one-query synthetic audit
   is development evidence only. An earlier wheel import passed; rebuild the
   final wheel after remaining changes.
 
@@ -32,12 +32,13 @@ Submission host: `node-05-dooho`. Read `/home/dooho/AGENTS.md`; activate
   immutable runtime staged successfully and 15 then-current offline tests
   passed; script stopped before model execution because `RESULT_DIR` was unset.
   Corrected to `NUMS_RESULT_DIR` with a documented fallback.
-- Job **4545**, request `2aadc17d70534dd7971f9711f3119c17`: last observed
-  **PENDING**, waiting for capacity in the protected Studio queue. This is the
-  sole outstanding submission from this chat. Do not resubmit while it exists.
-  It uses source commit `b6ca87c041a35ac7b360c4cec02baf9d4df8ab5c`, one GPU,
-  managed CPU profile, immutable `ts-eval-runtime:v1`, and `timeout 900`.
-  Changes after that commit still require remote integration verification.
+- Job **4545**, request `2aadc17d70534dd7971f9711f3119c17`: **FAILED** after
+  45 seconds. It passed 24 remote offline contracts, then the old combined
+  Slurm/CUDA guard stopped before inference. That log cannot distinguish which
+  condition failed. Current code accepts a managed Studio receipt when the
+  container omits Slurm variables and prints a separate CUDA/device probe.
+  No live-model success has been established. No outstanding job at this
+  checkpoint; a new retry must record its receipt below/in chat outputs.
 
 ```sh
 source /opt/gpu-studio/use.sh
@@ -56,8 +57,9 @@ Transient “no verified worker profile” readiness rejection created no job.
 
 ## Next required work
 
-1. Monitor 4545 to termination, retain logs/results and diagnose any failure.
-   Get a concrete live Causilo explanation and singleton/batch parity evidence.
+1. Submit the current corrected smoke with full commit, source fingerprint and
+   exact preselected NUMS request ID. Check squeue first; keep one outstanding.
+   Monitor to termination and get actual Causilo mixed-mask parity evidence.
 2. Run the current complete offline contracts remotely, verify final wheel
    imports, and validate live classification, Kumo and TabPFN execution modes.
 3. Save/reuse exact coalition tables for CPU fidelity evaluation; do not use
@@ -75,3 +77,10 @@ SHAP Boolean lifting is a mathematical control, not the practical timing
 baseline: it hides donor invariants. Categorical schemas must match exactly,
 including category order, so preprocessing cannot silently change the game.
 Kumo/TabPFN factory tests use stubs and do not prove live compatibility.
+
+Recent additions: mixed donor/mask versus singleton parity; immutable model-byte
+verification for all three factories; saved-game replay; 153-cell report with
+manifest-derived exact coverage gates; clean-source fingerprint checks; managed
+Studio/Pool identity handling. Live timings include fresh class binding with
+separate solver/binding costs. Full-width reference calls/rows/timing are saved.
+The new code still requires remote full-suite and model verification.

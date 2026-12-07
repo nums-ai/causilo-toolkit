@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from tfm_toolkit.backends.attribution import prepare_attribution_backend
-from tfm_toolkit.backends.attribution import _hub_metadata, _verify_causilo, _verify_tabpfn
+from tfm_toolkit.backends.attribution import _hub_metadata, _verify_causilo, _verify_tabpfn, _verify_kumo
 
 
 class Estimator:
@@ -80,6 +80,8 @@ class AttributionBackendTests(unittest.TestCase):
         self.assertEqual(scalar.class_index, 1)
         self.assertEqual(scalar.class_label, "yes")
         self.assertEqual(scalar(self.features).tolist(), [.1, .3])
+        self.assertEqual(model.requests, 3)  # class probability + decision + masked batch
+        self.assertEqual(model.scored_rows, 4)
         with self.assertRaisesRegex(ValueError, "scalar_for"):
             model.predict(self.features)
 
@@ -127,6 +129,7 @@ class AttributionBackendTests(unittest.TestCase):
         model._predict = lambda q: self.fail("empty backend invocation")
         result = model.predict(self.features.iloc[:0])
         self.assertEqual(len(result), 0)
+        self.assertEqual(model.requests, 0)
 
     def test_kumo_freezes_semantics_target_codes_and_quantile_selection(self):
         inferred, converted = [], []
@@ -163,6 +166,8 @@ class AttributionBackendTests(unittest.TestCase):
         sdm = SimpleNamespace(TableTensor=Tensor, infer_stypes=infer,
                               models=SimpleNamespace(KumoTabular=Kumo))
         with patch("tfm_toolkit.backends.attribution.metadata.version", return_value="0.3.0"), \
+                patch("tfm_toolkit.backends.attribution._verify_kumo", return_value={
+                    "checkpoint_verification": "local_sha256_matches_immutable_hub_metadata"}), \
                 patch.dict(sys.modules, {"sdm": sdm, "torch": torch}):
             model = prepare_attribution_backend("kumo", "classification", self.features,
                                                 pd.Series(["a", "z"]), device="cpu")
@@ -175,7 +180,7 @@ class AttributionBackendTests(unittest.TestCase):
                                               self.labels, device="cpu")
             self.assertEqual(reg.predict(self.features).tolist(), [3., 3.])
             self.assertEqual(reg.provenance["effective_options"]["size"], "large")
-            self.assertIn("not_verified", reg.provenance["checkpoint_verification"])
+            self.assertIn("local_sha256", reg.provenance["checkpoint_verification"])
 
 
 class CheckpointValidationTests(unittest.TestCase):
@@ -261,6 +266,23 @@ class CheckpointValidationTests(unittest.TestCase):
                    side_effect=lambda *a, **k: io.BytesIO(json.dumps({"sha": "b" * 40, "siblings": []}).encode())):
             with self.assertRaisesRegex(ValueError, "requested immutable revision"):
                 _hub_metadata("test/repo", self.revision)
+
+    def test_kumo_checks_actual_tag_cached_bytes_against_immutable_revision(self):
+        weights = b"fake small Kumo regressor"
+        record = {"siblings": [self.entry("small/regressor.pt", weights)]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "regressor.pt"
+            path.write_bytes(weights)
+            hub = SimpleNamespace(try_to_load_from_cache=lambda *a, **k: str(path))
+            with patch.dict(sys.modules, {"huggingface_hub": hub}), \
+                    patch("tfm_toolkit.backends.attribution._hub_metadata", return_value=record):
+                result = _verify_kumo("regression", "small")
+                self.assertEqual(result["checkpoint_files"][0]["sha256"], hashlib.sha256(weights).hexdigest())
+                with self.assertRaisesRegex(ValueError, "size/task"):
+                    _verify_kumo("classification", "small")
+                path.write_bytes(b"X" + weights[1:])
+                with self.assertRaisesRegex(ValueError, "SHA256"):
+                    _verify_kumo("regression", "small")
 
 
 if __name__ == "__main__":

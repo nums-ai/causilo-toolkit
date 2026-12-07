@@ -16,15 +16,28 @@ import torch
 from tfm_toolkit import Predictor
 from tfm_toolkit.backends import Causilo
 from . import ExactShapley, validate_batch_game
+from .execution import verify_source, execution_identity
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True)
     parser.add_argument("--commit")
+    parser.add_argument("--source-sha256")
+    parser.add_argument("--execution-id")
     args = parser.parse_args()
-    if not os.environ.get("SLURM_JOB_ID") or not torch.cuda.is_available():
-        raise RuntimeError("This smoke requires an allocated CUDA Slurm job.")
+    commit = args.commit or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    source = verify_source(commit, args.source_sha256)
+    probe = {"cuda_available": torch.cuda.is_available(), "cuda_device_count": torch.cuda.device_count(),
+             "torch_version": torch.__version__, "torch_cuda_version": torch.version.cuda,
+             "slurm_identity_present": bool(os.environ.get("SLURM_JOB_ID")),
+             "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES")}
+    print(json.dumps({"runtime_probe": probe}), flush=True)
+    execution = execution_identity("studio", args.execution_id)
+    if not probe["cuda_available"]:
+        Path(args.output).write_text(json.dumps({"status": "setup_failed", "source": source,
+                                               **execution, "runtime_probe": probe}, indent=2))
+        raise RuntimeError("Allocated Studio runtime has no accessible CUDA device.")
     rng = np.random.default_rng(42)
     context = pd.DataFrame(rng.normal(size=(64, 3)), columns=["a", "b", "c"])
     labels = context.a * 2 + context.b * context.c
@@ -59,8 +72,9 @@ def main():
         checkpoints[filename] = {"sha256": digest.hexdigest(), "bytes": Path(cached).stat().st_size}
     output = {"scope": "Causilo synthetic regression smoke only", "seed": 42,
               "checkpoint_revision": revision, "checkpoint_files": checkpoints,
-              "job_id": os.environ["SLURM_JOB_ID"],
-              "commit": args.commit or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              **execution, "source": source,
+              "runtime_probe": probe,
+              "commit": source["commit"],
               "versions": {p: version(p) for p in ("causilo", "torch", "numpy", "pandas")},
               "device": torch.cuda.get_device_name(), "setup_seconds": setup_seconds,
               "batch_parity_max_error": parity_error,

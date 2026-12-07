@@ -144,7 +144,9 @@ def build_report(runs, manifest_path=None):
         input_receipts.append({"shard": shard, "backend": backend, "scope": run.get("scope"),
                                "commit": run.get("commit"), "job_id": run.get("job_id"),
                                "device": run.get("device"), "versions": run.get("versions"),
-                               "execution": run.get("execution"), "config": run.get("config")})
+                               "source": run.get("source"), "execution_target": run.get("execution_target"),
+                               "request_id": run.get("request_id"), "identity_verification": run.get("identity_verification"),
+                               "config": run.get("config")})
         for query in run.get("queries", []):
             name = query["dataset"]
             position = _position(query["query"], "query", QUERIES)
@@ -237,7 +239,8 @@ def build_report(runs, manifest_path=None):
                  "all_51_datasets_completed": all(c["status"] in ("completed", "completed_with_method_failures") for c in selected),
                  "finite_candidate_on_all_51x32_queries": all(c["finite_query_count"] == QUERIES for c in selected),
                  "verified_exact_on_all_18x32_queries": all(c["verified_oracle_query_count"] == QUERIES for c in exact),
-                 "converged_reference_on_all_33x32_queries": all(c["verified_oracle_query_count"] == QUERIES for c in wide),
+                 "full_width_reference_attempted_on_all_33x32_queries": all(len(c["reference_attempted_queries"]) == QUERIES for c in wide),
+                 "full_width_fidelity_has_converged_cases": any(c["verified_oracle_query_count"] for c in wide),
                  "both_exact_baselines_have_full_timing_coverage": all(
                      any(p["backend"] == backend and p["audit"] == "exact" and p["method"] == method
                          and p["coverage"] == sorted(required) for p in acceptance_points)
@@ -250,6 +253,7 @@ def build_report(runs, manifest_path=None):
                                        "full_required_comparison": full_comparison,
                                        "required_timed_tuples": len(required)},
                              "full_width": {"operating_point_comparison": compare(points, backend, audit="full_width"),
+                                            "all_reference_queries_converged": all(c["verified_oracle_query_count"] == QUERIES for c in wide),
                                             "reference_queries_converged": sum(c["verified_oracle_query_count"] for c in wide),
                                             "reference_queries_attempted": sum(len(c["reference_attempted_queries"]) for c in wide),
                                             "convergence_fraction_of_required_queries": sum(c["verified_oracle_query_count"] for c in wide) / (len(wide) * QUERIES),

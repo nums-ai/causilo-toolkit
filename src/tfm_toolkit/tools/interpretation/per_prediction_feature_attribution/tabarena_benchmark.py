@@ -21,6 +21,7 @@ from . import ExactShapley, PermutationShapley, validate_batch_game
 from .benchmark import BUDGETS, metrics, run_method
 from .evaluation import REFERENCE_SEEDS, REFERENCE_BUDGETS, reference_agreement
 from .workload import manifest, load_task
+from .execution import verify_source, execution_identity
 
 
 def save(path, payload):
@@ -33,13 +34,21 @@ def save(path, payload):
 def reference(predict, background, query, batch_size):
     history = []
     for budget in REFERENCE_BUDGETS:
-        vectors = [PermutationShapley(predict, background,
+        start = perf_counter()
+        explanations = [PermutationShapley(predict, background,
                     permutations=max(1, budget // (2 * (len(background.columns) + 1))),
-                    seed=seed, batch_size=batch_size).explain(query).values.to_numpy()
+                    seed=seed, batch_size=batch_size).explain(query)
                    for seed in REFERENCE_SEEDS]
+        vectors = [r.values.to_numpy() for r in explanations]
         agreement = reference_agreement(vectors)
         history.append({"budget": budget, "seeds": REFERENCE_SEEDS,
-                        "vectors": [v.tolist() for v in vectors], **agreement})
+                        "vectors": [v.tolist() for v in vectors],
+                        "baselines": [r.baseline for r in explanations],
+                        "predictions": [r.prediction for r in explanations],
+                        "residuals": [r.residual for r in explanations],
+                        "requests": sum(r.requests for r in explanations),
+                        "scored_rows": sum(r.scored_rows for r in explanations),
+                        "elapsed_seconds": perf_counter() - start, **agreement})
         if agreement["converged"]:
             return np.mean(vectors, axis=0), history
     return None, history
@@ -77,17 +86,23 @@ def run_dataset(row, args, payload):
             if not game_parity["passed"]:
                 raise ValueError(f"Mixed-mask batching changes the game: {game_parity['max_absolute_error']}")
             if n <= 10:
+                oracle_start = perf_counter()
                 oracle = ExactShapley(scalar, donors, batch_size=args.batch_size).explain(query)
                 if not np.isclose(oracle.prediction, prediction, rtol=1e-5, atol=1e-6):
                     raise ValueError("Full-coalition prediction differs from the returned prediction.")
                 expected, history = oracle.values.to_numpy(), None
+                oracle_cost = {"requests": oracle.requests, "scored_rows": oracle.scored_rows,
+                               "elapsed_seconds": perf_counter() - oracle_start}
             else:
                 expected, history = reference(scalar, donors, query, args.batch_size)
+                oracle_cost = {k: sum(stage[k] for stage in history)
+                               for k in ("requests", "scored_rows", "elapsed_seconds")}
             query_record = {"dataset": row["dataset_name"], "query": position,
                             "class_index": scalar.class_index, "class_label": scalar.class_label,
                             "prediction": prediction, "binding_seconds": binding_seconds,
                             "batch_parity_max_error": parity, "reference_history": history,
                             "game_parity": game_parity,
+                            "oracle_cost": oracle_cost,
                             "reference_converged": expected is not None,
                             "coalition_values": list(oracle.coalition_values) if n <= 10 else None,
                             "oracle_values": expected.tolist() if expected is not None else None}
@@ -102,8 +117,17 @@ def run_dataset(row, args, payload):
                     try:
                         run_method(scalar, donors, query, method, budget, args.batch_size, 42)
                         for repeat in range(args.repeats):
+                            initial_requests, initial_rows = prepared.requests, prepared.scored_rows
+                            request_start = perf_counter()
+                            request_scalar = prepared.scalar_for(query)
+                            if request_scalar.class_index != scalar.class_index:
+                                raise ValueError("Class binding changed between warm requests.")
+                            binding_ms = (perf_counter() - request_start) * 1000
+                            binding_requests = prepared.requests - initial_requests
+                            binding_rows = prepared.scored_rows - initial_rows
                             values, baseline, requests, scored_rows, elapsed = run_method(
-                                scalar, donors, query, method, budget, args.batch_size, 42 + repeat)
+                                request_scalar, donors, query, method, budget, args.batch_size, 42 + repeat)
+                            end_to_end_ms = (perf_counter() - request_start) * 1000
                             if not np.isfinite(values).all():
                                 raise ValueError("Nonfinite attribution")
                             score = metrics(values, expected, prediction, baseline) if expected is not None else {}
@@ -114,8 +138,12 @@ def run_dataset(row, args, payload):
                                 "baseline": baseline, "prediction": prediction,
                                 "reference_converged": expected is not None,
                                 "residual": float(prediction - baseline - np.sum(values)),
-                                "requests": requests, "scored_rows": scored_rows,
-                                "elapsed_ms": elapsed * 1000, **score})
+                                "requests": prepared.requests - initial_requests,
+                                "scored_rows": prepared.scored_rows - initial_rows,
+                                "game_requests": requests, "game_scored_rows": scored_rows,
+                                "binding_requests": binding_requests, "binding_scored_rows": binding_rows,
+                                "binding_ms": binding_ms, "attribution_ms": elapsed * 1000,
+                                "elapsed_ms": end_to_end_ms, **score})
                     except Exception as error:
                         payload["method_failures"].append({"dataset": row["dataset_name"],
                             "query": position, "method": method, "budget": budget,
@@ -147,6 +175,9 @@ def main():
     parser.add_argument("--batch-size", type=int, default=1024)
     parser.add_argument("--cache")
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--source-sha256")
+    parser.add_argument("--execution-target", choices=("studio", "pool"), default="studio")
+    parser.add_argument("--execution-id", help="Exact NUMS request ID for Pool")
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
     try:
@@ -163,8 +194,8 @@ def main():
         parser.error("Output exists; use a new run path to preserve previous evidence")
     if not 1 <= args.queries <= 32 or args.repeats < 1:
         parser.error("queries must be 1..32 and repeats positive")
-    if not os.environ.get("SLURM_JOB_ID"):
-        raise RuntimeError("Run this workload in an authorized remote allocation.")
+    execution = execution_identity(args.execution_target, args.execution_id)
+    source = verify_source(args.commit, args.source_sha256)
     for package, required in (("shap", "0.54.1"), ("shapiq", "1.9.0"), ("openml", "0.15.1")):
         if version(package) != required:
             raise RuntimeError(f"Expected {package}=={required}")
@@ -177,9 +208,10 @@ def main():
         selected = rows
     import torch
     payload = {"config": vars(args), "commit": args.commit,
+               "source": source, **execution,
                "scope": "full_requested" if len(selected) == 51 and args.queries == 32 and args.repeats >= 20 else "pilot",
                "acceptance": "not_assessed", "device": torch.cuda.get_device_name(),
-               "job_id": os.environ["SLURM_JOB_ID"], "python": platform.python_version(),
+               "python": platform.python_version(),
                "versions": {p: version(p) for p in ("numpy", "pandas", "shap", "shapiq", "openml")},
                "coverage": [{"dataset": r["dataset_name"], "task_id": int(r["task_id_str"]),
                               "backend": args.backend, "exact_audit": int(r["num_features"]) <= 10,

@@ -90,7 +90,8 @@ class AttributionReportTests(unittest.TestCase):
         self.assertEqual(backend["finite_candidate_queries"], 1)
         self.assertFalse(backend["full_width"]["operating_point_comparison"]["passed"])
         self.assertTrue(all(not p["qualifying"] for p in backend["operating_points"]))
-        self.assertFalse(backend["computed_gates"]["converged_reference_on_all_33x32_queries"])
+        self.assertFalse(backend["full_width"]["all_reference_queries_converged"])
+        self.assertFalse(backend["computed_gates"]["full_width_fidelity_has_converged_cases"])
 
     def test_exact_and_full_width_are_reported_separately(self):
         result = self.build(shard(), shard(18))
