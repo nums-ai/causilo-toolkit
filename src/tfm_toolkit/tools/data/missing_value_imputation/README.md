@@ -313,6 +313,21 @@ Extensions is omitted from execution until accepted-provider access is verified,
 and remains missing in the comparator report. This full two-backend run does not
 substitute for the pending TabPFN and strongest-comparator work.
 
+From a clean committed checkout, preview the exact full-workload command, then
+repeat it without `--dry-run` after input readiness is confirmed:
+
+```sh
+TFM_SOURCE_COMMIT=$(git rev-parse HEAD)
+nums submit --target pool --gpus 8 \
+  --manifest src/tfm_toolkit/tools/data/missing_value_imputation/nums-mixed.yaml \
+  --dry-run -- env TFM_TOOLKIT_COMMIT="$TFM_SOURCE_COMMIT" \
+  timeout --kill-after=120 21600 bash \
+  src/tfm_toolkit/tools/data/missing_value_imputation/pool-mixed.sh
+```
+
+The explicit `--pilot-task-id` controller option is for an orchestration smoke
+only and keeps the aggregate marked partial; the full Pool launcher never sets it.
+
 Install the isolated official-scoring environment with
 `pip install -e '.[imputation-audit,causilo]'`. It pins OpenML 0.15.1,
 AutoGluon core 1.6.4b20261109 and pandas 2.3.3; the ordinary pandas 3.x development
