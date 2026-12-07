@@ -236,9 +236,12 @@ nums submit --target pool --gpus 8 --site vessl \
 
 Without the configuration arguments, the manifest requests all 97.
 Long runs can use disjoint configuration tranches to keep time bounds
-and resume from completed reports. After a tranche completes, score
-each arm from its retained shards in the CPU evaluator, using the same
-pinned raw data revision:
+and resume from completed reports. If a worker rejects a configuration,
+the launcher still starts the other arm and keeps complete forecasts.
+The job exits nonzero if either arm loses a shard. Score each arm from
+its retained shards in the CPU evaluator, using the same pinned raw data
+revision. The scorer includes configurations marked predicted by every
+shard, and the recommendation gate still requires all 97:
 
 ```sh
 module=tfm_toolkit.tools.context.time_series_forecasting_context

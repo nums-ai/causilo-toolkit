@@ -93,6 +93,7 @@ if [[ "$mode" == pool ]]; then
     fi
     mkdir -p "$output/official"
     cp -R "$gift/." "$output/official/"
+    failed=0
     for replay_arm in reuse no-reuse; do
         mkdir "$output/$replay_arm"
         pids=()
@@ -105,14 +106,14 @@ if [[ "$mode" == pool ]]; then
                 >"$output/$replay_arm/shard-$index.log" 2>&1 &
             pids+=("$!")
         done
-        failed=0
-        for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-        if [[ "$failed" != 0 ]]; then
+        arm_failed=0
+        for pid in "${pids[@]}"; do wait "$pid" || arm_failed=1; done
+        if [[ "$arm_failed" != 0 ]]; then
             echo "One or more $replay_arm forecast shards failed; inspect individual logs." >&2
-            exit 1
+            failed=1
         fi
     done
-    exit 0
+    exit "$failed"
 fi
 
 for replay_arm in reuse no-reuse; do
