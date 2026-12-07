@@ -29,12 +29,18 @@ def main():
     parser.add_argument('--data-root', type=Path, required=True,
                         help='Upstream benchmark root containing openml/<dataset>/<pattern>_0.4/')
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--backend', choices=BACKENDS, required=True)
+    method_group = parser.add_mutually_exclusive_group(required=True)
+    method_group.add_argument('--backend', choices=BACKENDS)
+    method_group.add_argument('--comparator', choices=['tabimpute', 'matrixformer_plus'])
+    parser.add_argument('--external-source', type=Path)
+    parser.add_argument('--checkpoint', type=Path)
     parser.add_argument('--device', default='cpu')
     parser.add_argument('--repeats', type=int, default=20)
     parser.add_argument('--no-weight-reuse', action='store_true')
     parser.add_argument('--pilot-pairs', type=int, help='Explicit development subset; never full coverage')
     args = parser.parse_args()
+    if args.comparator and (args.external_source is None or args.checkpoint is None):
+        parser.error('Comparators require --external-source and --checkpoint')
     if args.repeats < 1 or (args.pilot_pairs is not None and args.pilot_pairs < 1):
         parser.error('Repeats and pilot pairs must be positive')
     manifest_path = Path(__file__).with_name('missbench_manifest.json')
@@ -45,16 +51,29 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     revision = os.getenv('TFM_TOOLKIT_COMMIT') or subprocess.check_output(
         ['git', 'rev-parse', 'HEAD'], text=True).strip()
-    run = dict(backend=args.backend, device=args.device, git_commit=revision,
-               job_id=os.getenv('SLURM_JOB_ID'), seed=42, iterations=1, numeric_empty_column_prior=0.0,
-               model_options=operating_point(args.backend, reuse_weights=not args.no_weight_reuse),
+    method = args.comparator or args.backend
+    run = dict(backend=method, device=args.device, git_commit=revision,
+               job_id=os.getenv('SLURM_JOB_ID'), seed=0 if args.comparator else 42, iterations=1, numeric_empty_column_prior=0.0,
+               model_options=(dict(comparator=args.comparator, seed=0) if args.comparator else
+                              operating_point(args.backend, reuse_weights=not args.no_weight_reuse)),
                manifest_sha256=file_sha256(manifest_path), repeats=args.repeats,
                expected_pairs=462, requested_pairs=len(pairs), pilot=args.pilot_pairs is not None,
                versions={p: importlib.metadata.version(p) for p in ['numpy', 'pandas'] +
-                         PACKAGES[args.backend]})
+                         (['torch'] if args.comparator else PACKAGES[args.backend])})
+    if args.device.startswith('cuda'):
+        import torch
+        properties = torch.cuda.get_device_properties(torch.cuda.current_device())
+        run['hardware'] = dict(name=properties.name, uuid=str(properties.uuid),
+                               total_memory=properties.total_memory, cuda=torch.version.cuda)
     (args.output / 'run.json').write_text(json.dumps(run, indent=2) + '\n')
-    factory = PredictorFactory(args.backend, device=args.device, capture_provenance=True,
-                               reuse_weights=not args.no_weight_reuse)
+    if args.comparator:
+        from .numeric_comparators import NumericComparator
+        comparator = NumericComparator(args.comparator, source=args.external_source,
+                                       checkpoint=args.checkpoint, device=args.device)
+        factory = None
+    else:
+        factory = PredictorFactory(args.backend, device=args.device, capture_provenance=True,
+                                   reuse_weights=not args.no_weight_reuse)
     def synchronize():
         if args.device.startswith('cuda'):
             import torch
@@ -82,7 +101,8 @@ def main():
                         import torch
                         torch.cuda.reset_peak_memory_stats()
                     start = time.perf_counter()
-                    imputer = MissingValueImputer(factory, empty_column_values={i:0.0 for i in range(missing.shape[1])})
+                    imputer = comparator if args.comparator else MissingValueImputer(
+                        factory, empty_column_values={i:0.0 for i in range(missing.shape[1])})
                     result = imputer.fit_transform(pd.DataFrame(missing))
                     synchronize()
                     elapsed = time.perf_counter() - start
@@ -97,6 +117,9 @@ def main():
                     record.update(status='ok', seconds=elapsed, backend_provenance=imputer.provenance_,
                                   empty_prior_columns=imputer.fallback_columns_, observed_preserved=preserved,
                                   all_supported_filled=filled, **metric)
+                    if args.comparator:
+                        record['raw_observed_preserved'] = imputer.raw_observed_preserved_
+                        record['observed_export_policy'] = 'restore_original_observed_cells'
                     target = args.output / dataset['name'] / pattern['code']
                     target.mkdir(parents=True, exist_ok=True)
                     np.save(target / f'prediction-{repeat}.npy', values, allow_pickle=False)
@@ -108,7 +131,8 @@ def main():
     complete = {k:v for k,v in completed.items() if len(v) == args.repeats + 1
                 and all(r['scorable'] for r in v)}
     warm = [r['seconds'] for rows in complete.values() for r in rows if r['phase'] == 'warm']
-    report = dict(completed_pairs=len(complete), expected_pairs=462, model_session=factory.statistics(),
+    report = dict(completed_pairs=len(complete), expected_pairs=462,
+                  model_session=factory.statistics() if factory is not None else None,
                   full_coverage=len(complete) == 462 and args.pilot_pairs is None,
                   warm_p95_seconds=float(np.quantile(warm, .95)) if warm else None,
                   comparator_quality_delta=None, comparator_latency_delta=None,

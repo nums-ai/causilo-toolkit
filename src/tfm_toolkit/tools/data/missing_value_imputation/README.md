@@ -80,14 +80,15 @@ Benchmark references (external dependencies, no source copied into toolkit):
 
 Pending, owner tool maintainer: pinned TabImpute/MatrixFormer source trees lack
 project-level LICENSE. Clarify permission for benchmark/runtime use and any
-redistribution before incorporating source or executing that external baseline.
+redistribution before incorporating source. External private research benchmarking
+uses the separately fetched runtime; it does not imply redistribution rights.
 Publish aggregate metrics and run metadata only pending asset/output review;
 synthetic smoke predictions contain no user data.
 
 ## Evaluation
 
 [Contract tests](../../../../../tests/test_missing_value_imputation.py):
-`python -m unittest discover -s tests` (36 offline tests passed, including optional adapter and bounded-residency contracts).
+`python -m unittest discover -s tests` (39 offline tests passed, including optional adapter and bounded-residency contracts).
 [Smoke benchmark](benchmark.py):
 
 ```sh
@@ -122,8 +123,8 @@ support; report failures and denominators. Preserve all observed cells and fill
 all supported masked cells. Repeat/report separately on pinned Causilo, Kumo
 Tabular and TabPFN modes; no pooled result substitutes for backend evidence.
 
-No full MissBench pairs or TabArena tasks have been scored yet. Baseline quality,
-latency deltas, mixed eligibility and success remain unverified.
+Full numeric coverage and adoption quality/latency gates remain unverified.
+Official mixed pilot measurements and eligibility are recorded below.
 
 ### Managed Studio setup
 
@@ -145,11 +146,11 @@ studio submit --input checkpoints=causilo-1-5-checkpoints:v1 /tmp/imputation.sba
 
 Check the exact ready/read-only asset hash before submission. This checkpoint
 asset's manifest hash is `6aa9de3565cba6370c451a27c3f4ad3168e3b2f954ca66059d6f53c57be6e4d1`.
-The preview currently selects node-05, 6 CPUs; the batch requests one GPU, 24 GiB,
-and a 15-minute limit. It reads the existing node-05 Causilo environment without
-changing it; records dependency versions and weight hashes, and falls back to an
-isolated scratch environment if absent. Full adoption runs must freeze that
-runtime's source revision as well as its distribution version.
+Managed GPU profiles select the worker and assign 6 or 10 CPUs. The current
+batch requests one GPU, 32 GiB and a 15-minute limit, creates a private scratch
+environment and records dependency versions and weight hashes. Use `--backend kumo`
+for its pinned public local model (no Causilo input mount is required). Full
+adoption runs must freeze runtime source as well as distribution version.
 
 Initial setup failures: job 4525 used a node-local checkout and failed on node-03
 before loading a model; job 4538 reached node-05 but failed while recording package
@@ -235,7 +236,7 @@ the adapter does not bypass that gate. No provider source was copied into toolki
 
 ### Current evidence checkpoint
 
-CPU suite: 36 tests pass, including preservation, training-only context, masks,
+CPU suite: 39 tests pass, including preservation, training-only context, masks,
 categorical round trips, model sessions, official scoring and data/split integrity.
 A synthetic runner fixture and installed-wheel imports/manifests were also checked.
 
@@ -400,3 +401,29 @@ on this pilot. Stronger pinned comparator results remain absent. This is one of
 102 required masks for Causilo only, not full adoption success. Use
 `evaluate_saved_mixed` to recheck the bound inputs, regenerated masks, observed
 preservation, reconstruction and official loss from retained predictions on CPU.
+
+### External numeric comparator bindings
+
+`numeric_benchmark --comparator tabimpute --external-source /external/tabular-original
+--checkpoint /external/tabimpute_001.ckpt` uses the original published checkpoint.
+`--comparator matrixformer_plus --external-source /external/tabular-plus
+--checkpoint /external/pinned-hf-bundle` uses both expert weights and the published
+observed-blend/column-normalization policy. Set PYTHONPATH to the corresponding
+external checkout's `mcpfn/src` as well as this toolkit source. Each requires a
+clean exact source revision and matching checkpoint SHA256. Run separate provider
+environments to avoid upstream TabPFN 6.0 versus mixed-audit 10.3 conflicts.
+The original uses four published permutation preprocessors; MatrixFormer+ uses
+full-context new_stable BF16 predictive means, disables cuDNN SDPA and calls the
+two-pass `impute` API. Seed 0 resets Python/NumPy/Torch per matrix. All loading,
+preprocessing, inference and blend adaptation are inside cold/warm timing; the
+model persists across warm calls. Raw observed preservation is recorded separately
+from the explicitly declared export restoration. Actual model preflight remains
+required; CPU contracts alone do not establish runtime parity. Numeric CUDA runs
+record the physical GPU UUID for later matched-device comparison.
+
+Kumo synthetic Studio job 4580 completed at `73fa51e` on an H100, package 0.3.0,
+large model v1.0.1. All four saved prediction batches independently preserve every
+observed query scalar and fill every supported masked cell. Masked RMSE 0.503742
+versus train median/mode 1.557434 (67.66% lower). Cold 9.570 s, warm p95 0.504 s
+across three calls. This is synthetic evidence only; no comparative latency or
+full benchmark success is claimed. The official Kumo mixed pilot is job 4585.
