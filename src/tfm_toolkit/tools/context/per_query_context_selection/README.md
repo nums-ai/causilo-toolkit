@@ -715,9 +715,14 @@ method choice uses generated development data, never official outer labels.
 It remains unverified. Actual index/model preparation and memory costs must
 accompany any later latency claim.
 
-The full-manifest planner/executor is `python -m
- tfm_toolkit.tools.context.per_query_context_selection.suite plan --help` (join
-that module name without whitespace after `-m`). It freezes backend versions,
+The full-manifest planner/executor exposes these entry points:
+
+```bash
+python -m tfm_toolkit.tools.context.per_query_context_selection.suite plan --help
+python -m tfm_toolkit.tools.context.per_query_context_selection.suite execute --help
+```
+
+It freezes backend versions,
 checkpoints, candidate configuration, approved bundle hashes, budgets, shards
 and optional pilot limits. `execute` is serial and time bounded; repeated
 invocation resumes only complete matching receipts, actual full test-row
@@ -737,3 +742,38 @@ BeyondArena log-scales price; use its curated target unchanged. The alternative
 Houses task labels its license only “Public”; its exact source terms remain
 unresolved and it is not selected for the next run. These inspections establish
 input/setup readiness, not measured official large-pool quality.
+
+### First official eight-GPU Pool cohort
+
+Current NUMS Pool policy allocates whole eight-GPU nodes. A one-GPU Pool
+preview returned HTTP 422; the eight-GPU preview succeeded with the approved
+registered image and checkpoint cache ready on both sites. Do not run the
+long benchmark on Studio or allocate eight GPUs to one serial case.
+
+`nums-large-pool.yaml` launches `pool_cohort.py` with a 24-hour process cap.
+The controller verifies exactly eight available CUDA GPUs, assigns one GPU to
+each independent case, uses six numerical threads and at most 13 disjoint
+allocated CPUs per worker, and retains each terminal outcome. Cases are:
+
+- Causilo Light: Diamonds r0/f0 and r0/f1, each at K256, K512 and K1,024.
+- Kumo small v1.0.1: Diamonds r0/f0 at K1,024, eight estimators / batch one.
+- TabPFN v3.5: Diamonds r0/f0 at K1,024, eight estimators / fit_with_cache.
+
+Each case has an 84,000-second lifetime including setup, separate scratch/logs,
+exact source/split/model checks, all official test rows, freshly fitted inner
+tuning, full matched-size baselines and actual 1,000-request timing. The bank
+candidate prespecifies size eight and global fraction 0.5. CPU error/p95 replay
+and full request counts are checked inside the allocated worker before its
+receipt can be complete; artifact hashes are retained. No data/model is loaded
+on the control machine. SDK default recipes can internally preprocess or
+select rows; reported context counts denote rows passed to the pinned backend,
+not an unaudited assertion about its internal effective context.
+
+Use the documented Pool profile without CPU/memory/time submission flags. The
+preview assigns VESSL 108 CPU / 1,738.28 GiB RAM or Nebius 124 CPU / 1,536 GiB;
+process timeouts bound this tool's run. A fresh output directory is required;
+failures are retained and never automatically restarted or replaced. The
+controller cleans only its own process groups on interruption or timeout.
+The first cohort does not cover all 142 datasets, 2,000 splits, Default
+sensitivity, external references or all backend budgets. Even complete process
+receipts explicitly keep full success unverified.

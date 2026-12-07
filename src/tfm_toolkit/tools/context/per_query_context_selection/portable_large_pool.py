@@ -1,9 +1,11 @@
-"""One source-verified official large-pool Causilo case for NUMS Pool.
+"""One source-verified official large-pool backend case inside an allocation.
 
 This is a long single-GPU measurement, not the full 142/2000 acceptance run.
 The caller supplies the reviewed dataset license and frozen source commit.
 """
 import argparse
+import csv
+import math
 import importlib.util
 import json
 import os
@@ -26,14 +28,16 @@ def main():
     source.add_argument("--dataset")
     source.add_argument("--smoke", action="store_true")
     parser.add_argument("--license")
-    parser.add_argument("--benchmark-timeout", type=int, default=42000)
+    parser.add_argument("--backend", choices=("causilo", "kumo", "tabpfn"), default="causilo")
+    parser.add_argument("--k", type=int, choices=(256, 512, 1024), default=1024)
+    parser.add_argument("--benchmark-timeout", type=int, default=84000)
     parser.add_argument("--repeat", type=int, default=0)
     parser.add_argument("--fold", type=int, default=0)
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.code_revision):
         parser.error("Expected frozen 40-character source commit")
-    if not 1 <= args.benchmark_timeout <= 42000:
-        parser.error("Benchmark timeout must be within 1..42000 seconds")
+    if not 1 <= args.benchmark_timeout <= 84000:
+        parser.error("Benchmark timeout must be within 1..84000 seconds")
     if args.dataset and not args.license:
         parser.error("An official dataset requires its reviewed license URL")
     workspace = Path(__file__).resolve().parents[5]
@@ -47,7 +51,7 @@ def main():
     env = {**os.environ, "PYTHONPATH": f"{overlay}{os.pathsep}{workspace / 'src'}",
         "OMP_NUM_THREADS": "6", "OPENBLAS_NUM_THREADS": "1", "HF_HOME": str(scratch / "hf"),
         "DATA_FOUNDRY_CACHE": str(scratch / "data-foundry")}
-    receipt = {"source_commit": args.code_revision, "dataset": args.dataset,
+    receipt = {"source_commit": args.code_revision, "dataset": args.dataset, "backend": args.backend, "k": args.k,
         "reviewed_license": args.license, "scope": "generated-large-pool-diagnostic" if args.smoke else "one-official-large-pool-case-not-full-gate", "attempts": []}
 
     def save():
@@ -76,11 +80,30 @@ def main():
         path = scratch / name
         runtime.download(url, path, checksum)
         wheels.append(str(path))
+    provider = None
+    if args.backend != "causilo":
+        spec = importlib.util.spec_from_file_location("portable_provider", Path(__file__).with_name(f"portable_{args.backend}.py"))
+        provider = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(provider)
+        name = ("structured_data_models-0.3.0-py3-none-any.whl" if args.backend == "kumo"
+                else "tabpfn-10.3.0-py3-none-any.whl")
+        wheel = scratch / name
+        runtime.download(provider.SDK[0], wheel, provider.SDK[1])
+        wheels.append(str(wheel))
+        receipt.update(provider_sdk_sha256=provider.SDK[1], model_revision=provider.REVISION)
+    receipt["common_wheel_sha256"] = {name: values[1] for name, values in runtime.WHEELS.items()}
+    receipt["catboost_wheel_sha256"] = CATBOOST[1]
     catboost = scratch / "catboost-1.2.10-cp312-cp312-manylinux2014_x86_64.whl"
     runtime.download(CATBOOST[0], catboost, CATBOOST[1], max_bytes=110 * 1024 * 1024)
     invoke("setup", ["/usr/local/bin/uv", "pip", "install", "--python", python,
         "--target", str(overlay), "--no-deps", *wheels, str(catboost), "psutil==7.2.2"], 600)
-    invoke("imports", [python, "-c", "import causilo, catboost, data_foundry, torch; print(catboost.__version__, torch.__version__)"], 120)
+    if args.backend == "tabpfn":
+        lock = Path(__file__).with_name("tabpfn-overlay.lock")
+        invoke("dependency-setup", ["/usr/local/bin/uv", "pip", "install", "--python", python,
+            "--target", str(overlay), "--no-deps", "--require-hashes", "-r", str(lock)], 600)
+        receipt["dependency_lock_sha256"] = runtime.sha256(lock)
+    package = {"causilo": "causilo", "kumo": "sdm", "tabpfn": "tabpfn"}[args.backend]
+    invoke("imports", [python, "-c", f"import {package}, catboost, data_foundry, torch; print(catboost.__version__, torch.__version__)"], 120)
     module = "tfm_toolkit.tools.context.per_query_context_selection"
     if args.smoke:
         task = "regression"
@@ -101,10 +124,21 @@ def main():
         task = "regression" if metadata["task_type"] == "regression" else "classification"
         source_args = ["--bundle", str(bundle), "--select-baseline", "--tune-selectors",
                        "--amortized-requests", "1000"]
-    expected = runtime.CHECKPOINTS[task]
-    checkpoints = [p for p in Path("/inputs/checkpoints/data").rglob("*.safetensors") if runtime.sha256(p) == expected]
-    if len(checkpoints) != 1:
-        raise SystemExit("Pinned task checkpoint not uniquely present in read-only asset")
+    if args.backend == "causilo":
+        expected = runtime.CHECKPOINTS[task]
+        checkpoints = [p for p in Path("/inputs/checkpoints/data").rglob("*.safetensors") if runtime.sha256(p) == expected]
+        if len(checkpoints) != 1:
+            raise SystemExit("Pinned task checkpoint not uniquely present in read-only asset")
+        checkpoint = checkpoints[0]
+    elif args.backend == "kumo":
+        filename, expected = provider.WEIGHTS["regression" if task == "regression" else "binary"]
+        checkpoint = scratch / filename
+        runtime.download(f"https://huggingface.co/nvidia/Kumo-Tabular/resolve/{provider.REVISION}/small/{filename}",
+                         checkpoint, expected, max_bytes=120 * 1024 * 1024)
+    else:
+        checkpoint, expected = scratch / provider.FILENAME, provider.CHECKSUM
+        runtime.download(f"https://huggingface.co/Prior-Labs/tabpfn_3_5/resolve/{provider.REVISION}/{provider.FILENAME}",
+                         checkpoint, expected, max_bytes=900 * 1024 * 1024)
     receipt["checkpoint_sha256"] = expected
     if metadata is not None:
         receipt.update(split_id=metadata["split_id"], pool_rows=len(metadata["train_positions"]),
@@ -112,11 +146,39 @@ def main():
     save()
     env["HF_HUB_OFFLINE"] = "1"
     invoke("benchmark", [python, "-u", "-m", f"{module}.gpu_benchmark", *source_args,
-        "--backend", "causilo", "--device", "cuda", "--code-revision", args.code_revision,
-        "--checkpoint", str(checkpoints[0]), "--checkpoint-sha256", expected,
-        "--k", "1024", "--reuse-model", "--skip-numeric", "--include-leaf", "--include-hybrid",
+        "--backend", args.backend, "--device", "cuda", "--code-revision", args.code_revision,
+        "--checkpoint", str(checkpoint), "--checkpoint-sha256", expected,
+        "--k", str(args.k), "--reuse-model", "--skip-numeric", "--include-leaf", "--include-hybrid",
         "--include-bank", "--bank-size", "8", "--bank-global-fraction", "0.5", "--candidate-arm", "bank",
         "--output", str(output / "benchmark")], 600 if args.smoke else args.benchmark_timeout)
+    invoke("cpu-rescore", [python, "-m", f"{module}.rescore_pilot",
+        str(output / "benchmark/predictions.csv"), "--output", str(output / "benchmark/cpu-rescore.json")], 600)
+    measured = json.loads((output / "benchmark/result.json").read_text())
+    replay = json.loads((output / "benchmark/cpu-rescore.json").read_text())["scores"]
+    expected_rows = 32 if args.smoke else len(metadata["test_positions"])
+    arms = ("global", "fixed", "mixed", "leaf", "hybrid", "bank", "matched_neighbor_knn")
+    if set(replay) != set(arms):
+        raise SystemExit("CPU replay has incomplete benchmark arms")
+    for arm in arms:
+        if replay[arm]["queries"] != expected_rows or measured["results"][arm]["requests"] != expected_rows:
+            raise SystemExit("CPU replay does not cover every official held-out row")
+        for field in ("error", "p95_single_query_ms"):
+            if not math.isclose(replay[arm][field], measured["results"][arm][field], rel_tol=1e-10, abs_tol=1e-9):
+                raise SystemExit(f"CPU replay differs for {arm} {field}")
+    if not args.smoke:
+        counts = {arm: 0 for arm in arms[:-1]}
+        with (output / "benchmark/amortization-requests.csv").open(newline="") as stream:
+            for row in csv.DictReader(stream):
+                arm = row["arm"]
+                if (arm not in counts or int(row["request_position"]) != counts[arm]
+                        or not 0 <= int(row["query_position"]) < expected_rows):
+                    raise SystemExit("Actual amortization request identity is incomplete")
+                counts[arm] += 1
+        if any(count != 1000 for count in counts.values()):
+            raise SystemExit("Actual amortization has fewer than 1000 requests per model arm")
+    receipt["cpu_replay_verified"] = True
+    receipt["artifact_sha256"] = {str(path.relative_to(output)): runtime.sha256(path)
+        for path in (output / "benchmark").iterdir() if path.is_file()}
     receipt["complete"] = True
     save()
 
