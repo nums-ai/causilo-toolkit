@@ -86,6 +86,14 @@ class ForecastReplayTests(unittest.TestCase):
         result = qualify(reuse, baseline, baseline, configurations, **arguments)
         self.assertTrue(result["recommend"])
         self.assertAlmostEqual(result["latency"]["reduction"], 0.4)
+        self.assertEqual(result["latency"]["specialist_p95"], 1.0)
+        self.assertEqual(result["latency"]["by_configuration"][configurations[0]]["warm_samples_per_arm"], 2)
+
+        # Equal aggregate counts can still mask a shift across configurations.
+        reuse[configurations[0]]["warm_blocks_seconds"] = [[0.6]]
+        reuse[configurations[1]]["warm_blocks_seconds"] = [[0.6, 0.6, 0.6]]
+        with self.assertRaisesRegex(ValueError, "Replay block lengths differ"):
+            qualify(reuse, baseline, baseline, configurations, **arguments)
         reuse[configurations[0]]["split_sha256"] = "mismatch"
         with self.assertRaisesRegex(ValueError, "split differs"):
             qualify(reuse, baseline, baseline, configurations, **arguments)

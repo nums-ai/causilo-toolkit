@@ -115,17 +115,33 @@ def qualify(candidate, specialist, control, configurations, *, expected_configur
     for arm in (candidate, specialist, control):
         if set(arm) != official:
             raise ValueError(f"Incomplete arm coverage: {len(arm)}/{len(official)} configurations")
+    configuration_timings = {}
+    specialist_blocks = []
     for name in configurations:
-        hashes = {arm[name]["split_sha256"] for arm in (candidate, specialist, control)}
+        rows = [arm[name] for arm in (candidate, control, specialist)]
+        hashes = {row["split_sha256"] for row in rows}
         if len(hashes) != 1 or not next(iter(hashes)):
             raise ValueError(f"Official split differs between arms for {name}")
-        if candidate[name]["batch_plan_sha256"] != control[name]["batch_plan_sha256"]:
-            raise ValueError(f"Replay batch plan differs between timing arms for {name}")
+        plans = {row["batch_plan_sha256"] for row in rows}
+        if len(plans) != 1 or not next(iter(plans)):
+            raise ValueError(f"Replay batch plan differs between arms for {name}")
+        blocks = [row["warm_blocks_seconds"] for row in rows]
+        shapes = [tuple(map(len, values)) for values in blocks]
+        if not shapes[0] or not shapes[0] == shapes[1] == shapes[2] or min(shapes[0]) < 1:
+            raise ValueError(f"Replay block lengths differ between arms for {name}")
+        quantiles = [float(np.quantile(_positive(np.concatenate(values)), .95)) for values in blocks]
+        configuration_timings[name] = {
+            **dict(zip(("reuse_p95_seconds", "control_p95_seconds", "specialist_p95_seconds"), quantiles)),
+            "warm_samples_per_arm": sum(shapes[0]),
+        }
+        specialist_blocks.extend(blocks[2])
 
     quality = paired_quality(candidate, specialist, configurations, seed=seed)
     reuse_blocks = [block for name in configurations for block in candidate[name]["warm_blocks_seconds"]]
     control_blocks = [block for name in configurations for block in control[name]["warm_blocks_seconds"]]
     latency = paired_latency(reuse_blocks, control_blocks, seed=seed)
+    latency["specialist_p95"] = float(np.quantile(np.concatenate(specialist_blocks), .95))
+    latency["by_configuration"] = configuration_timings
     deltas = [quality[metric]["relative_change"] for metric in SCORES]
     speedup = latency["reduction"]
     return {
@@ -194,13 +210,16 @@ def main():
     )
     runs = [result["run"] for result in (candidate, control, specialist)]
     reused, direct, reference = runs
-    if not reused["reuse"] or direct["reuse"] or reference["arm"] != "tabpfn-ts":
+    if not reused["reuse"] or direct["reuse"] or reference["reuse"] or reference["arm"] != "tabpfn-ts":
         raise ValueError("Supply the reuse arm, its no-reuse control, and the specialist")
-    shared = ("commit", "seed", "data_revision", "device", "device_type", "batch_size", "threads", "quantiles")
+    shared = (
+        "commit", "seed", "data_revision", "device", "device_type", "batch_size",
+        "threads", "quantiles", "repeats", "warmup",
+    )
     for field in shared:
         if not reused[field] == direct[field] == reference[field]:
             raise ValueError(f"Arms differ in {field}")
-    for field in ("arm", "model", "python", "pandas", "numpy", "torch", "cuda", "rows_per_horizon", "repeats"):
+    for field in ("arm", "model", "python", "pandas", "numpy", "torch", "cuda", "rows_per_horizon"):
         if reused[field] != direct[field]:
             raise ValueError(f"Timing arms differ in {field}")
     names = manifest(args.gift_repo)
@@ -209,9 +228,20 @@ def main():
         names, expected_configurations=names, seed=reused["seed"],
     )
     result["arm"] = reused["arm"]
-    result["official_aggregate"] = {
-        label: report["official_aggregate"]
-        for label, report in (("reuse", candidate), ("control", control), ("specialist", specialist))
+    arms = (("reuse", candidate), ("control", control), ("specialist", specialist))
+    result["official_aggregate"] = {label: report["official_aggregate"] for label, report in arms}
+    result["execution"] = {
+        label: {
+            "run": report["run"],
+            "shards": report.get("execution", []),
+            "cold_and_warmup_by_configuration": {
+                name: {key: row[key] for key in (
+                    "first_batch_seconds", "first_batch_seconds_by_shard", "untimed_warmup_seconds",
+                ) if key in row}
+                for name, row in report["configurations"].items()
+            },
+        }
+        for label, report in arms
     }
     print(json.dumps(result, indent=2, allow_nan=False))
 
