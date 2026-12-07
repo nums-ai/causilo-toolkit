@@ -1,0 +1,434 @@
+"""Prepare pinned private runtimes, verify three pilots, then capture Core2K.
+
+Run pool_runtime.sh only inside the approved eight-GPU NUMS Pool allocation.
+No submission occurs here. The registered tabular-eval-runtime:v1 image supplies
+the base Python/torch stack; SDKs and hash-locked TabPFN settings dependencies
+install into one private overlay. External prepared backend modules and their
+lock remain runtime dependencies in results/runtime, never shared source edits.
+
+Stable paths under --output allow a byte-preserved prior result tree to resume
+at the same in-container location. Keep the submitted source revision, model
+pins, registered runtime, hardware profile and config fixed across continuations.
+Retain prior receipts and use --parent-request-id/--input-tree-sha256 to bind a
+copied continuation tree. Each request repeats fresh official churn/r0f0 pilots
+for all backends before dispatching the 294-task metadata-only full plan. Model
+capture is the eight-GPU stage; full calibration replay is a later CPU stage.
+
+All artifacts are private research outputs. TabPFN's approved original v3.5
+weights have separate noncommercial-research terms; Kumo weights use OpenMDW-1.1.
+This bootstrap neither publishes predictions nor changes those permissions.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+from .benchmark import PINNED_REVISION, PINNED_SPLIT_SHA256
+from .kumo_studio_smoke import (
+    SDK_URL as KUMO_SDK_URL, SDK_SHA256 as KUMO_SDK_SHA256,
+    PROVIDER_URL as KUMO_PROVIDER_URL, PROVIDER_COMMIT as KUMO_PROVIDER_COMMIT,
+    PROVIDER_SHA256 as KUMO_PROVIDER_SHA256,
+    CHECKPOINT_URL as KUMO_CHECKPOINT_URL, CHECKPOINT_REVISION as KUMO_CHECKPOINT_REVISION,
+    CHECKPOINT_SHA256 as KUMO_CHECKPOINT_SHA256, download,
+)
+from .provenance import job_identity, stable_provenance
+from .source import file_hash, resolve_source_commit
+from .studio_smoke import METADATA_REVISION, METADATA_SHA256
+
+BASE = "tfm_toolkit.tools.decision.classification_probability_calibration."
+BACKENDS = ("causilo", "kumo", "tabpfn")
+IMAGE = "tabular-eval-runtime:v1"
+WORKERS, CPUS = 8, 4
+ENVELOPE_SECONDS, DRAIN_SECONDS, FINALIZE_SECONDS = 8 * 3600, 900, 60
+CAUSILO_SDK_URL = "https://files.pythonhosted.org/packages/88/a1/c9c9ff9f90b7f49ee63529572054eef6ef7d5d76b757eb181ebb628d1d70/causilo-1.5.1-py3-none-any.whl"
+CAUSILO_SDK_SHA256 = "9d4c82528162404d77612ea5fde71978417ae708e1c278e2723ae499d7f27e77"
+CAUSILO_CHECKPOINT_REVISION = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
+CAUSILO_CHECKPOINT_SHA256 = "b378d856b0d4cf894426b5d2023db186c44b5e0d1b9261046ccb1f433bc99bf2"
+CAUSILO_ASSET_ROOT = Path("/inputs/causilo-weights/data")
+TABPFN_SDK_URL = "https://files.pythonhosted.org/packages/d3/3e/0d9aa989798922c8a37ab718015940928042c9d59adc6f1f5afbd7c7c51a/tabpfn-10.3.0-py3-none-any.whl"
+TABPFN_SDK_SHA256 = "dc49b759919214c3db55dfc4c4f6b13b475bbff7a45f52f3003eae4054fcef22"
+TABPFN_PROVIDER_COMMIT = "f6e2d9671f75ccca50585b53e78d6ab94b6f8882"
+TABPFN_PROVIDER_URL = f"https://raw.githubusercontent.com/nums-ai/tfm-toolkit/{TABPFN_PROVIDER_COMMIT}/src/tfm_toolkit/backends/tabpfn.py"
+TABPFN_PROVIDER_SHA256 = "2e1dbdfb3f6f2c091e7a36bf8034b3f8d21f62d4c8cc87cf159d6b193b1cfc48"
+TABPFN_LOCK_COMMIT = "6350f5898357a8a11127cc8bd464f799b9848a32"
+TABPFN_LOCK_URL = f"https://raw.githubusercontent.com/nums-ai/tfm-toolkit/{TABPFN_LOCK_COMMIT}/src/tfm_toolkit/tools/context/per_query_context_selection/tabpfn-overlay.lock"
+TABPFN_LOCK_SHA256 = "3029a8a615504b5712681a72d82f48c72d5eafa9c736386affbd328e3ecf4882"
+TABPFN_CHECKPOINT_REVISION = "06bf2ba35c80a92a3b9abb436b99cf49e7a0365e"
+TABPFN_CHECKPOINT_FILENAME = "tabpfn-v3.5-20260909.safetensors"
+TABPFN_CHECKPOINT_SHA256 = "ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3"
+TABPFN_CHECKPOINT_URL = f"https://huggingface.co/Prior-Labs/tabpfn_3_5/resolve/{TABPFN_CHECKPOINT_REVISION}/{TABPFN_CHECKPOINT_FILENAME}"
+FACTORIES = {"causilo": "causilo:CausiloClassifier", "kumo": "calibration_external_kumo:Kumo",
+             "tabpfn": "calibration_external_tabpfn:TabPFN"}
+
+
+def atomic_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
+    temporary.replace(path)
+
+
+def write_config(path, value, *, runtime_identity=False):
+    """Permit new request identity only; never overwrite a different protocol."""
+    path = Path(path)
+    if path.exists():
+        previous = json.loads(path.read_text())
+        old = stable_provenance(previous) if runtime_identity else previous
+        new = stable_provenance(value) if runtime_identity else value
+        if old != new:
+            raise ValueError(f"Frozen runtime/model config differs: {path}; use a new result tree.")
+        if previous == value:
+            return
+    atomic_json(path, value)
+
+
+def artifact_specs(output):
+    runtime = output / "runtime"
+    # Models are deliberately downloaded only after the combined SDK import probe.
+    return {
+        "causilo_sdk": (CAUSILO_SDK_URL, runtime/"wheels/causilo-1.5.1-py3-none-any.whl", CAUSILO_SDK_SHA256, 20*1024**2),
+        "kumo_sdk": (KUMO_SDK_URL, runtime/"wheels/structured_data_models-0.3.0-py3-none-any.whl", KUMO_SDK_SHA256, 20*1024**2),
+        "tabpfn_sdk": (TABPFN_SDK_URL, runtime/"wheels/tabpfn-10.3.0-py3-none-any.whl", TABPFN_SDK_SHA256, 20*1024**2),
+        "kumo_provider": (KUMO_PROVIDER_URL, runtime/"provider-source/calibration_external_kumo.py", KUMO_PROVIDER_SHA256, 1024**2),
+        "tabpfn_provider": (TABPFN_PROVIDER_URL, runtime/"provider-source/calibration_external_tabpfn.py", TABPFN_PROVIDER_SHA256, 1024**2),
+        "tabpfn_lock": (TABPFN_LOCK_URL, runtime/"locks/tabpfn-overlay.lock", TABPFN_LOCK_SHA256, 1024**2),
+        "metadata": ("https://raw.githubusercontent.com/autogluon/tabarena/"+METADATA_REVISION+
+                     "/packages/tabarena/src/tabarena/benchmark/task/metadata/sources/data/BeyondArena_tasks_metadata.csv",
+                     output/"assets/BeyondArena_tasks_metadata.csv", METADATA_SHA256, 20*1024**2),
+        "official_splits": (f"https://huggingface.co/nums-ai/causilo-1.5/resolve/{PINNED_REVISION}/benchmarks/beyondarena/split-results.csv",
+                            output/"assets/split-results.csv", PINNED_SPLIT_SHA256, 20*1024**2),
+        "kumo_checkpoint": (KUMO_CHECKPOINT_URL, runtime/"checkpoints/kumo/classifier.pt", KUMO_CHECKPOINT_SHA256, 120*1024**2),
+        "tabpfn_checkpoint": (TABPFN_CHECKPOINT_URL, runtime/"checkpoints/tabpfn"/TABPFN_CHECKPOINT_FILENAME,
+                              TABPFN_CHECKPOINT_SHA256, 900*1024**2),
+    }
+
+
+def sdk_requirements(specs):
+    return "\n".join(f"{name} @ {specs[key][1].as_uri()} --hash=sha256:{specs[key][2]}"
+                     for name, key in (("causilo", "causilo_sdk"), ("structured-data-models", "kumo_sdk"),
+                                       ("tabpfn", "tabpfn_sdk"))) + "\n"
+
+
+def install_commands(python, output):
+    runtime = output / "runtime"
+    common = ["/usr/local/bin/uv", "pip", "install", "--python", python, "--target", str(runtime/"site-packages"),
+              "--no-deps", "--require-hashes", "--reinstall", "--only-binary", ":all:"]
+    return [*common, "--offline", "-r", str(runtime/"locks/sdk-requirements.txt")], \
+           [*common, "-r", str(runtime/"locks/tabpfn-overlay.lock")]
+
+
+def runtime_environment(workspace, output, request_id, inherited=None):
+    result = dict(os.environ if inherited is None else inherited)
+    runtime = output/"runtime"
+    result.update(PYTHONPATH=os.pathsep.join(map(str, (runtime/"site-packages", runtime/"provider-source", workspace/"src"))),
+                  HF_HOME=str(runtime/"hf"), HF_HUB_OFFLINE="1", HF_DATASETS_OFFLINE="1",
+                  UV_CACHE_DIR=str(runtime/"uv-cache"), XDG_CACHE_HOME=str(runtime/"cache"),
+                  TABPFN_DISABLE_TELEMETRY="1", NUMS_REQUEST_ID=request_id)
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS", "ARROW_NUM_THREADS"):
+        result[name] = str(CPUS)
+    return result
+
+
+def backend_specs(output, causilo_checkpoint):
+    artifacts = artifact_specs(output)
+    return {
+        "causilo": {"factory": "causilo:CausiloClassifier", "wheel_sha256": CAUSILO_SDK_SHA256,
+            "model_version": "causilo==1.5.1", "checkpoint_revision": CAUSILO_CHECKPOINT_REVISION,
+            "checkpoint_sha256": CAUSILO_CHECKPOINT_SHA256,
+            "execution_mode": "local light; one estimator; seed 19; use_kv_cache=False",
+            "options": {"mode": "light", "n_estimators": 1, "device": "cuda", "random_state": 19,
+                        "checkpoint_path": str(causilo_checkpoint), "use_kv_cache": False}},
+        "kumo": {"factory": "calibration_external_kumo:Kumo", "wheel_sha256": KUMO_SDK_SHA256,
+            "model_version": "nvidia/Kumo-Tabular v1.0.1; structured-data-models==0.3.0",
+            "checkpoint_revision": KUMO_CHECKPOINT_REVISION, "checkpoint_sha256": KUMO_CHECKPOINT_SHA256,
+            "provider_source_commit": KUMO_PROVIDER_COMMIT, "provider_source_sha256": KUMO_PROVIDER_SHA256,
+            "execution_mode": "local small cached fit; eight estimators; batch one; model seed 42; reuse_model=True",
+            "options": {"task": "classification", "checkpoint_path": str(artifacts["kumo_checkpoint"][1]),
+                        "size": "small", "device": "cuda", "seed": 42, "num_estimators": 8,
+                        "estimator_batch_size": 1, "reuse_model": True}},
+        "tabpfn": {"factory": "calibration_external_tabpfn:TabPFN", "wheel_sha256": TABPFN_SDK_SHA256,
+            "model_version": "Prior-Labs TabPFN 3.5 original; tabpfn==10.3.0",
+            "checkpoint_revision": TABPFN_CHECKPOINT_REVISION, "checkpoint_sha256": TABPFN_CHECKPOINT_SHA256,
+            "provider_source_commit": TABPFN_PROVIDER_COMMIT, "provider_source_sha256": TABPFN_PROVIDER_SHA256,
+            "execution_mode": "local original v3.5; eight fixed estimators; model seed 42; fit_with_cache; auto-scale disabled; one preprocessing job; limits enforced",
+            "options": {"task": "classification", "checkpoint_path": str(artifacts["tabpfn_checkpoint"][1]),
+                        "checkpoint_sha256": TABPFN_CHECKPOINT_SHA256, "device": "cuda", "random_state": 42,
+                        "n_estimators": 8, "fit_mode": "fit_with_cache", "inference_precision": "auto", "reuse_model": True}},
+    }
+
+
+def pool_config(output, commit, python):
+    return {"asset_root": "/inputs/beyondarena/data", "official_splits": str(output/"assets/split-results.csv"),
+            "metadata": str(output/"assets/BeyondArena_tasks_metadata.csv"), "metadata_sha256": METADATA_SHA256,
+            "metadata_revision": METADATA_REVISION, "source_commit": commit, "seed": 19,
+            "backends": {backend: {"factory": factory, "python": python,
+                "model_options": str(output/"configs"/(backend+"-options.json")),
+                "provenance": str(output/"configs"/(backend+"-provenance.json"))}
+                         for backend, factory in FACTORIES.items()}}
+
+
+def smoke_commands(config, backend, root):
+    entry = config["backends"][backend]
+    common = [value for key in ("asset_root", "official_splits", "metadata", "metadata_sha256", "metadata_revision", "source_commit", "seed")
+              for value in ("--"+key.replace("_", "-"), str(config[key]))]
+    capture = [entry["python"], "-u", "-m", BASE+"core2k", *common, "--backend", backend,
+               "--factory", entry["factory"], "--model-options", entry["model_options"],
+               "--provenance", entry["provenance"], "--cpus", str(CPUS), "--dataset", "churn", "--max-splits", "1",
+               "--output", str(root/"capture")]
+    evaluate = [entry["python"], "-u", "-m", BASE+"benchmark", *common,
+                "--capture-dir", str(root/"capture"), "--output", str(root/"evaluation")]
+    return capture, evaluate
+
+
+def dispatch_command(python, output, deadline, *, now=None):
+    seconds = math.floor(deadline - (time.monotonic() if now is None else now) - FINALIZE_SECONDS)
+    if seconds <= DRAIN_SECONDS:
+        return None
+    return [python, "-u", "-m", BASE+"pool", "run", "--config", str(output/"pool-config.json"),
+            "--plan", str(output/"task-plan.json"), "--output", str(output/"sweep"), "--seconds", str(seconds)]
+
+
+def verify_smoke(root, backend, factory_hash):
+    config = json.loads((root/"capture/capture-config.json").read_text())
+    if config["factory_source_sha256"] != factory_hash:
+        raise ValueError(f"{backend} pilot used a different provider source file.")
+    entries = json.loads((root/"capture/record-index.json").read_text())["records"]
+    if [(entry["backend"], entry["dataset"], entry["split_id"]) for entry in entries] != [(backend, "churn", "churn/r0f0")]:
+        raise ValueError("Each fresh pilot must capture exactly official churn/r0f0.")
+    summary = json.loads((root/"evaluation/summary.json").read_text())["backends"][backend]
+    failures = json.loads((root/"evaluation/failures.json").read_text())
+    if (any(summary["successful_splits_by_budget"][budget] != 1 for budget in ("128", "512", "full"))
+            or not summary["official_partitions_verified"]
+            or not summary["source_regimes_and_calibration_boundaries_verified"]
+            or not summary["all_methods_completed"] or any(row["status"] == "failed" for row in failures)):
+        raise RuntimeError(f"{backend} failed its source-verified model/calibration pilot; do not start the sweep.")
+    return summary
+
+
+def verify_task_plan(path, commit):
+    plan = json.loads(Path(path).read_text())
+    tasks = plan["tasks"]
+    identities = {(task["backend"], task["dataset"]) for task in tasks}
+    per_backend = all(len({task["dataset"] for task in tasks if task["backend"] == backend}) == 98
+                      and sum(len(task["splits"]) for task in tasks if task["backend"] == backend) == 1446
+                      for backend in BACKENDS)
+    if (len(tasks) != 294 or sum(len(task["splits"]) for task in tasks) != 4338
+            or len(identities) != 294 or not per_backend
+            or len({task["dataset"] for task in tasks}) != 98
+            or {task["backend"] for task in tasks} != set(BACKENDS)
+            or plan["workers"] != WORKERS or plan["cpus_per_worker"] != CPUS
+            or plan["source_commit"] != commit or plan["official_sha256"] != PINNED_SPLIT_SHA256):
+        raise ValueError("Pool task plan does not retain the full pinned three-backend inventory and resource bounds.")
+    return {"tasks": 294, "backend_splits": 4338, "datasets": 98, "sha256": file_hash(path)}
+
+
+def seconds_left(deadline):
+    result = deadline - time.monotonic()
+    if result <= 0:
+        raise TimeoutError("Pool app exhausted its original bootstrap-plus-capture wall budget.")
+    return result
+
+
+def ensure_download(spec, *, deadline, request_id):
+    url, target, expected, max_bytes = spec
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        if file_hash(target) != expected:
+            raise ValueError(f"Previously retained runtime dependency changed: {target}.")
+        return {"url": url, "path": str(target), "sha256": expected, "bytes": target.stat().st_size, "reused": True}
+    partial = target.with_name(target.name+".partial")
+    if partial.exists():
+        # Preserve an interrupted transfer; never replace a verified final file.
+        partial.rename(target.with_name(target.name+f".interrupted-{request_id}-{time.time_ns()}.partial"))
+    try:
+        return {**download(url, target, expected, deadline=deadline, max_bytes=max_bytes), "reused": False}
+    except TimeoutError as error:
+        raise TimeoutError("Pool dependency transfer exceeded the original app wall budget.") from error
+
+
+PROBE = """import hashlib, importlib.metadata as m, inspect, json, os, platform, sys
+import causilo, sdm, tabpfn, torch, pyarrow
+from causilo import CausiloClassifier
+from calibration_external_kumo import Kumo
+from calibration_external_tabpfn import TabPFN
+assert m.version('causilo') == '1.5.1'
+assert m.version('structured-data-models') == '0.3.0'
+assert m.version('tabpfn') == '10.3.0'
+assert m.version('scikit-learn') == '1.9.1'
+assert torch.cuda.is_available() and torch.cuda.device_count() == 8, 'Expected eight allocated CUDA devices'
+devices = [{'name': torch.cuda.get_device_name(i), 'capability': list(torch.cuda.get_device_capability(i)),
+            'total_memory': torch.cuda.get_device_properties(i).total_memory} for i in range(8)]
+assert all(device == devices[0] for device in devices), 'Record separate configs for different GPU hardware profiles'
+factories = {'causilo': CausiloClassifier, 'kumo': Kumo, 'tabpfn': TabPFN}
+hashes = {}
+for name, factory in factories.items():
+    with open(inspect.getsourcefile(factory), 'rb') as stream: hashes[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+info = {'python': platform.python_version(), 'devices': devices,
+        'cpu_affinity_count': len(os.sched_getaffinity(0)), 'factory_source_sha256': hashes,
+        'packages': {name: m.version(name) for name in ('numpy','pandas','scipy','scikit-learn','torch','pyarrow',
+        'causilo','structured-data-models','tabpfn','pydantic','pydantic-core','pydantic-settings',
+        'annotated-types','python-dotenv','typing-extensions','typing-inspection')}}
+with open(sys.argv[1], 'w') as stream: json.dump(info, stream, indent=2)
+"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-commit", required=True)
+    parser.add_argument("--request-id", required=True)
+    parser.add_argument("--output", type=Path, default=Path("/results/calibration-pool"))
+    parser.add_argument("--seconds", type=float, default=ENVELOPE_SECONDS)
+    parser.add_argument("--parent-request-id")
+    parser.add_argument("--input-tree-sha256")
+    args = parser.parse_args()
+    if not 0 < args.seconds <= ENVELOPE_SECONDS:
+        parser.error("--seconds must be positive and no more than 28800, including bootstrap.")
+    if bool(args.parent_request_id) != bool(args.input_tree_sha256):
+        parser.error("A continuation binding needs both parent Request ID and input-tree SHA256.")
+    if args.parent_request_id and (not re.fullmatch(r"[0-9a-f]{32}", args.parent_request_id)
+            or not re.fullmatch(r"[0-9a-f]{64}", args.input_tree_sha256)):
+        parser.error("Continuation identity/hash must be exact lowercase hex values.")
+    now = time.monotonic()
+    started = float(os.environ.get("TFM_CALIBRATION_POOL_STARTED_MONOTONIC", now))
+    if not math.isfinite(started) or started > now:
+        parser.error("Invalid original Pool app start time.")
+    deadline = started + args.seconds
+    commit = resolve_source_commit(args.source_commit)
+    identity = job_identity(args.request_id)
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    request = output/"requests"/args.request_id
+    request.mkdir(parents=True, exist_ok=False)
+    workspace = Path(__file__).resolve().parents[5]
+    environment = runtime_environment(workspace, output, args.request_id)
+    receipt_path = request/"runtime-receipt.json"
+    receipt = {"source_commit": commit, **identity, "execution_system": "NUMS Pool", "runtime": IMAGE,
+               "scope": "train-only official classification capture; complete quality coverage unverified until separate CPU replay",
+               "original_seconds": args.seconds, "started_monotonic": started,
+               "parent_request_id": args.parent_request_id, "input_tree_sha256": args.input_tree_sha256,
+               "scheduler_mapping": "Retain the external NUMS submission receipt; request markers are not scheduler IDs.",
+               "quality_status": "unverified; full saved-probability CPU replay remains required",
+               "status": "preparing", "downloads": {}, "attempts": [], "smokes": {}}
+
+    def save():
+        atomic_json(receipt_path, receipt)
+
+    def invoke(name, command, *, env=None, limit=None, allowed=(0,)):
+        attempt = {"name": name, "command": command, "status": "running"}
+        receipt["attempts"].append(attempt)
+        save()
+        phase_deadline = min(deadline, limit) if limit is not None else deadline
+        began = time.monotonic()
+        with (request/(name+".log")).open("x") as log:
+            try:
+                process = subprocess.run(command, cwd=workspace, env=environment if env is None else env,
+                    stdout=log, stderr=subprocess.STDOUT, timeout=seconds_left(phase_deadline))
+                attempt.update(exit_code=process.returncode, status="ok" if process.returncode in allowed else "failed")
+            except Exception as error:
+                attempt.update(status="failed", error=f"{type(error).__name__}: {error}")
+                raise
+            finally:
+                attempt["seconds"] = time.monotonic()-began
+                save()
+        if attempt["status"] != "ok":
+            raise RuntimeError(f"Pool phase {name} failed; inspect its retained log and receipt.")
+        return process.returncode
+
+    save()
+    try:
+        specs = artifact_specs(output)
+        for name, spec in specs.items():
+            if name.endswith("checkpoint"):
+                continue
+            receipt["downloads"][name] = ensure_download(spec, deadline=deadline, request_id=args.request_id)
+            save()
+        sdk_lock = output/"runtime/locks/sdk-requirements.txt"
+        requirements = sdk_requirements(specs)
+        if sdk_lock.exists() and sdk_lock.read_text() != requirements:
+            raise ValueError("Frozen local SDK requirements differ; use a new result tree.")
+        sdk_lock.write_text(requirements)
+        receipt["sdk_requirements_sha256"] = file_hash(sdk_lock)
+        for name, command in zip(("install-sdks", "install-tabpfn-dependencies"), install_commands(sys.executable, output)):
+            invoke(name, command)
+        # The lead's tool-only offline contracts run on allocated Linux CPUs,
+        # before any newly downloaded model weights or official GPU inference.
+        invoke("calibration-contracts", [sys.executable, "-m", "unittest", "discover",
+               "-s", str(workspace/"tests"), "-p", "*calibration*.py"],
+               limit=min(deadline, time.monotonic()+120))
+        runtime_info = request/"runtime-info.json"
+        invoke("imports", [sys.executable, "-c", PROBE, str(runtime_info)])
+        measured = json.loads(runtime_info.read_text())
+        if (measured["factory_source_sha256"]["kumo"] != KUMO_PROVIDER_SHA256
+                or measured["factory_source_sha256"]["tabpfn"] != TABPFN_PROVIDER_SHA256):
+            raise ValueError("Combined runtime imported a different external provider source.")
+        # Provided by the lead's source-verification change; layout is not
+        # assumed to be an HF cache. Preserve the original approved filename.
+        from .source import find_verified_checkpoint
+        causilo_checkpoint = find_verified_checkpoint(CAUSILO_ASSET_ROOT, CAUSILO_CHECKPOINT_SHA256,
+                                                      max_candidates=16)
+        receipt["causilo_checkpoint"] = {"path": str(causilo_checkpoint), "sha256": CAUSILO_CHECKPOINT_SHA256,
+                                         "search_root": str(CAUSILO_ASSET_ROOT), "max_candidates": 16}
+        for name in ("kumo_checkpoint", "tabpfn_checkpoint"):
+            receipt["downloads"][name] = ensure_download(specs[name], deadline=deadline, request_id=args.request_id)
+            save()
+        runtime_registry_hash = file_hash(Path("/opt/tabular-eval/runtime/registry.json"))
+        config = pool_config(output, commit, sys.executable)
+        for backend, spec in backend_specs(output, causilo_checkpoint).items():
+            entry = config["backends"][backend]
+            provenance = {key: value for key, value in spec.items() if key not in ("factory", "options", "wheel_sha256")}
+            provenance.update(model_version=spec["model_version"]+"; "+IMAGE,
+                provider_wheel_sha256=spec["wheel_sha256"], **identity, execution_system="NUMS Pool",
+                git_commit=commit, seed=19, model_seed=19 if backend == "causilo" else 42,
+                cpus_per_worker=CPUS, device=measured["devices"][0]["name"],
+                gpu_hardware_profile=measured["devices"][0], python=measured["python"], packages=measured["packages"],
+                factory_source_sha256=measured["factory_source_sha256"][backend],
+                dataset_revision="beyondarena-inputs:v1", metadata_revision=METADATA_REVISION,
+                metadata_sha256=METADATA_SHA256, sdk_requirements_sha256=receipt["sdk_requirements_sha256"],
+                external_dependency_lock_sha256=TABPFN_LOCK_SHA256, external_dependency_lock_commit=TABPFN_LOCK_COMMIT,
+                registered_runtime_registry_sha256=runtime_registry_hash, scope=receipt["scope"])
+            write_config(entry["model_options"], spec["options"])
+            write_config(entry["provenance"], provenance, runtime_identity=True)
+        # Fresh request-scoped pilots never skip old full-train predictions.
+        pilot_environment = {**environment, "CUDA_VISIBLE_DEVICES": environment.get("CUDA_VISIBLE_DEVICES", "0").split(",")[0]}
+        for backend in BACKENDS:
+            root = request/"smokes"/backend
+            phase_deadline = min(deadline, time.monotonic()+900)
+            capture, evaluate = smoke_commands(config, backend, root)
+            invoke("smoke-"+backend+"-capture", capture, env=pilot_environment, limit=phase_deadline)
+            invoke("smoke-"+backend+"-evaluation", evaluate, env=pilot_environment, limit=phase_deadline)
+            receipt["smokes"][backend] = verify_smoke(root, backend, measured["factory_source_sha256"][backend])
+            save()
+        write_config(output/"pool-config.json", config)
+        invoke("plan", [sys.executable, "-u", "-m", BASE+"pool", "plan", "--config", str(output/"pool-config.json"),
+                        "--output", str(output/"task-plan.json")])
+        receipt["plan"] = verify_task_plan(output/"task-plan.json", commit)
+        command = dispatch_command(sys.executable, output, deadline)
+        if command is None:
+            receipt.update(status="needs_continuation", reason="Less than a 900-second launch window remains after bootstrap and pilots.")
+        else:
+            code = invoke("dispatch", command, allowed=(0, 2))
+            receipt.update(status="capture_attempted" if code == 0 else "needs_continuation",
+                           dispatch_report=str(output/"sweep/dispatch-report.json"),
+                           quality_status="unverified; full saved-probability CPU replay remains required")
+        receipt["elapsed_seconds"] = time.monotonic()-started
+        save()
+        print(json.dumps(receipt, indent=2), flush=True)
+    except Exception as error:
+        receipt.update(status="failed", error=f"{type(error).__name__}: {error}", elapsed_seconds=time.monotonic()-started)
+        save()
+        raise
+    if receipt["status"] == "needs_continuation":
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()

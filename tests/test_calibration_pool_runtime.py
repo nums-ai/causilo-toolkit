@@ -1,0 +1,145 @@
+"""Small private-runtime, continuation and command contracts; no GPU/model IO."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tfm_toolkit.tools.decision.classification_probability_calibration import pool_runtime as runtime
+
+
+class PoolRuntimeContracts(unittest.TestCase):
+    def test_three_backend_modes_use_stable_local_paths_and_fixed_seeds(self):
+        root = Path("/results/calibration-pool")
+        specs = runtime.backend_specs(root, Path("/inputs/causilo-weights/data/classifier/model.safetensors"))
+        self.assertEqual(set(specs), {"causilo", "kumo", "tabpfn"})
+        causilo = specs["causilo"]["options"]
+        self.assertEqual((causilo["mode"], causilo["n_estimators"], causilo["random_state"], causilo["use_kv_cache"]),
+                         ("light", 1, 19, False))
+        kumo = specs["kumo"]["options"]
+        self.assertEqual((kumo["num_estimators"], kumo["estimator_batch_size"], kumo["seed"], kumo["reuse_model"]), (8, 1, 42, True))
+        tabpfn = specs["tabpfn"]["options"]
+        self.assertEqual((tabpfn["n_estimators"], tabpfn["random_state"], tabpfn["fit_mode"]), (8, 42, "fit_with_cache"))
+        self.assertEqual(Path(tabpfn["checkpoint_path"]).name, "tabpfn-v3.5-20260909.safetensors")
+        self.assertEqual(tabpfn["checkpoint_sha256"], "ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3")
+        self.assertIn("auto-scale disabled", specs["tabpfn"]["execution_mode"])
+        config = runtime.pool_config(root, "a"*40, "/registered/python")
+        self.assertEqual(config["source_commit"], "a"*40)
+        for backend, entry in config["backends"].items():
+            self.assertEqual(entry["python"], "/registered/python")
+            self.assertTrue(entry["provenance"].startswith("/results/calibration-pool/configs/"))
+            self.assertNotIn("request", entry["model_options"])
+
+    def test_sdk_and_external_lock_installs_are_private_no_deps_and_hash_required(self):
+        root = Path("/results/calibration-pool")
+        specs = runtime.artifact_specs(root)
+        requirements = runtime.sdk_requirements(specs)
+        self.assertEqual(len(requirements.strip().splitlines()), 3)
+        for key in ("causilo_sdk", "kumo_sdk", "tabpfn_sdk"):
+            self.assertIn("--hash=sha256:"+specs[key][2], requirements)
+            self.assertIn(specs[key][1].as_uri(), requirements)
+        for command in runtime.install_commands("/registered/python", root):
+            self.assertIn("--no-deps", command)
+            self.assertIn("--require-hashes", command)
+            self.assertEqual(command[command.index("--target")+1], "/results/calibration-pool/runtime/site-packages")
+        self.assertEqual(runtime.TABPFN_LOCK_SHA256, "3029a8a615504b5712681a72d82f48c72d5eafa9c736386affbd328e3ecf4882")
+        self.assertIn("6350f5898357a8a11127cc8bd464f799b9848a32", runtime.TABPFN_LOCK_URL)
+        self.assertFalse(any("regressor" in spec[0] for spec in specs.values()))
+
+    def test_request_identity_does_not_change_frozen_model_configuration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"provenance.json"
+            first = {"model_version": "pinned", "device": "measured GPU", "seed": 19,
+                     "request_id": "a"*32, "job_id": "request:"+"a"*32}
+            second = {**first, "request_id": "b"*32, "job_id": "request:"+"b"*32}
+            runtime.write_config(path, first, runtime_identity=True)
+            runtime.write_config(path, second, runtime_identity=True)
+            self.assertEqual(json.loads(path.read_text()), second)
+            with self.assertRaisesRegex(ValueError, "Frozen runtime/model"):
+                runtime.write_config(path, {**second, "seed": 42}, runtime_identity=True)
+            self.assertEqual(json.loads(path.read_text()), second)
+
+    def test_dispatch_receives_remaining_original_budget_instead_of_new_eight_hours(self):
+        root = Path("/results/calibration-pool")
+        command = runtime.dispatch_command("/registered/python", root, 28800, now=1200)
+        self.assertEqual(command[command.index("--seconds")+1], "27540")
+        self.assertIn("--plan", command)
+        self.assertEqual(command[command.index("--output")+1], "/results/calibration-pool/sweep")
+        self.assertIsNone(runtime.dispatch_command("/registered/python", root, 28800, now=28000))
+        self.assertIsNone(runtime.dispatch_command("/registered/python", root, 28800, now=27840))
+
+    def test_pilot_commands_keep_source_verification_and_canonical_label_budgets(self):
+        config = runtime.pool_config(Path("/results/calibration-pool"), "c"*40, "/registered/python")
+        for backend in runtime.BACKENDS:
+            capture, evaluate = runtime.smoke_commands(config, backend, Path("/results/pilot")/backend)
+            for command in (capture, evaluate):
+                for option in ("--asset-root", "--official-splits", "--metadata", "--metadata-sha256", "--metadata-revision"):
+                    self.assertIn(option, command)
+                self.assertEqual(command[command.index("--seed")+1], "19")
+                self.assertEqual(command[command.index("--source-commit")+1], "c"*40)
+            self.assertEqual(capture[capture.index("--dataset")+1], "churn")
+            self.assertEqual(capture[capture.index("--max-splits")+1], "1")
+            self.assertEqual(capture[capture.index("--cpus")+1], "4")
+            self.assertIn("--capture-dir", evaluate)
+
+    def test_verified_runtime_downloads_are_reused_but_mutation_cannot_be_silently_repaired(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)/"dependency.py"
+            payload = b"fixture"
+            target.write_bytes(payload)
+            spec = ("https://fixture", target, hashlib.sha256(payload).hexdigest(), 100)
+            with patch(runtime.__name__+".download", side_effect=AssertionError("must reuse verified content")):
+                result = runtime.ensure_download(spec, deadline=10, request_id="a"*32)
+                self.assertTrue(result["reused"])
+                target.write_bytes(b"tampered")
+                with self.assertRaisesRegex(ValueError, "Previously retained runtime dependency changed"):
+                    runtime.ensure_download(spec, deadline=10, request_id="b"*32)
+            self.assertEqual(target.read_bytes(), b"tampered")
+
+    def test_environment_and_launcher_keep_one_bounded_allocation(self):
+        environment = runtime.runtime_environment(Path("/workspace"), Path("/results/calibration-pool"), "a"*32, {})
+        self.assertEqual(environment["NUMS_REQUEST_ID"], "a"*32)
+        self.assertIn("/results/calibration-pool/runtime/site-packages", environment["PYTHONPATH"])
+        self.assertNotIn(".venv", environment["PYTHONPATH"])
+        self.assertEqual(environment["OMP_NUM_THREADS"], "4")
+        launcher = Path(runtime.__file__).with_suffix(".sh").read_text()
+        self.assertIn("--kill-after=30s 28770s", launcher)
+        self.assertIn("TFM_CALIBRATION_POOL_STARTED_MONOTONIC", launcher)
+        compile(runtime.PROBE, "<runtime-probe>", "exec")
+
+    def test_pilot_method_failure_blocks_sweep_even_with_a_successful_model_capture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/"capture").mkdir()
+            (root/"evaluation").mkdir()
+            (root/"capture/capture-config.json").write_text(json.dumps({"factory_source_sha256": "f"*64}))
+            (root/"capture/record-index.json").write_text(json.dumps({"records": [
+                {"backend": "tabpfn", "dataset": "churn", "split_id": "churn/r0f0"}]}))
+            summary = {"backends": {"tabpfn": {"successful_splits_by_budget": {"128": 1, "512": 1, "full": 1},
+                       "official_partitions_verified": True, "source_regimes_and_calibration_boundaries_verified": True,
+                       "all_methods_completed": False}}}
+            (root/"evaluation/summary.json").write_text(json.dumps(summary))
+            (root/"evaluation/failures.json").write_text("[]")
+            with self.assertRaisesRegex(RuntimeError, "do not start the sweep"):
+                runtime.verify_smoke(root, "tabpfn", "f"*64)
+
+    def test_metadata_only_plan_requires_all_294_tasks(self):
+        tasks = [{"backend": backend, "dataset": f"d{i}", "splits": list(range(15 if i < 74 else 14))}
+                 for backend in runtime.BACKENDS for i in range(98)]
+        plan = {"tasks": tasks, "workers": 8, "cpus_per_worker": 4, "source_commit": "c"*40,
+                "official_sha256": runtime.PINNED_SPLIT_SHA256}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"plan.json"
+            path.write_text(json.dumps(plan))
+            self.assertEqual(runtime.verify_task_plan(path, "c"*40)["backend_splits"], 4338)
+            incomplete = copy.deepcopy(plan)
+            incomplete["tasks"].pop()
+            path.write_text(json.dumps(incomplete))
+            with self.assertRaisesRegex(ValueError, "full pinned three-backend inventory"):
+                runtime.verify_task_plan(path, "c"*40)
+
+
+if __name__ == "__main__":
+    unittest.main()
