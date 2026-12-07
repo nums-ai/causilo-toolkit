@@ -4,7 +4,7 @@ These policies are independent implementations. No test labels or peer queries
 are used. Row position breaks distance ties; callers must preserve manifest order.
 """
 
-from numbers import Integral
+from numbers import Integral, Real
 
 import numpy as np
 import pandas as pd
@@ -119,10 +119,19 @@ class MixedFeatureContext:
 
     def prepare(self, X_context, y_context):
         n_rows = len(X_context)
-        embeddings = list(self.embedding_columns)
         if self.n_neighbors >= n_rows and self.eligibility is None:
             rows = tuple(range(n_rows))
             return lambda queries: (rows for _ in range(len(queries)))
+        rank = self.prepare_ranker(X_context, y_context)
+        labels = y_context.reset_index(drop=True).copy()
+        return lambda queries: (cover_classes(ranking, labels, self.n_neighbors,
+                                              self.classification)
+                                for ranking in rank(queries))
+
+    def prepare_ranker(self, X_context, y_context):
+        """Prepare train-only geometry; yield full eligible rankings per query."""
+        n_rows = len(X_context)
+        embeddings = list(self.embedding_columns)
         if len(set(embeddings)) != len(embeddings) or not set(embeddings).issubset(X_context):
             raise ValueError("Embedding columns must be unique context column names.")
         numeric = [c for c in X_context.select_dtypes(include="number", exclude="complex").columns if c not in embeddings]
@@ -147,7 +156,6 @@ class MixedFeatureContext:
         # A private object cannot collide with an observed category string.
         missing = object()
         categories = categories.where(categories.notna(), missing).to_numpy()
-        labels = y_context.reset_index(drop=True).copy()
 
         def select(queries):
             for _, query in queries.iterrows():
@@ -174,7 +182,7 @@ class MixedFeatureContext:
                     distances += self.text_weight * text_distance
                 ranking = np.argsort(distances, kind="stable")
                 ranking = eligible_ranking(ranking, query, self.eligibility, n_rows)
-                yield cover_classes(ranking, labels, self.n_neighbors, self.classification)
+                yield ranking
 
         return select
 
@@ -199,6 +207,14 @@ class LeafContext:
         if self.n_neighbors >= len(X_context) and self.eligibility is None:
             rows = tuple(range(len(X_context)))
             return lambda queries: (rows for _ in range(len(queries)))
+        rank = self.prepare_ranker(X_context, y_context)
+        labels = y_context.reset_index(drop=True).copy()
+        return lambda queries: (cover_classes(ranking, labels, self.n_neighbors,
+                                              self.classification)
+                                for ranking in rank(queries))
+
+    def prepare_ranker(self, X_context, y_context):
+        """Fit one fresh train-only model; yield full eligible leaf rankings."""
         from importlib.metadata import version
         if version("catboost") != "1.2.10":
             raise RuntimeError("LeafContext requires catboost==1.2.10.")
@@ -223,13 +239,77 @@ class LeafContext:
         encoded = encode(X_context)
         model.fit(encoded, y_context, cat_features=categorical)
         leaves = model.calc_leaf_indexes(encoded)
-        labels = y_context.reset_index(drop=True).copy()
 
         def select(queries):
             for (_, query), leaf in zip(queries.iterrows(), model.calc_leaf_indexes(encode(queries))):
                 matches = np.sum(leaves == leaf, axis=1)
                 ranking = np.argsort(-matches, kind="stable")
                 ranking = eligible_ranking(ranking, query, self.eligibility, len(leaves))
+                yield ranking
+
+        return select
+
+
+class HybridContext:
+    """Candidate reciprocal-rank fusion of mixed geometry and leaf similarity.
+
+    ``fusion_weight`` weights mixed-feature retrieval; its complement weights
+    supervised leaves. Ranks are one-based with reciprocal-rank constant 60.
+    Tune weights only on source-derived inner training/validation folds. Each
+    prepare call owns fresh training state; queries never fit or tune models.
+    """
+
+    def __init__(self, n_neighbors, *, classification=False,
+                 numeric_weight=1.0, categorical_weight=1.0,
+                 text_weight=1.0, embedding_columns=(), eligibility=None,
+                 seed=42, iterations=64, depth=6, thread_count=1,
+                 fusion_weight=0.5):
+        self.n_neighbors = _budget(n_neighbors)
+        if (isinstance(fusion_weight, bool) or not isinstance(fusion_weight, Real)
+                or not np.isfinite(fusion_weight) or not 0 <= fusion_weight <= 1):
+            raise ValueError("fusion_weight must be finite and between zero and one.")
+        self.fusion_weight = float(fusion_weight)
+        self.classification = classification
+        self.eligibility = eligibility
+        self.mixed = MixedFeatureContext(
+            n_neighbors, classification=classification, numeric_weight=numeric_weight,
+            categorical_weight=categorical_weight, text_weight=text_weight,
+            embedding_columns=embedding_columns, eligibility=eligibility)
+        self.leaf = LeafContext(n_neighbors, classification=classification, seed=seed,
+                                iterations=iterations, depth=depth,
+                                thread_count=thread_count, eligibility=eligibility)
+
+    def prepare(self, X_context, y_context):
+        # Snapshot training input before lazy fitting, including when the first
+        # queries fit the budget and a later query needs a trained ranker.
+        training = X_context.copy(deep=True)
+        targets = y_context.copy(deep=True)
+        labels = targets.reset_index(drop=True)
+        positions = np.arange(len(training))
+        rankers = None
+
+        def select(queries):
+            nonlocal rankers
+            for i, (_, query) in enumerate(queries.iterrows()):
+                eligible = eligible_ranking(positions, query, self.eligibility, len(training))
+                if len(eligible) <= self.n_neighbors:
+                    yield cover_classes(eligible, labels, self.n_neighbors, self.classification)
+                    continue
+                if rankers is None:
+                    rankers = (self.mixed.prepare_ranker(training, targets),
+                               self.leaf.prepare_ranker(training, targets))
+                one = queries.iloc[[i]]
+                mixed = np.asarray(next(iter(rankers[0](one))), dtype=int)
+                leaf = np.asarray(next(iter(rankers[1](one))), dtype=int)
+                expected = np.sort(eligible)
+                if (not np.array_equal(np.sort(mixed), expected)
+                        or not np.array_equal(np.sort(leaf), expected)):
+                    raise ValueError("Hybrid rankers returned inconsistent eligible training rows.")
+                scores = np.zeros(len(training))
+                ranks = np.arange(1, len(eligible) + 1)
+                scores[mixed] += self.fusion_weight / (60 + ranks)
+                scores[leaf] += (1 - self.fusion_weight) / (60 + ranks)
+                ranking = eligible[np.lexsort((eligible, -scores[eligible]))]
                 yield cover_classes(ranking, labels, self.n_neighbors, self.classification)
 
         return select
