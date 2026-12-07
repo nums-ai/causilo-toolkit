@@ -116,8 +116,10 @@ python -m tfm_toolkit.tools.evaluation.label_error_detection.benchmark cache.jso
 
 The JSON input contains `row_ids`, `classes`, `fold_ids`, `probabilities`,
 `observed_labels`, `original_labels`, and `metadata`. All arrays share row order.
-The evaluator reports all-row Cleanlab quality rankings and the confident-learning
-flagged count. Full baseline arbitration and downstream evaluation remain pending.
+The evaluator reports all-row Cleanlab quality rankings and a confident-learning
+queue: flagged rows first, then unflagged rows, each by self-confidence with
+stable input-order ties. This fills the identical review budget even when the
+filter flags fewer rows. AP uses the corresponding two-tier score. Full baseline arbitration and downstream evaluation remain pending.
 The output explicitly lists missing adoption evidence and cannot pass the gate.
 
 ### GPU Studio smoke
@@ -125,14 +127,29 @@ The output explicitly lists missing adoption evidence and cannot pass the gate.
 [smoke.py](smoke.py) makes a generated 120-row planted fixture and collects
 three-fold GPU Causilo probabilities with one estimator, seed 42, version 1.5.
 This checks a concrete probability execution mode, not AQuA performance.
-On node-05 read `/home/dooho/AGENTS.md`, activate `/opt/gpu-studio/use.sh`, check
-`squeue --me`, and use `studio submit --dry-run` followed by `studio submit` for a wrapper
-request based on [studio.sbatch](studio.sbatch), with worker-accessible
-`TFM_CHECKOUT`, prepared `TFM_PYTHON`, and `TFM_OUTPUT` paths. The current Studio
-workspace root is `/home`; `/studio/dooho` is absent. Request one GPU, 4 CPUs,
-24 GB and 15 minutes. Direct `sbatch` is disabled by the current scheduler policy.
-Keep at most one outstanding job from this chat, monitor
-through terminal state, and reuse saved probabilities for CPU evaluation.
+Generate a self-contained managed request from the committed checkout:
+
+```sh
+python -m tfm_toolkit.tools.evaluation.label_error_detection.build_studio_smoke --output smoke.sbatch
+```
+
+On node-05 read `/home/dooho/AGENTS.md`, activate `/opt/gpu-studio/use.sh`, run
+`studio submit --dry-run smoke.sbatch`, check `squeue --me`, then use
+`studio submit smoke.sbatch`. Direct `sbatch` is disabled. The generated script
+embeds the collector and smoke source, bootstraps checksum-pinned pip 26.3 in
+job-local temporary storage, and installs Causilo 1.5.1 there. It uses no
+node-local checkout/interpreter paths: managed jobs can execute on other nodes.
+It requests one GPU, 24 GB and 15 minutes; Studio chooses its CPU profile
+(currently 6 or 10). Keep at most one outstanding job from this chat.
+
+Retain the returned Slurm ID and asset lease. Monitor `sacct -j JOB_ID` and
+`/data/research/studio/runs/1003/LEASE/results/output/studio.log`. Results go
+through `NUMS_RESULT_DIR`, temporary files through `TMPDIR`. The older
+[studio.sbatch](studio.sbatch) recipe is only usable with paths demonstrated
+accessible from every eligible worker. Neither `/studio/dooho` nor submission
+host `/home/dooho` paths can be assumed shared. Reuse saved probabilities for
+CPU evaluation and preserve the dependency freeze. Runtime installation is
+inside the bounded GPU allocation; it does not change system packages.
 
 ## Sources & license
 

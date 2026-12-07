@@ -58,8 +58,17 @@ def evaluate_cache(path: str | Path) -> dict:
     start = time.perf_counter()
     issues = find_label_issues(labels=encoded, pred_probs=oof.probabilities,
                               return_indices_ranked_by="self_confidence", n_jobs=1)
-    arms["cleanlab_self_confidence"]["confident_learning_flagged_count"] = len(issues)
-    arms["cleanlab_self_confidence"]["filter_seconds"] = time.perf_counter() - start
+    filter_seconds = time.perf_counter() - start
+    quality = get_label_quality_scores(labels=encoded, pred_probs=oof.probabilities,
+                                      method="self_confidence")
+    flagged = np.zeros(len(y), dtype=bool)
+    flagged[issues] = True
+    # Complete the filter's queue without silently changing review coverage.
+    # All flagged rows precede unflagged rows; self-confidence orders each part.
+    filtered_scores = np.where(flagged, 1 - quality, -1 - quality)
+    arms["cleanlab_confident_learning_self_confidence"] = _metrics(
+        planted, filtered_scores, budget, filter_seconds, average_precision_score)
+    arms["cleanlab_confident_learning_self_confidence"]["flagged_count"] = len(issues)
     try:
         git_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     except (OSError, subprocess.CalledProcessError):
@@ -71,9 +80,9 @@ def evaluate_cache(path: str | Path) -> dict:
             "metadata": payload.get("metadata", {}), "rows": len(y),
             "realized_flip_rate": float(planted.mean()), "review_budget": budget,
             "arms": arms,
-            "candidate_gain_vs_cleanlab_self_confidence":
+            "candidate_gain_vs_cleanlab_confident_learning":
                 arms["candidate"]["errors_per_100_reviews"] -
-                arms["cleanlab_self_confidence"]["errors_per_100_reviews"],
+                arms["cleanlab_confident_learning_self_confidence"]["errors_per_100_reviews"],
             "missing": ["six-dataset aggregate", "four-mechanism coverage", "paired uncertainty",
                         "CatBoost + Cleanlab", "AQuA SimiFeat", "equal-budget downstream loss",
                         "independent real-error audit"]}

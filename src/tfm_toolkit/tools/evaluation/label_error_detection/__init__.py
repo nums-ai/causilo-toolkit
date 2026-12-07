@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from numbers import Integral
 from typing import Any
+import weakref
 
 import numpy as np
 import pandas as pd
@@ -88,9 +89,14 @@ def collect_oof(
         if set(pd.unique(y.iloc[train])) != set(classes):
             raise ValueError("Every training fold must contain all declared classes.")
         model = estimator_factory()
-        if any(model is previous for previous in estimators):
+        if any(model is previous() for previous in estimators):
             raise ValueError("estimator_factory must return a fresh estimator per fold.")
-        estimators.append(model)
+        try:
+            estimators.append(weakref.ref(model))
+        except TypeError:
+            # Rare non-weak-referenceable estimators require a strong reference
+            # to detect a factory that reuses mutable fitted state.
+            estimators.append(lambda model=model: model)
         model.fit(X.iloc[train].copy(), y.iloc[train].copy())
         model_classes = pd.Index(model.classes_)
         if not model_classes.is_unique or set(model_classes) != set(classes):
@@ -101,6 +107,7 @@ def collect_oof(
                 raise ValueError("Probability DataFrame must match query index and classes_.")
         p = _probabilities(raw, len(valid), len(classes))
         result[valid] = p[:, model_classes.get_indexer(classes)]
+        del model
     result.setflags(write=False)
     return OOFProbabilities(tuple(ids), tuple(classes), result, tuple(folds))
 

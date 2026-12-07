@@ -10,7 +10,7 @@
   "review_budget": "min(n,200,max(20,ceil(.01*n)))",
   "cleanlab_version": "2.9.0",
   "backends": ["causilo", "kumo_tabular", "tabpfn"],
-  "comparators": ["same_backend_cleanlab_self_confidence", "same_backend_cleanlab_normalized_margin", "catboost_cleanlab", "aqua_simifeat"],
+  "comparators": ["same_backend_cleanlab_confident_learning_self_confidence", "same_backend_cleanlab_self_confidence", "same_backend_cleanlab_normalized_margin", "catboost_cleanlab", "aqua_simifeat"],
   "target_gain_errors_per_100_reviews": 5,
   "min_datasets_improved": 4,
   "max_relative_downstream_loss_degradation": 0.01,
