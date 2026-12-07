@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 
 
 LICENSE = "https://github.com/tidyverse/ggplot2/blob/main/LICENSE.md"
@@ -104,7 +105,7 @@ def _stop(processes, *, signal_group, clock):
 
 
 def run_cohort(source_commit, output_root, *, model_python, controller_python=None,
-               worker_script=None, case_timeout=BENCHMARK_TIMEOUT, env=None,
+               worker_script=None, case_timeout=BENCHMARK_TIMEOUT, env=None, scratch_root=None,
                probe_runner=subprocess.run, process_factory=subprocess.Popen,
                affinity_getter=_affinity, signal_group=os.killpg,
                clock=time.monotonic, sleep=time.sleep):
@@ -112,6 +113,8 @@ def run_cohort(source_commit, output_root, *, model_python, controller_python=No
 
     Inputs target an already allocated eight-GPU node. Dependency hooks permit
     small fake-process tests without importing torch or starting real workers.
+    Temporary downloads stay in a unique scratch session outside output_root;
+    the controller records scratch paths but never copies or deletes their data.
     Nonzero child exits do not cancel independent cases. Launch/controller errors
     and interrupts terminate all still-owned groups and preserve their receipts.
     """
@@ -125,6 +128,10 @@ def run_cohort(source_commit, output_root, *, model_python, controller_python=No
     controller_python = _absolute(controller_python or sys.executable, "Controller Python")
     worker = Path(_absolute(worker_script or Path(__file__).with_name("portable_large_pool.py"), "Worker script"))
     environment = dict(os.environ if env is None else env)
+    scratch_base = Path(_absolute(scratch_root if scratch_root is not None else environment.get("TMPDIR", "/tmp"), "Scratch root"))
+    if scratch_base.resolve().is_relative_to(output.resolve()):
+        raise ValueError("Scratch root must be outside the output root to avoid retaining datasets/model weights as results.")
+    scratch = scratch_base / f"context-pool-cohort-{uuid.uuid4().hex}"
     mapping = _gpus(environment)
     cpu_sets = _cpu_sets(affinity_getter())
     output.mkdir(parents=True, exist_ok=False)
@@ -132,6 +139,7 @@ def run_cohort(source_commit, output_root, *, model_python, controller_python=No
         "scope": "eight-official-diamonds-cases-not-full-gate", "full_success_verified": False,
         "case_timeout_seconds": case_timeout, "benchmark_timeout_seconds": BENCHMARK_TIMEOUT,
         "gpu_mapping": mapping, "model_python": model_python, "controller_python": controller_python,
+        "scratch_root": str(scratch), "scratch_base": str(scratch_base),
         "status": "probing", "cases": []}
     for index, spec in enumerate(CASES):
         relative = Path("cases") / spec["name"]
@@ -143,6 +151,7 @@ def run_cohort(source_commit, output_root, *, model_python, controller_python=No
         receipt["cases"].append({**spec, "source_commit": source_commit, "dataset": "diamonds", "repeat": 0,
             "license": LICENSE, "argv": argv, "gpu": mapping[index], "cpu_affinity": cpus,
             "cpu_budget": len(cpus) if cpus is not None else None, "status": "planned", "elapsed_seconds": 0.0,
+            "scratch_path": str(scratch / spec["name"]),
             "artifact_relative_path": str(relative / "results"), "worker_log": str(relative / "worker.log")})
     path = output / "cohort.json"
     save = lambda: _write(path, receipt)
@@ -162,11 +171,12 @@ def run_cohort(source_commit, output_root, *, model_python, controller_python=No
                 or type(observed.get("device_count")) is not int or observed["device_count"] != 8):
             raise ValueError("Registered model Python must confirm exactly eight available CUDA GPUs.")
         receipt["status"] = "launching"
+        scratch.mkdir(parents=True, exist_ok=False)
         for index, case in enumerate(receipt["cases"]):
             directory = output / Path(case["artifact_relative_path"]).parent
-            temporary, results = directory / "tmp", directory / "results"
-            temporary.mkdir(parents=True)
-            results.mkdir()
+            temporary, results = Path(case["scratch_path"]), directory / "results"
+            temporary.mkdir()
+            results.mkdir(parents=True)
             argv = case["argv"]
             cpus = case["cpu_affinity"]
             child_env = {**environment, "CUDA_VISIBLE_DEVICES": mapping[index],
@@ -238,6 +248,7 @@ def main():
     parser.add_argument("--code-revision", required=True)
     parser.add_argument("--case-timeout", type=int, default=BENCHMARK_TIMEOUT)
     parser.add_argument("--output-root")
+    parser.add_argument("--scratch-root", help="Allocated scratch base outside results; defaults to TMPDIR or /tmp.")
     parser.add_argument("--controller-python", default=sys.executable)
     parser.add_argument("--model-python")
     args = parser.parse_args()
@@ -249,7 +260,7 @@ def main():
     try:
         receipt = run_cohort(args.code_revision, args.output_root or result_root / "context-pool-cohort",
             model_python=args.model_python or registered_model_python(), controller_python=args.controller_python,
-            case_timeout=args.case_timeout)
+            case_timeout=args.case_timeout, scratch_root=args.scratch_root)
     finally:
         signal.signal(signal.SIGTERM, previous_term)
     if receipt["status"] != "complete":

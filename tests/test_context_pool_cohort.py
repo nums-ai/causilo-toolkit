@@ -87,6 +87,7 @@ class PoolCohortTests(unittest.TestCase):
         return pool_cohort.run_cohort(self.source, self.output,
             model_python="/registered/model/python", controller_python="/registered/controller/python",
             worker_script="/worker/repo/src/tfm_toolkit/tools/context/per_query_context_selection/portable_large_pool.py",
+            scratch_root=options.pop("scratch_root", self.root / "allocated-scratch"),
             env=options.pop("env", {}), affinity_getter=options.pop("affinity_getter", lambda: list(range(32))),
             probe_runner=node.probe, process_factory=node.launch, clock=node.clock,
             sleep=node.sleep, signal_group=node.kill_group, **options)
@@ -128,6 +129,11 @@ class PoolCohortTests(unittest.TestCase):
             self.assertEqual([env[key] for key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS")], ["6", "6", "1", "6"])
             self.assertEqual(env["PRESERVED"], "yes")
             temporary.add(env["TMPDIR"])
+            self.assertEqual(env["TMPDIR"], case["scratch_path"])
+            self.assertTrue(Path(env["TMPDIR"]).is_relative_to(self.root / "allocated-scratch"))
+            self.assertFalse(Path(env["TMPDIR"]).is_relative_to(self.output))
+            self.assertTrue(Path(env["TMPDIR"]).is_dir())
+            self.assertFalse((self.output / Path(case["artifact_relative_path"]).parent / "tmp").exists())
             outputs.add(env["RESULT_DIR"])
             self.assertEqual(env["RESULT_DIR"], env["NUMS_RESULT_DIR"])
             self.assertEqual(case["status"], "complete")
@@ -138,6 +144,40 @@ class PoolCohortTests(unittest.TestCase):
         self.assertEqual(len(outputs), 8)
         self.assertEqual(len(cpus), 32)
         self.assertFalse(node.signals)
+
+    def test_scratch_cannot_live_in_results_including_symlink_aliases(self):
+        node = FakeNode()
+        for scratch in (self.output, self.output / "tmp"):
+            with self.subTest(scratch=scratch), self.assertRaisesRegex(ValueError, "outside the output"):
+                self.run_node(node, scratch_root=scratch)
+        self.output.mkdir()
+        alias = self.root / "output-alias"
+        alias.symlink_to(self.output, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "outside the output"):
+            self.run_node(node, scratch_root=alias / "tmp")
+        self.assertFalse(node.probes)
+        self.assertFalse(node.launches)
+        self.assertFalse(list(self.output.iterdir()))
+
+    def test_default_scratch_uses_tmpdir_and_never_deletes_existing_data(self):
+        scratch = self.root / "allocated-scratch"
+        scratch.mkdir()
+        existing = scratch / "another-job"
+        existing.mkdir()
+        marker = existing / "keep"
+        marker.write_text("untouched")
+        result = self.run_node(FakeNode(), scratch_root=None, env={"TMPDIR": str(scratch)})
+        session = Path(result["scratch_root"])
+        self.assertEqual(session.parent, scratch)
+        self.assertTrue(session.name.startswith("context-pool-cohort-"))
+        self.assertEqual(marker.read_text(), "untouched")
+        self.assertEqual(len(list(session.iterdir())), 8)
+        first = session
+        self.output = self.root / "second-cohort"
+        second = self.run_node(FakeNode(), scratch_root=None, env={"TMPDIR": str(scratch)})
+        self.assertNotEqual(first, Path(second["scratch_root"]))
+        self.assertTrue(first.is_dir())
+        self.assertEqual(marker.read_text(), "untouched")
 
     def test_unset_gpu_mapping_and_affinity_unavailable(self):
         node = FakeNode()
