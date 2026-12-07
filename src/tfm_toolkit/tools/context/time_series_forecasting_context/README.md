@@ -149,11 +149,17 @@ fails before inference because that SciPy requires NumPy 2.
 Use `--no-reuse` for each backend's control. For `--arm tabpfn` and
 `--arm tabpfn-ts`, install TabPFN 9.2.0 and pass the authorized local v3.5
 checkpoint via `--tabpfn-checkpoint`. For the specialist also install
-TabPFN-TS 1.4.0. For `--arm kumo`, use the pinned
-[provider source and weights](provider_arms.py). Provider dependencies may
-need their own virtual environments. The benchmark uses native quantiles
-when the provider exposes them. Missing values on the shared route are
-filled forward using only earlier values, with zero for leading gaps.
+TabPFN-TS 1.4.0 into a separate inference environment. Its published
+requirements need `datasets>=4` and `gluonts>=0.16.0`; the compatible
+inference loader pair is `datasets==4.0.0` and `gluonts==0.16.2`.
+Use the pinned CPU scoring environment above for every arm's saved forecasts.
+The scorer verifies the observed targets, split, and batch-plan hash against
+the official loader regardless of the inference environment.
+
+For `--arm kumo`, use the pinned [provider source and weights](provider_arms.py).
+The benchmark uses native quantiles when the provider exposes them.
+Missing values on the shared route are filled forward using only earlier
+values, with zero for leading gaps.
 
 To stage an exact Arrow snapshot directly on an approved worker, use
 `python -m "$module.stage_gift" --gift-repo "$GIFT_REPO" --data-root "$GIFT_DATA"`.
