@@ -1,7 +1,9 @@
 # Label Error Detection
 
-Status: Implemented probability contract and planted fixtures. Full adoption
-benchmark and independent real-error audit pending. No improvement claim.
+Status: Implemented OOF review workflow with partial model-backed measurements.
+Full adoption benchmark and independent real-error audit pending. No improvement claim.
+Reviewed aggregate records are in [benchmark_results.json](benchmark_results.json);
+private rows, labels, per-row queues and model weights are excluded.
 
 See [POOL_EXECUTION.md](POOL_EXECUTION.md) for the metadata probe status and
 requirements for the planned Pool matrix runner.
@@ -58,8 +60,9 @@ The factory owns model preparation and execution. The starting shared Predictor
 returns labels only; this tool introduces no breaking Predictor or adapter change.
 The optional [pinned probability estimators](BACKENDS.md) provide Causilo, Kumo
 Tabular and TabPFN factories without changing the shared Predictor. They have
-mocked contracts. Causilo has completed a pinned GPU fixture and one real
-Car Evaluation pilot; Kumo completed the same Car pilot; TabPFN remains unmeasured.
+mocked contracts and bounded GPU measurements. Causilo has measurements on Car,
+Mushrooms, Adult and Dry Bean; Kumo has Car and Dry Bean measurements. TabPFN
+remains unmeasured.
 Probability compatibility alone is not evidence of model integration.
 
 ## TFM mechanism
@@ -528,3 +531,16 @@ AP .9584338 versus .9829052; loss .3273066 versus .3265957; full pipeline22.0318
 versus22.0267s. This fresh run closes coverage for that cell; original4605/4617
 partial artifacts remain partial. Strict accepted coverage is Causilo3/144,
 Kumo2/144 and TabPFN0/144:427 cells are missing, with no adoption gain established.
+
+
+Adult instance-dependent15/seed42 completed in job4641 at `b41ce05`
+(one H100, ten CPUs,24 GiB,4m57s):32,561 training rows, budget200, realized flips
+19.3606% under the unchanged published nominal-rate recipe. All comparator
+corrections and native cold timing passed. V0 found197/200 versus matched
+Cleanlab200/200 (−1.5 errors per100); AP .7172569 versus .8686196;
+loss .3960599 versus .3955006 (+0.141%); pipeline30.3488s versus30.3383s.
+CatBoost+Cleanlab196/200, loss.3952340; exact SimiFeat40/200, loss.4019210.
+Experimental channel/control each200/200; experimental AP.8283455 remains below
+SC.8686196, and there is no review-yield gain against SC. Accepted strict coverage
+is now Causilo4/144, Kumo2/144 and TabPFN0/144:426 cells remain missing. This adds
+actual instance-dependent source/model execution, not an adoption or real-error claim.
