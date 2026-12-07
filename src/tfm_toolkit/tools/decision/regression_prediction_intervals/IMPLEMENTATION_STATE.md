@@ -13,7 +13,7 @@ from fixture parity or the Concrete pilot.
   partition policies; pinned inventory; MAPIE parity; independently validated
   asymmetric arms; fixed curves/matched-width diagnostics; train-defined
   slices; dataset-equal descriptive cohort aggregation; strict row provenance.
-- Validation: 65 offline tests pass with MAPIE 1.6.0, including capture-to-CSV
+- Validation: 73 offline tests pass with MAPIE 1.6.0, including capture-to-CSV
   strict replay for grouped and temporal fixtures. Installed wheel/example
   checked during development. Re-run relevant checks after any source changes.
 - Measured evidence: `results/pilot-4528.json`. Causilo/H100 concrete r0f0 only;
@@ -57,20 +57,27 @@ from fixture parity or the Concrete pilot.
   snapshot symlink loses the safetensors suffix and selects torch.load. The
   fix materializes a real named hardlink to the same verified bytes, preserving
   safe format detection. No weights_only bypass or checkpoint change.
-  A new request is required for the fixed source; check queue before submission.
-  No TabPFN model result is claimed before retained evidence is checked.
+  Fixed-source retry4629/requestd65ec3f661bf4b869fe89fd82bec8898 completed
+  and passed strict replay at e2ad59c. `results/tabpfn-4629.json` is the separate
+  external reference: point/CQR exactly match MAPIE, CQR coverage90.12%, score
+  0.64274,width0.43113. Native-scaled CQR gains only0.00068% nominal score and
+  0.0756% nominal width; matched CQR grid does not bracket90%. One of nine old
+  timing cells exceeds10% (scaled CQR/batch128:+13.26%). No5% adoption evidence.
   User confirmed TabPFN professional, permitted noncommercial research use.
 - Dataset terms audit: three earlier flags have affirmative underlying grants
   (diamonds MIT, ASlib GPLv3, ChEMBL-derived QSAR CC-BY-SA3.0 with attribution
   and transformation provenance still needed). Ten inspected permission-basis
   gaps remain, plus separate5G gated-access provenance. These are missing
   evidence, not observed prohibitions. Do not call all44 approved without basis.
-- Full-source/calibration CPU preflight is implemented but not yet run remotely.
+- Full-source/calibration CPU preflight4631/request8803fe6e2d8243c784d7495e3be72746
+  has been submitted from e2ad59c with0GPUs and the data-only immutable input.
+  Monitor it to completion before another Studio submission from this chat.
   It predeclares all554 entries and only loads33 inspected research-basis cases;
   eleven permission/access evidence cases remain explicit. The generalized
   capture derives group/time policy from the pinned inventory and saves proofs.
 - Fixed999-level nested native bands are implemented in `nested.py` with11
-  fixtures, not yet integrated into benchmark/capture. Backend family coherence,
+  fixtures and optional saved-output replay (eight further fixtures). Live
+  capture/coherence integration is in progress. Backend family coherence,
   real serving cost and any efficiency gain remain unverified. No claim follows.
 - The three tool-owned backend adapters' optional quantile callbacks
   now expose requested levels for future grid/pair coherence audits. Fake SDK
@@ -81,7 +88,7 @@ from fixture parity or the Concrete pilot.
   Predictions and ready metadata are persisted before timing starts; incomplete
   or failed timing cannot erase valid captures or establish a latency pass.
 
-Remaining: TabPFN model smoke, full-source preflight, approved full-data capture, all available
+Remaining: full-source preflight, approved full-data capture, all available
 backend/route arms, source-receipt and row audits, proper independent-unit slice
 support, dataset-level paired uncertainty with within-dataset groups/blocks,
 strongest qualifying matched-coverage comparator selection, memory/calibration
