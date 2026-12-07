@@ -290,6 +290,29 @@ credential was registered in NUMS at the current preflight.
 
 ## Mixed-type runnable audit
 
+For the full Causilo/Kumo run on NUMS Pool, use `nums-mixed.yaml` and
+`pool-mixed.sh`. The workload prepares and verifies all 34 official input tasks,
+then dynamically assigns 68 backend/task units to eight device owners with four
+disjoint CPU cores each. Every task keeps all three masks, all rows/features and
+20 warm repeats. Methods run in the order native, median/mode, HyperImpute
+unsupported preflight, toolkit; each completed method is flushed immediately.
+Each backend/task child has a two-hour deadline and the whole application has a
+six-hour deadline. Termination kills the child process group and retains partial
+results. A global deadline stops model work three minutes before the application
+cutoff to reserve aggregation time; execution journals use atomic replacement.
+Expensive tasks start first; source rows, features and repeats are never
+silently reduced to fit a deadline.
+
+The aggregate binds each child's Git commit, input preparation, pinned manifest,
+package versions and operating point. It keeps 102 expected masks per backend,
+adds explicit failed/timed-out/not-started rows, preserves completed partial
+records and rejects duplicate results. A killed child cannot inherit another
+child's provenance validation. The separate reports distinguish accounted-for
+work, completed reconstruction, paired downstream loss and adoption success.
+Extensions is omitted from execution until accepted-provider access is verified,
+and remains missing in the comparator report. This full two-backend run does not
+substitute for the pending TabPFN and strongest-comparator work.
+
 Install the isolated official-scoring environment with
 `pip install -e '.[imputation-audit,causilo]'`. It pins OpenML 0.15.1,
 AutoGluon core 1.6.4b20261109 and pandas 2.3.3; the ordinary pandas 3.x development

@@ -94,7 +94,7 @@ def make_imputer(method, backend, device, predictor_factory):
 
 
 def run_pair(entry, metadata, X_train, X_test, y_train, y_test, *, pattern, methods,
-             backend, device, repeats, output, predictor_factory=None):
+             backend, device, repeats, output, predictor_factory=None, record_callback=None):
     if predictor_factory is None:
         predictor_factory = PredictorFactory(backend, device=device, capture_provenance=True)
     if device.startswith('cuda'):
@@ -181,6 +181,8 @@ def run_pair(entry, metadata, X_train, X_test, y_train, y_test, *, pattern, meth
             else:
                 record['reconstruction_status'] = 'failed'
         records.append(record)
+        if record_callback is not None:
+            record_callback(record)
     return records
 
 
@@ -278,6 +280,7 @@ def main():
                expected_tasks=34, expected_masks=102, source_manifest_sha256=sha256(source),
                preparation_sha256=sha256(args.data_root / 'prepared.json'),
                pilot=bool(args.task_id or args.pattern), requested_patterns=args.pattern or list(PATTERNS), requested_methods=args.methods, repeats=args.repeats,
+               requested_task_ids=[entry['task_id'] for entry in entries],
                versions={p: version(p) for p in
                          ['numpy', 'pandas', 'autogluon.core', 'pyarrow'] + PACKAGES[args.backend] +
                          (['tabpfn-extensions', 'tabpfn'] if 'extensions' in args.methods else [])})
@@ -297,18 +300,23 @@ def main():
                 X_train, X_test, y_train, y_test, metadata = load_prepared_task(
                     args.data_root, entry, sha256(source))
                 for pattern in (args.pattern or PATTERNS):
+                    emitted=set()
+                    def write_record(record):
+                        stream.write(json.dumps(record, default=lambda v: v.item() if isinstance(v, np.generic) else str(v)) + '\n')
+                        stream.flush()
+                        emitted.add(record['method'])
                     try:
-                        records = run_pair(entry, metadata, X_train, X_test, y_train, y_test,
+                        run_pair(entry, metadata, X_train, X_test, y_train, y_test,
                                            pattern=pattern, methods=args.methods, backend=args.backend,
                                            device=args.device, repeats=args.repeats,
-                                           output=args.output / str(entry['task_id']) / pattern, predictor_factory=predictor_factory)
+                                           output=args.output / str(entry['task_id']) / pattern, predictor_factory=predictor_factory,
+                                           record_callback=write_record)
                     except Exception as error:
-                        records = [dict(task_id=entry['task_id'], pattern=pattern, method=method,
+                        for method in args.methods:
+                            if method not in emitted:
+                                write_record(dict(task_id=entry['task_id'], pattern=pattern, method=method,
                                         status='failed', error=str(error), error_type=type(error).__name__)
-                                   for method in args.methods]
-                    for record in records:
-                        stream.write(json.dumps(record, default=lambda v: v.item() if isinstance(v, np.generic) else str(v)) + '\n')
-                    stream.flush()
+                                )
             except Exception as error:
                 for pattern in (args.pattern or PATTERNS):
                     for method in args.methods:

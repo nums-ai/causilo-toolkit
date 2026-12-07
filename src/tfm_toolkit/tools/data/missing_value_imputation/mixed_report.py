@@ -55,7 +55,7 @@ def summarize(run,rows,*,provenance_validated=False):
                     if not np.isfinite(value) or not 0<=value<=1:
                         raise ValueError('Invalid categorical macro-F1')
                     f1[key]=value
-                number=metrics.get('numeric',{})
+                number=metrics.get('numeric') or {}
                 if number.get('scorable'):
                     value=number['nrmse']
                     if not np.isfinite(value) or value<0:

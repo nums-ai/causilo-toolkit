@@ -1,4 +1,4 @@
-"""Bind a numeric subprocess before importing numerical libraries."""
+"""Bind a benchmark subprocess before importing numerical libraries."""
 import argparse
 import os
 import runpy
@@ -8,6 +8,7 @@ import sys
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cpu-cores',required=True)
+    parser.add_argument('--track',choices=['numeric','mixed'],default='numeric')
     parser.add_argument('benchmark_args',nargs=argparse.REMAINDER)
     args=parser.parse_args()
     try:
@@ -20,9 +21,9 @@ def main():
         parser.error('Requested CPU cores must belong to this Linux allocation')
     os.sched_setaffinity(0,set(cores))
     if not args.benchmark_args or args.benchmark_args[0]!='--':
-        parser.error('Separate numeric benchmark arguments with --')
-    sys.argv=['numeric_benchmark',*args.benchmark_args[1:]]
-    runpy.run_module('tfm_toolkit.tools.data.missing_value_imputation.numeric_benchmark',run_name='__main__')
+        parser.error('Separate benchmark arguments with --')
+    sys.argv=[args.track+'_benchmark',*args.benchmark_args[1:]]
+    runpy.run_module('tfm_toolkit.tools.data.missing_value_imputation.'+args.track+'_benchmark',run_name='__main__')
 
 
 if __name__=='__main__':

@@ -240,6 +240,21 @@ class TrainingCategorySchemaContracts(unittest.TestCase):
         self.assertEqual(list(train['cat'].cat.categories),['visible','masked_truth','query_only'])
 
 class MixedReportingContracts(unittest.TestCase):
+    def test_all_categorical_reconstruction_has_no_numeric_metric(self):
+        from tfm_toolkit.tools.data.missing_value_imputation.mixed_report import summarize
+        source=Path(__file__).parents[1]/'src/tfm_toolkit/tools/data/missing_value_imputation/tabarena_manifest.json'
+        task=next(e['task_id'] for e in json.loads(source.read_text())['tasks'] if e['eligible'])
+        run=dict(backend='demo',source_manifest_sha256=sha256(source),pilot=True,versions={})
+        row=dict(task_id=task,pattern='mcar10',method='toolkit',status='ok',
+            reconstruction_status='ok',downstream_status='not_run',observed_preserved=True,
+            all_supported_filled=True,mask_sha256='mask',train_split_sha256='train',test_split_sha256='test',
+            reconstruction=dict(categorical_macro_f1=.7,numeric=None))
+        report=summarize(run,[row])
+        self.assertEqual(report['methods']['toolkit']['categorical_scorable_masks'],1)
+        self.assertEqual(report['methods']['toolkit']['numeric_scorable_masks'],0)
+        self.assertEqual(report['methods']['toolkit']['completed_reconstruction_masks'],1)
+        self.assertFalse(report['mixed_gate_passed'])
+
     def test_full_sanity_coverage_never_replaces_named_comparators(self):
         from tfm_toolkit.tools.data.missing_value_imputation.mixed_report import summarize
         source=Path(__file__).parents[1]/'src/tfm_toolkit/tools/data/missing_value_imputation/tabarena_manifest.json'
