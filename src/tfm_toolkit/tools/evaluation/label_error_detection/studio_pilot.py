@@ -6,6 +6,7 @@ SimiFeat and full adoption coverage remain separate required measurements.
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -25,25 +26,28 @@ PIP_SHA256 = 'f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13'
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-commit', required=True, help='Exact commit from the committed NUMS execution plan.')
+    parser.add_argument('--request-id', required=True, help='Exact NUMS execution request ID.')
+    parser.add_argument('--allocated-cpus', type=int, required=True)
+    parser.add_argument('--allocated-memory-mib', type=int, required=True)
     args = parser.parse_args()
     if not re.fullmatch('[0-9a-f]{40}', args.source_commit):
         parser.error('Use the full source commit SHA from the plan.')
-    required = ('SLURM_JOB_ID', 'SLURMD_NODENAME', 'SLURM_JOB_NODELIST', 'SLURM_CPUS_PER_TASK')
-    print(json.dumps({'worker_variables_present': {key: bool(os.environ.get(key)) for key in required}}), flush=True)
-    if sys.platform != 'linux' or not all(os.environ.get(key) for key in required):
-        raise RuntimeError('Run this entry point on the actual allocated Linux Slurm worker.')
-    cpus = int(os.environ['SLURM_CPUS_PER_TASK'])
-    if not 1 <= cpus <= 13:
-        raise RuntimeError('Studio pilot requires the approved shared CPU profile, at most 13 CPUs.')
-    deadline = time.monotonic() + 890  # Reserve ten seconds for process-group cleanup.
     repo = Path(__file__).resolve().parents[5]
+    spec = importlib.util.spec_from_file_location('tfm_execution_context', Path(__file__).with_name('_execution.py'))
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    cpus = args.allocated_cpus
+    context = helper.worker_context(cpus, request_id=args.request_id, memory_mib=args.allocated_memory_mib)
+    print(json.dumps({'execution_context': context}), flush=True)
+    deadline = time.monotonic() + 890  # Reserve ten seconds for process-group cleanup.
     result = Path(os.environ.get('NUMS_RESULT_DIR', os.environ.get('RESULT_DIR', '/results')))
-    scratch = Path(os.environ.get('TMPDIR', '/tmp')) / ('label-error-pilot-' + os.environ['SLURM_JOB_ID'])
+    scratch = Path(os.environ.get('TMPDIR', '/tmp')) / ('label-error-pilot-' + args.request_id)
     result.mkdir(parents=True, exist_ok=True)
     scratch.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, OMP_NUM_THREADS=str(cpus), MKL_NUM_THREADS=str(cpus),
                OPENBLAS_NUM_THREADS=str(cpus), PIP_CACHE_DIR=str(scratch / 'pip-cache'),
-               HF_HOME=str(scratch / 'huggingface'), TFM_SOURCE_COMMIT=args.source_commit)
+               HF_HOME=str(scratch / 'huggingface'), TFM_SOURCE_COMMIT=args.source_commit, TFM_EXECUTION_REQUEST_ID=args.request_id,
+               TFM_ALLOCATED_CPUS=str(cpus), TFM_ALLOCATED_MEMORY_MIB=str(args.allocated_memory_mib))
     wheel = scratch / 'pip.whl'
     body = urllib.request.urlopen(PIP_URL, timeout=60).read()
     if hashlib.sha256(body).hexdigest() != PIP_SHA256:
@@ -105,7 +109,7 @@ def main():
         freeze_env = dict(env, PYTHONPATH=str(wheel))
         with (result / (name + '-freeze.txt')).open('w') as output:
             run([python, '-m', 'pip', 'freeze'], stdout=output, check=True, env=freeze_env)
-    print(json.dumps({'job_id': os.environ['SLURM_JOB_ID'], 'status': 'pilot_complete_not_adoption',
+    print(json.dumps({'job_id': context['job_id'], 'request_id': args.request_id, 'status': 'pilot_complete_not_adoption',
                       'result': str(result / 'car-cell/result.json')}), flush=True)
 
 

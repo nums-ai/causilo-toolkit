@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 from urllib.request import urlopen
 import zipfile
 
+from ._execution import worker_context
 from .datasets import (ADULT_COLUMNS, BEAN_COLUMNS, CAR_COLUMNS, COMPAS_COLUMNS,
                        CREDIT_COLUMNS, MUSHROOM_COLUMNS)
 
@@ -53,19 +54,7 @@ SOURCES = {
 
 
 def _allocated_cpu_context(cpus):
-    if isinstance(cpus, bool) or not isinstance(cpus, int) or not 1 <= cpus <= 13:
-        raise RuntimeError("Explicit cpus must be an integer in [1,13].")
-    job = os.environ.get("SLURM_JOB_ID", "")
-    if platform.system() != "Linux" or not re.fullmatch(r"\d+(?:_\d+)?", job):
-        raise RuntimeError("Source acquisition requires an allocated remote Linux Slurm job; never run on the Mac/submission host.")
-    worker = os.environ.get("SLURMD_NODENAME", "")
-    node_list = os.environ.get("SLURM_JOB_NODELIST", "")
-    if not worker or not node_list:
-        raise RuntimeError("Require Slurm worker context (SLURMD_NODENAME and SLURM_JOB_NODELIST), not a submission-host allocation shell.")
-    allocated = os.environ.get("SLURM_CPUS_PER_TASK", "")
-    if not allocated.isdigit() or int(allocated) != cpus:
-        raise RuntimeError("Explicit cpus must equal allocated SLURM_CPUS_PER_TASK.")
-    return {"job_id": job, "cpus_per_task": cpus, "host": platform.node(), "slurmd_node": worker, "job_node_list": node_list, "system": "Linux"}
+    return worker_context(cpus)
 
 
 def _sha256(path):

@@ -25,6 +25,7 @@ import pandas as pd
 
 from .datasets import AQUA_REVISION, load_aqua_dataset
 from ._provenance import source_commit
+from ._execution import worker_context
 from .noise import inject_train_only, make_aqua_noise
 from .run_cell import _digest, _write, validate_noise
 
@@ -69,8 +70,9 @@ def _namespace(name, path):
 
 def load_selected_source(checkout):
     """Load unchanged needed source files in a fresh isolated Python process."""
-    if sys.platform != 'linux' or not os.environ.get('SLURM_JOB_ID'):
+    if sys.platform != 'linux':
         raise RuntimeError('AQuA model source execution requires an allocated remote Linux job.')
+    worker_context(int(os.environ.get('TFM_ALLOCATED_CPUS', os.environ.get('SLURM_CPUS_PER_TASK', '0'))))
     root = Path(checkout).resolve()
     head = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
     if head != AQUA_REVISION:
@@ -143,10 +145,9 @@ def main():
     parser.add_argument('--time-limit-seconds', type=int, default=900)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    if sys.platform != 'linux' or not os.environ.get('SLURM_JOB_ID'):
-        parser.error('Run model references in an allocated remote Linux job, never the Mac control host.')
-    if args.cpus < 5 or args.cpus > int(os.environ.get('SLURM_CPUS_PER_TASK', args.cpus)):
-        parser.error('Pinned four-worker data loading requires at least five allocated CPUs; do not exceed allocation.')
+    context = worker_context(args.cpus)
+    if args.cpus < 5:
+        parser.error('Pinned four-worker loading requires at least five allocated CPUs.')
     if args.time_limit_seconds < 1:
         parser.error('Use a positive bounded runtime.')
     signal.alarm(args.time_limit_seconds)
@@ -176,7 +177,7 @@ def main():
                     model_config=model_config, device=args.device, cpus=args.cpus,
                     versions={p: version(p) for p in ('numpy', 'pandas', 'scipy', 'scikit-learn', 'torch', 'torchvision')},
                     git_commit=source_commit(),
-                    job_id=os.environ['SLURM_JOB_ID'],
+                    job_id=context['job_id'], request_id=context.get('request_id'), execution_context=context,
                     source_loading='selected unchanged modules; unused noise exports empty; no modality initializers')
     if args.operation == 'simifeat':
         if args.noise_artifact is None:

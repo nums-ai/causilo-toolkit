@@ -18,6 +18,7 @@ import pandas as pd
 
 from . import collect_oof, review_budget
 from ._provenance import source_commit, source_file_sha256
+from ._execution import worker_context
 from .baselines import CatBoostProbabilityEstimator
 from .benchmark import _metrics, evaluate_cache
 from .datasets import AQUA_REVISION, grouped_oof_folds, load_aqua_dataset
@@ -91,6 +92,7 @@ def _cached_oof(data, observed, folds, factory, identity, path):
                'metadata': {'cache_identity': identity, 'oof_seconds': seconds,
                             'model_provenance': provenance,
                             'inference_job_id': os.environ.get('SLURM_JOB_ID'),
+                            'inference_request_id': os.environ.get('TFM_EXECUTION_REQUEST_ID'),
                             'inference_commit': source_commit()}}
     payload['metadata']['probabilities_sha256'] = _digest(payload['probabilities'])
     _write(path, payload)
@@ -113,11 +115,13 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
     folds = grouped_oof_folds(data.X_train, observed, n_splits=5, seed=noise['seed'])
     test_before = _digest({'features': data.X_test.to_json(orient='split'), 'labels': data.y_test.tolist()})
     source_identity = {k: data.manifest[k] for k in IDENTITY_FIELDS}
+    semantic_model = {k: v for k, v in model_metadata.items() if k in ('backend', 'model_version', 'execution_mode')}
     identity = {'data': source_identity, 'noise': _digest(artifact), 'folds': list(folds),
                 'features_sha256': hashlib.sha256(data.X_train.to_csv(index=False).encode()).hexdigest(),
-                'model': model_metadata,
+                'model': semantic_model,
                 'versions': {p: version(p) for p in ('numpy', 'pandas', 'scikit-learn')}}
     cache_path = directory / 'backend-oof.json'
+    cache_reused = cache_path.exists()
     payload = _cached_oof(data, observed, folds, estimator_factory, identity, cache_path)
     result = evaluate_cache(cache_path, include_full_rankings=True)
     for arm in result['arms'].values():
@@ -179,7 +183,7 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
                                 oof_cache_sha256=result['cache_sha256'], noise_artifact_sha256=_digest(artifact),
                                 source_receipt_sha256=_digest(source_receipt) if source_receipt else None,
                                 git_commit=source_commit(), evaluation_source_sha256=source_file_sha256(__file__),
-                                inference_provenance=payload['metadata']),
+                                inference_provenance=payload['metadata'], oof_cache_reused=cache_reused),
                   complete_cell_wall_seconds=time.perf_counter() - start)
     _write(directory / 'result.json', result)
     return result
@@ -198,11 +202,7 @@ def main():
     parser.add_argument('--source-receipt', type=Path)
     parser.add_argument('--output-directory', type=Path, required=True)
     args = parser.parse_args()
-    if sys.platform != 'linux' or not os.environ.get('SLURM_JOB_ID') or not os.environ.get('SLURMD_NODENAME'):
-        parser.error('Model benchmark cells must run in an allocated remote job; do not run on the Mac control host.')
-    allocated = int(os.environ.get('SLURM_CPUS_PER_TASK', args.cpus))
-    if args.cpus < 1 or args.cpus > allocated:
-        parser.error('CPU count must be positive and no larger than the remote allocation.')
+    context = worker_context(args.cpus)
     import torch
     torch.set_num_threads(args.cpus)
     from threadpoolctl import threadpool_limits
@@ -227,7 +227,10 @@ def main():
     baseline = lambda: CatBoostProbabilityEstimator(seed=seed, cpus=args.cpus)
     metadata = {'backend': args.backend, 'model_version': package_version,
                 'execution_mode': dict(options, checkpoint_path=str(args.checkpoint_path)) if args.checkpoint_path else options,
-                'device': args.device, 'cpus': args.cpus, 'job_id': os.environ['SLURM_JOB_ID']}
+                'device': args.device, 'hardware_device': (torch.cuda.get_device_name(0) if args.device == 'cuda:0' else 'cpu'),
+                'runtime_versions': {'torch': version('torch')},
+                'cpus': args.cpus, 'job_id': context['job_id'],
+                'request_id': context.get('request_id'), 'execution_context': context}
     result = execute_cell(data, artifact, output_directory=args.output_directory,
                           estimator_factory=factory, baseline_factory=baseline, downstream_factory=baseline,
                           model_metadata=metadata,
