@@ -63,6 +63,9 @@ def _fit_mapping(method, p, y):
             def predict_proba(self, X):
                 return X
 
+            def predict(self, X):
+                return np.asarray(X).argmax(axis=1)
+
             def __sklearn_is_fitted__(self):
                 return True
 
