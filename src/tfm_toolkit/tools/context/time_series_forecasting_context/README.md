@@ -86,8 +86,7 @@ context API. The synthetic replay times feature preparation through point and
 quantile prediction. Each point-only backend uses the same historical
 persistence errors per horizon to supply centered quantile offsets.
 
-The [Notion protocol](https://app.notion.com/p/42f90e8b9973812d859ecfa3b1d62918)
-requires all rolling origins in the 97
+The evaluation protocol requires all rolling origins in the 97
 [pinned GIFT-Eval configurations](https://github.com/SalesforceAIResearch/gift-eval/blob/c81dada87a38be2eae3b01042944204c8f949acf/scripts/dataset_configurations.csv).
 Compare Causilo, Kumo Tabular and TabPFN, holding origin, horizon, available data,
 quantiles, batch composition and processing budget fixed. Report the TabPFN-TS
@@ -98,8 +97,8 @@ Report cold initialization and compilation separately from warm replay.
 
 On the synthetic pilot, Causilo 1.5.1 produced matching forecast values and
 keys on an H100 with three repeats of three consecutive origins. Warm p95 was
-533.7 ms without reuse and 495.7 ms with reuse, a 7.1% reduction. Studio job
-`4533` used toolkit commit `a9d424c5e30162ee3ccd8224d4ebc126dacc4667`,
+533.7 ms without reuse and 495.7 ms with reuse, a 7.1% reduction. The pilot
+used toolkit commit `a9d424c5e30162ee3ccd8224d4ebc126dacc4667`,
 seed 42 and 16 context rows per step. The verified regression checkpoint was
 `nums-ai/causilo-1.5@4ca2275bae85014a19422e8c18fcf8f24c5c14e1`, SHA-256
 `0f4e40f1ca671dd5d85cbb159e7e638606274f02bc73cdf861265a10fedbf3be`.
