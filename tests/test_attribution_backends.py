@@ -308,6 +308,8 @@ class TabPFNPathStagingTests(unittest.TestCase):
             actual, owner, records = _stage_tabpfn_paths(str(snapshot), [self.record(snapshot)])
             try:
                 self.assertEqual(Path(actual).resolve().suffix, ".safetensors")
+                self.assertEqual(Path(actual).name, "tabpfn-v3.5-20260909.safetensors")
+                self.assertEqual(Path(actual).parent.name, "0")
                 self.assertFalse(Path(actual).is_symlink())
                 self.assertEqual(os.stat(actual).st_ino, blob.stat().st_ino)
                 self.assertEqual(Path(actual).read_bytes(), blob.read_bytes())

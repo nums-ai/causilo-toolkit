@@ -129,7 +129,9 @@ def _stage_tabpfn_paths(paths, verified_files):
             if source.suffix != ".safetensors":
                 if owner is None:
                     owner = TemporaryDirectory(prefix="tfm-attribution-tabpfn-")
-                actual = Path(owner.name) / f"{index}-{Path(verified['repository_file']).name}"
+                folder = Path(owner.name) / str(index)
+                folder.mkdir()
+                actual = folder / Path(verified["repository_file"]).name
                 try:
                     os.link(source, actual)
                     method = "hardlink"
