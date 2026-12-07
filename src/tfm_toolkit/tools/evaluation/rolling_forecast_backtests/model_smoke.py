@@ -5,6 +5,7 @@ from dataclasses import asdict
 import importlib.metadata
 import json
 import math
+from hashlib import sha256
 import os
 from pathlib import Path
 import platform
@@ -54,10 +55,19 @@ def main():
         if len(candidates) != 1:
             raise ValueError(f"Expected exactly one regressor checkpoint, found {len(candidates)}.")
         checkpoint = str(candidates[0])
+    checkpoint_digest = None
+    if checkpoint:
+        digest = sha256()
+        with Path(checkpoint).open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        checkpoint_digest = digest.hexdigest()
+        if checkpoint_digest != "0f4e40f1ca671dd5d85cbb159e7e638606274f02bc73cdf861265a10fedbf3be":
+            raise ValueError("Causilo checkpoint differs from the pinned regression weights.")
     spec = ForecastSpec("nums:causilo", "causilo-1.5@4ca2275bae85014a19422e8c18fcf8f24c5c14e1", "direct-lag-horizon-v1",
                         '{"seed":0,"device":"cuda","task":"regression"}')
     forecast = PredictorForecast(lambda: Predictor(backend=Causilo("regression", device="cuda",
-                                checkpoint_path=checkpoint)), context)
+                                checkpoint_path=checkpoint, random_state=0)), context)
     torch.manual_seed(0)
     with tempfile.TemporaryDirectory() as directory:
         cold = backtest(data, spec=spec, forecast=forecast, cache=ArtifactCache(directory))
@@ -69,7 +79,9 @@ def main():
         job_id=os.environ.get("SLURM_JOB_ID"), device=torch.cuda.get_device_name(),
         python=platform.python_version(), causilo=importlib.metadata.version("causilo"),
         torch=torch.__version__, spec=asdict(spec), origins=[48,56], seed=0,
-        checkpoint=checkpoint,
+        checkpoint=checkpoint, checkpoint_sha256=checkpoint_digest,
+        dependency_versions={name: importlib.metadata.version(name) for name in
+                             ("numpy", "pandas", "scipy", "scikit-learn", "safetensors", "psutil")},
         cold=asdict(cold), warm=asdict(warm))
     Path(args.output).write_text(json.dumps(result, indent=2) + "\n")
 
