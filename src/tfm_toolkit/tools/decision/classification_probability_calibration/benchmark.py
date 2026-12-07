@@ -10,6 +10,12 @@ Non-IID folds additionally require calibration_groups or calibration_times,
 respectively, aligned to the complete calibration_ids (not budget-local order).
 No inference or model fitting occurs here. Run large evaluations on bounded
 remote CPU allocations, not the control machine.
+
+For full captures, use --capture-dir instead of --input. The capture directory
+contains record-index.json: {schema_version: 1, metadata: {...}, records:
+[{backend, dataset, split_id, path: "records/<name>.json"}, ...]}. Record paths
+must remain inside that directory. Only one record's probabilities and
+reliability rows are retained at once; reliability.json is written incrementally.
 """
 from __future__ import annotations
 
@@ -36,6 +42,103 @@ BUDGETS = ("128", "512", "full")
 BASELINES = ("raw", "sigmoid", "isotonic", "temperature", "flexible", "conventional_policy")
 PROVENANCE_FIELDS = ("model_version", "execution_mode", "device", "job_id", "git_commit", "seed")
 BIN_EDGES = np.linspace(0, 1, 11)
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON key {key!r}.")
+        result[key] = value
+    return result
+
+
+def _strict_json(content):
+    return json.loads(content, object_pairs_hook=_unique_json_object)
+
+
+class CaptureRecords:
+    """Read one indexed record at a time, binding hashes to the parsed bytes.
+
+    The complete lightweight index is validated before reading record contents.
+    ``record_hashes`` accumulates identities/paths/content hashes, never arrays.
+    Iteration is single-use so a second pass cannot silently mix file revisions.
+    """
+    def __init__(self, directory):
+        self.directory = Path(directory).resolve(strict=True)
+        if not self.directory.is_dir():
+            raise ValueError("capture-dir must be a directory.")
+        index_path = self._record_path("record-index.json")
+        content = index_path.read_bytes()
+        index = _strict_json(content)
+        if not isinstance(index, dict) or index.get("schema_version") != 1:
+            raise ValueError("Expected capture index schema_version 1.")
+        self.metadata = index.get("metadata", {})
+        if not isinstance(self.metadata, dict):
+            raise ValueError("Capture index metadata must be an object.")
+        entries = index.get("records")
+        if not isinstance(entries, list) or not entries:
+            raise ValueError("Capture index needs at least one attempted split.")
+        self.index_sha256 = hashlib.sha256(content).hexdigest()
+        self.record_hashes = []
+        self._entries = []
+        self._iterated = False
+        seen_keys, seen_paths = set(), set()
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise ValueError("Capture index entries must be objects.")
+            identity = {key: entry.get(key) for key in ("backend", "dataset", "split_id")}
+            if not all(isinstance(value, str) and value for value in identity.values()):
+                raise ValueError("Capture index entries require backend, dataset and split_id strings.")
+            key = tuple(identity.values())
+            if key in seen_keys:
+                raise ValueError("Duplicate backend/dataset/split records in capture index.")
+            path = entry.get("path")
+            resolved = self._record_path(path)
+            if resolved == index_path:
+                raise ValueError("A capture record cannot be its own index.")
+            if resolved in seen_paths:
+                raise ValueError("Duplicate record paths in capture index.")
+            seen_keys.add(key)
+            seen_paths.add(resolved)
+            self._entries.append({**identity, "path": path, "resolved": resolved})
+
+    def _record_path(self, value):
+        if not isinstance(value, str) or not value or "\\" in value:
+            raise ValueError("Capture record paths must be relative paths inside capture-dir.")
+        relative = Path(value)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError("Capture record paths must be relative paths inside capture-dir.")
+        resolved = (self.directory / relative).resolve(strict=True)
+        if not resolved.is_relative_to(self.directory) or not resolved.is_file():
+            raise ValueError("Capture record paths must identify files inside capture-dir.")
+        return resolved
+
+    def __iter__(self):
+        if self._iterated:
+            raise ValueError("CaptureRecords is single-use; construct a new reader for another replay.")
+        self._iterated = True
+        for entry in self._entries:
+            path = self._record_path(entry["path"])
+            if path != entry["resolved"]:
+                raise ValueError("Capture record path changed after index validation.")
+            content = path.read_bytes()
+            record = _strict_json(content)
+            if (not isinstance(record, dict)
+                    or any(record.get(key) != entry[key] for key in ("backend", "dataset", "split_id"))):
+                raise ValueError("Capture index identity differs from its record content.")
+            self.record_hashes.append({**{key: entry[key] for key in ("backend", "dataset", "split_id", "path")},
+                                       "sha256": hashlib.sha256(content).hexdigest()})
+            yield record
+            # Drop the previous arrays before requesting/reading the next file.
+            del record, content
+
+    def reproduction(self):
+        if len(self.record_hashes) != len(self._entries):
+            raise ValueError("Capture reproduction hashes require a complete replay.")
+        hashes = {"index_sha256": self.index_sha256, "record_content_sha256": self.record_hashes}
+        combined = json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()
+        return {"input_sha256": hashlib.sha256(combined).hexdigest(), **hashes}
 
 
 def read_official_manifest(path):
@@ -525,23 +628,32 @@ def _write_plots(output, reliability):
                                                          "split_id": key[2], "budget": key[3]}))
 
 
-def run(bundle, *, expected=None, official_hashes=None, source_verifier=None, seed=19, bootstrap=2000):
-    if bundle.get("schema_version") != 1:
-        raise ValueError("Expected bundle schema_version 1.")
+def _check_benchmark_environment():
     if importlib.metadata.version("scikit-learn") != "1.9.1":
         raise RuntimeError("The frozen benchmark requires scikit-learn==1.9.1.")
-    records = bundle["records"]
-    if not records:
-        raise ValueError("The benchmark needs at least one attempted split.")
-    keys = [(r["backend"], r["dataset"], r["split_id"]) for r in records]
-    if len(keys) != len(set(keys)):
-        raise ValueError("Duplicate backend/dataset/split records are not allowed.")
-    if expected is not None and any((r["dataset"], r["split_id"]) not in expected for r in records):
-        raise ValueError("A record is not in the pinned official classification manifest.")
+
+
+def _replay_records(records, *, expected=None, official_hashes=None, source_verifier=None,
+                    seed=19, bootstrap=2000, reliability_sink=None):
+    """Common scoring/gates for in-memory bundles and bounded record streams."""
+    _check_benchmark_environment()
     scores, reliability, failures = [], [], []
+    record_metadata, records_provenance = [], []
+    seen = set()
     partition_checks_succeeded = official_hashes is not None
     source_checks_succeeded = source_verifier is not None
     for record in records:
+        key = tuple(record[k] for k in ("backend", "dataset", "split_id"))
+        if key in seen:
+            raise ValueError("Duplicate backend/dataset/split records are not allowed.")
+        seen.add(key)
+        if expected is not None and (record["dataset"], record["split_id"]) not in expected:
+            raise ValueError("A record is not in the pinned official classification manifest.")
+        record_metadata.append({k: record.get(k) for k in
+                                ("backend", "dataset", "split_id", "regime", "status", "reason")})
+        records_provenance.append({**{k: record.get(k) for k in ("backend", "dataset", "split_id", "regime")},
+                                   "provenance": record.get("provenance")})
+        record_reliability = []
         try:
             if official_hashes is not None and record.get("status", "ok") == "ok":
                 try:
@@ -557,21 +669,78 @@ def run(bundle, *, expected=None, official_hashes=None, source_verifier=None, se
                     source_checks_succeeded = False
                     raise
             result = evaluate_record(record, seed=seed)
-            scores.extend(result[0]); reliability.extend(result[1]); failures.extend(result[2])
+            scores.extend(result[0])
+            record_reliability = result[1]
+            failures.extend(result[2])
+            del result
         except Exception as error:
             failures.append({**{k: record.get(k) for k in ("backend", "dataset", "split_id", "regime")},
                              "status": "failed", "reason": f"{type(error).__name__}: {error}"})
-    return {"summary": summarize(scores, records, failures, expected, seed=seed, bootstrap=bootstrap,
+        if reliability_sink is None:
+            reliability.extend(record_reliability)
+        else:
+            reliability_sink(record_reliability)
+        del record, record_reliability
+    if not seen:
+        raise ValueError("The benchmark needs at least one attempted split.")
+    result = {"summary": summarize(scores, record_metadata, failures, expected, seed=seed, bootstrap=bootstrap,
                                  partitions_verified=partition_checks_succeeded,
                                  source_boundaries_verified=source_checks_succeeded),
-            "scores": scores, "reliability": reliability, "failures": failures,
-            "records_provenance": [{**{k: r.get(k) for k in ("backend", "dataset", "split_id", "regime")},
-                                    "provenance": r.get("provenance")} for r in records]}
+              "scores": scores, "failures": failures, "records_provenance": records_provenance}
+    if reliability_sink is None:
+        result["reliability"] = reliability
+    return result
+
+
+def run(bundle, *, expected=None, official_hashes=None, source_verifier=None, seed=19, bootstrap=2000):
+    """Replay a small in-memory bundle, retaining the existing result API."""
+    if bundle.get("schema_version") != 1:
+        raise ValueError("Expected bundle schema_version 1.")
+    return _replay_records(bundle["records"], expected=expected, official_hashes=official_hashes,
+                           source_verifier=source_verifier, seed=seed, bootstrap=bootstrap)
+
+
+def run_capture(capture_dir, output, *, expected=None, official_hashes=None,
+                source_verifier=None, seed=19, bootstrap=2000):
+    """Stream a capture into reliability.json/plots; return only scalar results.
+
+    Scores/provenance/failures remain available in the returned object. Instead
+    of a reliability list, ``stream`` records its on-disk path and row count.
+    A failed index/content check raises; it never certifies a partial replay.
+    """
+    source = CaptureRecords(capture_dir)
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    target = output / "reliability.json"
+    temporary = output / "reliability.json.partial"
+    row_count = 0
+    with temporary.open("w") as stream:
+        stream.write("[")
+
+        def write_reliability(rows):
+            nonlocal row_count
+            for row in rows:
+                if row_count:
+                    stream.write(",\n")
+                json.dump(row, stream, allow_nan=False)
+                row_count += 1
+            _write_plots(output, rows)
+
+        result = _replay_records(source, expected=expected, official_hashes=official_hashes,
+                                 source_verifier=source_verifier, seed=seed, bootstrap=bootstrap,
+                                 reliability_sink=write_reliability)
+        stream.write("]\n")
+    temporary.replace(target)
+    result["stream"] = {"reliability_path": str(target), "reliability_rows": row_count,
+                        "input": source.reproduction(), "metadata": source.metadata}
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, required=True)
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--input", type=Path)
+    inputs.add_argument("--capture-dir", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--official-splits", type=Path)
     parser.add_argument("--asset-root", type=Path, help="Verify source regimes, labels and capture plan")
@@ -583,8 +752,6 @@ def main():
     args = parser.parse_args()
     if args.bootstrap < 1:
         parser.error("--bootstrap must be positive")
-    content = args.input.read_bytes()
-    bundle = json.loads(content)
     expected = read_official_manifest(args.official_splits) if args.official_splits else None
     official_hashes = read_official_partition_hashes(args.official_splits) if args.official_splits else None
     source_options = (args.asset_root, args.metadata, args.metadata_sha256, args.metadata_revision)
@@ -595,8 +762,18 @@ def main():
         from .source import load_metadata, saved_source_verifier
         source_verifier = saved_source_verifier(args.asset_root,
             load_metadata(args.metadata, args.metadata_sha256), official_hashes, seed=args.seed)
-    result = run(bundle, expected=expected, official_hashes=official_hashes, source_verifier=source_verifier,
-                 seed=args.seed, bootstrap=args.bootstrap)
+    if args.capture_dir:
+        result = run_capture(args.capture_dir, args.output, expected=expected, official_hashes=official_hashes,
+                             source_verifier=source_verifier, seed=args.seed, bootstrap=args.bootstrap)
+        input_hashes = result["stream"]["input"]
+        metadata = result["stream"]["metadata"]
+    else:
+        content = args.input.read_bytes()
+        bundle = json.loads(content)
+        result = run(bundle, expected=expected, official_hashes=official_hashes, source_verifier=source_verifier,
+                     seed=args.seed, bootstrap=args.bootstrap)
+        input_hashes = {"input_sha256": hashlib.sha256(content).hexdigest()}
+        metadata = bundle.get("metadata", {})
     try:
         commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
         dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], text=True,
@@ -604,12 +781,12 @@ def main():
     except (OSError, subprocess.CalledProcessError):
         commit = None
         dirty = None
-    result["reproduction"] = {"input_sha256": hashlib.sha256(content).hexdigest(),
+    result["reproduction"] = {**input_hashes,
                               "manifest_revision": PINNED_REVISION,
                               "manifest_sha256": PINNED_SPLIT_SHA256 if expected is not None else None,
                               "source_metadata_sha256": args.metadata_sha256,
                               "source_metadata_revision": args.metadata_revision,
-                              "metadata": bundle.get("metadata", {}), "git_commit": commit, "git_dirty": dirty,
+                              "metadata": metadata, "git_commit": commit, "git_dirty": dirty,
                               "source_sha256": {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
                                                 for name in ("calibration.py", "benchmark.py")},
                               "python": platform.python_version(),
@@ -617,7 +794,8 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     for name, value in result.items():
         (args.output / f"{name}.json").write_text(json.dumps(value, indent=2, allow_nan=False))
-    _write_plots(args.output, result["reliability"])
+    if "reliability" in result:
+        _write_plots(args.output, result["reliability"])
     print(json.dumps({"criterion_status": result["summary"]["criterion_status"],
                       "scores": len(result["scores"]), "failures": len(result["failures"]),
                       "output": str(args.output)}, indent=2))
