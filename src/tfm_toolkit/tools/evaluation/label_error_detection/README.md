@@ -387,3 +387,12 @@ names beginning with `car-` remain for compatibility; dataset identity is
 always recorded in the artifact. `--with-reference` runs exact SimiFeat in the
 isolated reference runtime before a Causilo/Kumo cell, including its correction
 arm. This does not authorize unresolved Credit Fraud/COMPAS source use.
+
+Kumo's Car cell was completed using retained predictions in CPU job 4599
+(two CPUs, 8 GB, 2m15s), with original inference job 4586 preserved. All
+comparator queues now have equal-budget downstream measurements. SimiFeat
+loss was .2851760. Safe CPU weights-only inspection of its original trained
+checkpoint also passed. This is one measured cell, with negative candidate
+yield, not full-backend adoption evidence. Cold ranking times remain those
+measured in the original GPU/reference jobs; replay timing is recorded
+separately. Small private own-job artifacts were hash-checked before replay.

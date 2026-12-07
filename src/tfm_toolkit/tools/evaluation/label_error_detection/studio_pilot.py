@@ -204,6 +204,10 @@ def main():
         if sf_path is not None:
             command += ['--simifeat-artifact', str(sf_path)]
         run(command, check=True, cwd=repo, env=env)
+        run([model_python, '-m', 'tfm_toolkit.tools.evaluation.label_error_detection.experimental_benchmark',
+             '--cell-directory', str(cell_directory), '--data-directory', str(data_directory),
+             '--noise-artifact', str(noise_artifact), '--cpus', str(cpus),
+             '--output', str(result / (prefix + '-experimental-channel.json'))], check=True, cwd=repo, env=env)
     for name, python in (('models', model_python), ('noise', noise_python)):
         if python is None:
             continue
