@@ -210,7 +210,7 @@ def _evaluate(split, data, create_model, backend, device, record):
 
     record.update(provenance)
     record.update({
-        "split_sha256": split_hash, "seed": seed, "sample": 0,
+        "split_sha256": split_hash, "dataset_rows": len(X), "seed": seed, "sample": 0,
         "train_rows": len(train), "test_rows": len(test), "ranking_fit_rows": len(fit),
         "ranking_rows": len(validation), "donor_rows": len(donor),
         "rank_validation_positions": train[validation].tolist(),
@@ -247,7 +247,9 @@ def _evaluate(split, data, create_model, backend, device, record):
         raise IneligibleSplit("Official test includes a label absent from official train.")
     X_test, y_test = X.iloc[test], encode(y_test_raw)
     y_train_encoded = encode(y_train)
-    evidence = {"y_test": y_test, "official_test_positions": test}
+    evidence = {
+        "y_test": y_test, "official_train_positions": train, "official_test_positions": test,
+    }
     for arm, columns in selections.items():
         record["stage"] = f"retained_evaluation:{arm}"
         started = perf_counter()
@@ -331,6 +333,7 @@ def run(args, splits):
         "sage_max_permutations": baselines.SAGE_MAX_PERMUTATIONS,
         "sage_convergence_threshold": baselines.SAGE_CONVERGENCE_THRESHOLD,
         "ranking_probability_floor": PROBABILITY_FLOOR,
+        "prediction_evidence_version": 2,
     }
     config_sha = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
     for task_id, task_splits in groupby(splits, key=lambda split: split.task_id):

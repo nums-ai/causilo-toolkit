@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .tabarena_data import MANIFEST_SHA256
+from .tabarena_data import MANIFEST_SHA256, split_fingerprint
 
 RELATIVE_LOSS_FLOOR = 1e-6
 BOOTSTRAP_SEED = 7937
@@ -26,6 +26,24 @@ def _verify_evidence(record, path):
         y = evidence["y_test"]
         if y.shape != (record["test_rows"],):
             raise ValueError(f"Prediction evidence has wrong test row count for {path}.")
+        if record["config"].get("prediction_evidence_version", 1) >= 2:
+            train = evidence["official_train_positions"]
+            test = evidence["official_test_positions"]
+            if (
+                train.shape != (record["train_rows"],)
+                or test.shape != y.shape
+                or split_fingerprint(train, test, record["dataset_rows"]) != record["split_sha256"]
+            ):
+                raise ValueError(f"Official split fingerprint mismatch for {path}.")
+            validation = record["rank_validation_positions"]
+            donors = record["background_positions"]
+            if (
+                len(set(validation)) != len(validation) or len(validation) != record["ranking_rows"]
+                or len(set(donors)) != len(donors) or len(donors) != record["donor_rows"]
+                or not np.isin(validation, train).all() or not np.isin(donors, train).all()
+                or np.intersect1d(validation, donors).size
+            ):
+                raise ValueError(f"Ranking validation or donor positions violate the split for {path}.")
         for arm in ARMS:
             measured = held_out_loss(record["split"]["metric"], y, evidence[arm])
             if not np.isclose(measured, record["arms"][arm]["held_out_loss"], atol=1e-12):
@@ -94,6 +112,11 @@ def summarize(splits, directories: list[Path], verify_predictions: bool = False)
                 or record["config"]["manifest_sha256"] != MANIFEST_SHA256
             ):
                 raise ValueError(f"{path} does not match the official split manifest.")
+            config_digest = hashlib.sha256(
+                json.dumps(record["config"], sort_keys=True).encode()
+            ).hexdigest()
+            if record["config_sha256"] != config_digest:
+                raise ValueError(f"Configuration checksum mismatch for {path}.")
             backend = record["config"]["backend"]
             if key in by_backend[backend]:
                 raise ValueError(f"Duplicate {backend} result for {key}.")
@@ -196,6 +219,7 @@ def summarize(splits, directories: list[Path], verify_predictions: bool = False)
         summary["full_workload_evidence"] = (
             not missing and not counts["failed"] and not counts["interrupted"] and bool(completed)
             and not completed[0]["execution"]["git_dirty"]
+            and verify_predictions and summary["config"].get("prediction_evidence_version", 1) >= 2
         )
         permutation, sage = comparisons["permutation"], comparisons["sage"]
         summary["retention_and_latency_thresholds_met_on_measured_pairs"] = {

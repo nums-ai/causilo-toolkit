@@ -101,10 +101,18 @@ def official_indices(task, split: OfficialSplit, n_rows: int):
     train, test = task.get_train_test_split_indices(
         repeat=split.repeat, fold=split.fold, sample=0
     )
-    train, test = np.asarray(train, dtype="<i8"), np.asarray(test, dtype="<i8")
+    train, test = np.asarray(train), np.asarray(test)
+    return train, test, split_fingerprint(train, test, n_rows)
+
+
+def split_fingerprint(train, test, n_rows: int) -> str:
+    """Validate and fingerprint ordered training and test row positions."""
+    train, test = np.asarray(train), np.asarray(test)
     for indices in (train, test):
         if (
-            not len(indices)
+            indices.ndim != 1
+            or not np.issubdtype(indices.dtype, np.integer)
+            or not len(indices)
             or np.any(indices < 0)
             or np.any(indices >= n_rows)
             or len(np.unique(indices)) != len(indices)
@@ -114,6 +122,6 @@ def official_indices(task, split: OfficialSplit, n_rows: int):
         raise ValueError(f"Overlapping official train and test rows for {split.key}.")
     digest = hashlib.sha256()
     digest.update(np.asarray([len(train), len(test)], dtype="<i8").tobytes())
-    digest.update(train.tobytes())
-    digest.update(test.tobytes())
-    return train, test, digest.hexdigest()
+    digest.update(train.astype("<i8", copy=False).tobytes())
+    digest.update(test.astype("<i8", copy=False).tobytes())
+    return digest.hexdigest()
