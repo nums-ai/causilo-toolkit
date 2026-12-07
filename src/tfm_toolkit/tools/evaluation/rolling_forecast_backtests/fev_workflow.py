@@ -30,7 +30,7 @@ class WindowCoverage:
 
 
 def iter_fev_windows(configuration, task, *, frequency, coverage=None,
-                     serialized_windows=None, fallback_reason=None):
+                     serialized_windows=None, fallback_reason=None, aligned_rows=False):
     """Yield canonical target-only Windows from FEV 0.10.0 native slices.
 
     Counts are series/windows, not task cutoff counts. To use serialized upstream
@@ -38,7 +38,12 @@ def iter_fev_windows(configuration, task, *, frequency, coverage=None,
     and a nonempty ``fallback_reason``; this bypass is explicit in coverage.
     Unexpected native errors propagate and are never converted to fallback.
     Timestamp ordinals use the declared frequency, matching the GluonTS bridge.
+    aligned_rows=True streams matching past/future/truth rows without retaining
+    every series history at a cutoff. It requires identical native row order and
+    fails explicitly on misalignment; the default retains by-ID reordering.
     """
+    if type(aligned_rows) is not bool:
+        raise ValueError("aligned_rows must be a boolean.")
     if coverage is None:
         coverage = WindowCoverage()
     if serialized_windows is not None:
@@ -79,17 +84,36 @@ def iter_fev_windows(configuration, task, *, frequency, coverage=None,
             indexed[key] = row
         return indexed
 
+    def aligned(past, future, truth):
+        from itertools import zip_longest
+        missing = object()
+        seen = set()
+        for history, known, label in zip_longest(past, future, truth, fillvalue=missing):
+            if any(row is missing for row in (history, known, label)):
+                raise ValueError("FEV input and ground-truth series populations differ.")
+            series_id = str(history[task.id_column])
+            if any(str(row[task.id_column]) != series_id for row in (known, label)):
+                raise ValueError("Aligned FEV row identities differ; use by-ID mode for reordered inputs.")
+            if series_id in seen:
+                raise ValueError("Duplicate FEV series identity.")
+            seen.add(series_id)
+            yield series_id, history, known, label
+
     target = task.target_columns[0]
     for native in task.iter_windows(num_proc=1):
         past, future = native.get_input_data()
         # Ground truth is used only here to construct the scoring side of Window;
         # backtest receives ForecastInput separately at the prediction boundary.
         truth = native.get_ground_truth()
-        past, future, truth = by_id(past), by_id(future), by_id(truth)
-        if not past.keys() == future.keys() == truth.keys():
-            raise ValueError("FEV input and ground-truth series populations differ.")
-        for series_id in sorted(past):
-            history, known, label = past[series_id], future[series_id], truth[series_id]
+        if aligned_rows:
+            groups = aligned(past, future, truth)
+        else:
+            past, future, truth = by_id(past), by_id(future), by_id(truth)
+            if not past.keys() == future.keys() == truth.keys():
+                raise ValueError("FEV input and ground-truth series populations differ.")
+            groups = ((series_id, past[series_id], future[series_id], truth[series_id])
+                      for series_id in sorted(past))
+        for series_id, history, known, label in groups:
             hp = periods(history[task.timestamp_column])
             fp = periods(known[task.timestamp_column])
             lp = periods(label[task.timestamp_column])
