@@ -6,7 +6,9 @@ import numpy as np
 
 from tfm_toolkit.tools.decision.classification_probability_calibration.benchmark import (
     aggregate_datasets, classwise_reliability, metrics, paired_relative, summarize, validate_record,
+    verify_official_partitions,
 )
+from tfm_toolkit.tools.decision.classification_probability_calibration.capture import row_hash
 
 
 def record():
@@ -159,6 +161,20 @@ class SavedProbabilityBenchmarkContracts(unittest.TestCase):
     def test_duplicate_split_records_rejected(self):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             summarize([], [record(), copy.deepcopy(record())], [], bootstrap=10)
+
+    def test_official_split_name_cannot_mask_changed_partition(self):
+        fixture = record()
+        fixture["official_train_ids"] = fixture["model_fit_ids"] + fixture["calibration_ids"]
+        pinned = {("fixture", "fixture/r0f0"): (row_hash(fixture["official_train_ids"]),
+                                                row_hash(fixture["test_ids"]))}
+        verify_official_partitions(fixture, pinned)
+        fixture["test_ids"].reverse()
+        with self.assertRaisesRegex(ValueError, "row hashes"):
+            verify_official_partitions(fixture, pinned)
+        fixture["test_ids"].reverse()
+        fixture["model_fit_ids"] = [1]  # official training row 2 lost.
+        with self.assertRaisesRegex(ValueError, "partition"):
+            verify_official_partitions(fixture, pinned)
 
 
 if __name__ == "__main__":

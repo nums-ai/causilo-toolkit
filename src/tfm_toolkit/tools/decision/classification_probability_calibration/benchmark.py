@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from .calibration import EPSILON, ProbabilityCalibrator, loss, probabilities
+from .capture import row_hash
 
 PINNED_REVISION = "ec07168e1df86ba4b008ab6c11fdc2056f1f8ffb"
 PINNED_SPLIT_SHA256 = "9d384edf87b010b02bd1317e30c2b88db378b9d8d73558256f5c651c5b855d84"
@@ -49,6 +50,41 @@ def read_official_manifest(path):
     if len(pairs) != 1446 or len({dataset for dataset, _ in pairs}) != 98:
         raise ValueError("Pinned classification manifest must contain 98 datasets / 1446 splits.")
     return pairs
+
+
+def read_official_partition_hashes(path):
+    read_official_manifest(path)
+    result = {}
+    for row in csv.DictReader(Path(path).open()):
+        if row["task_type"] not in ("binary", "multiclass", "classification"):
+            continue
+        key = row["dataset"], row["split_id"]
+        hashes = row["train_row_sha256"], row["test_row_sha256"]
+        if key in result and result[key] != hashes:
+            raise ValueError("Pinned configurations disagree on official partition row hashes.")
+        result[key] = hashes
+    return result
+
+
+def verify_official_partitions(record, official_hashes):
+    """Check original ordered partitions, not just a matching split name."""
+    train = _ids(record["official_train_ids"], "official_train_ids")
+    fit = _ids(record["model_fit_ids"], "model_fit_ids")
+    calibration = _ids(record["calibration_ids"], "calibration_ids")
+    test = _ids(record["test_ids"], "test_ids")
+    if (set(train) != set(fit) | set(calibration) or len(fit.intersection(calibration))
+            or len(train.intersection(test))):
+        raise ValueError("Fit/calibration must partition the official training rows.")
+    # String coercion could otherwise turn a different row-ID representation
+    # into a plausible int64 digest. Official positions are JSON integers.
+    if any(type(i) is not int or i < 0 for field in
+           ("official_train_ids", "model_fit_ids", "calibration_ids", "test_ids")
+           for i in record[field]):
+        raise ValueError("Official row positions must be nonnegative JSON integers.")
+    actual = row_hash(record["official_train_ids"]), row_hash(record["test_ids"])
+    expected = official_hashes[(record["dataset"], record["split_id"])]
+    if actual != expected:
+        raise ValueError("Saved probabilities use different official train/test row hashes.")
 
 
 def _ids(values, name):
@@ -362,7 +398,8 @@ def aggregate_datasets(scores):
     return results
 
 
-def summarize(scores, records, failures, expected=None, *, seed=19, bootstrap=2000):
+def summarize(scores, records, failures, expected=None, *, seed=19, bootstrap=2000,
+              partitions_verified=False):
     """Report pilot results without claiming full benchmark success."""
     keys = [(r["backend"], r["dataset"], r["split_id"]) for r in records]
     if len(keys) != len(set(keys)):
@@ -431,8 +468,10 @@ def summarize(scores, records, failures, expected=None, *, seed=19, bootstrap=20
             "label_efficiency_128_vs_512": label_efficiency,
             "selection_folds_covered": selection_covered, "all_methods_completed": complete_methods,
             "all_official_splits_scored": complete_coverage,
+            "official_partitions_verified": partitions_verified,
             "criterion_status": ("met" if quality else "not_met")
-                                if full_attempt and complete_coverage and complete_methods and selection_covered else "unverified",
+                                if (full_attempt and complete_coverage and complete_methods
+                                    and selection_covered and partitions_verified) else "unverified",
             "measured_thresholds_pass_on_observed_cohort": bool(quality),
         }
     return {"scope": "full" if expected is not None else "pilot",
@@ -483,7 +522,7 @@ def _write_plots(output, reliability):
                                                          "split_id": key[2], "budget": key[3]}))
 
 
-def run(bundle, *, expected=None, seed=19, bootstrap=2000):
+def run(bundle, *, expected=None, official_hashes=None, seed=19, bootstrap=2000):
     if bundle.get("schema_version") != 1:
         raise ValueError("Expected bundle schema_version 1.")
     if importlib.metadata.version("scikit-learn") != "1.9.1":
@@ -497,14 +536,22 @@ def run(bundle, *, expected=None, seed=19, bootstrap=2000):
     if expected is not None and any((r["dataset"], r["split_id"]) not in expected for r in records):
         raise ValueError("A record is not in the pinned official classification manifest.")
     scores, reliability, failures = [], [], []
+    partition_checks_succeeded = official_hashes is not None
     for record in records:
         try:
+            if official_hashes is not None and record.get("status", "ok") == "ok":
+                try:
+                    verify_official_partitions(record, official_hashes)
+                except Exception:
+                    partition_checks_succeeded = False
+                    raise
             result = evaluate_record(record, seed=seed)
             scores.extend(result[0]); reliability.extend(result[1]); failures.extend(result[2])
         except Exception as error:
             failures.append({**{k: record.get(k) for k in ("backend", "dataset", "split_id", "regime")},
                              "status": "failed", "reason": f"{type(error).__name__}: {error}"})
-    return {"summary": summarize(scores, records, failures, expected, seed=seed, bootstrap=bootstrap),
+    return {"summary": summarize(scores, records, failures, expected, seed=seed, bootstrap=bootstrap,
+                                 partitions_verified=partition_checks_succeeded),
             "scores": scores, "reliability": reliability, "failures": failures,
             "records_provenance": [{**{k: r.get(k) for k in ("backend", "dataset", "split_id", "regime")},
                                     "provenance": r.get("provenance")} for r in records]}
@@ -523,7 +570,9 @@ def main():
     content = args.input.read_bytes()
     bundle = json.loads(content)
     expected = read_official_manifest(args.official_splits) if args.official_splits else None
-    result = run(bundle, expected=expected, seed=args.seed, bootstrap=args.bootstrap)
+    official_hashes = read_official_partition_hashes(args.official_splits) if args.official_splits else None
+    result = run(bundle, expected=expected, official_hashes=official_hashes,
+                 seed=args.seed, bootstrap=args.bootstrap)
     try:
         commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
         dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], text=True,

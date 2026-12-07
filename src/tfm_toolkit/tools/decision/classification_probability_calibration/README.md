@@ -143,6 +143,70 @@ the exact pinned manifest and applicable backend coverage. Reuse saved
 predictions for CPU evaluation, inside a bounded remote CPU allocation for full
 runs. Do not run a full dataset sweep on the control Mac.
 
+### Full inventory capture
+
+[core2k.py](core2k.py) attempts the complete pinned inventory for one backend
+through the same generic estimator factory. It validates receipt hashes for
+authorized published `X.pkl`, `y.pkl` and `splits.json`, and checks the **ordered**
+official train/test row hashes against the pinned export before reserving any
+calibration data. The hash convention is SHA256 over little-endian int64
+original row positions. Replay with `--official-splits` verifies these hashes
+again; matching split names alone cannot certify the full criterion.
+
+Supply the official BeyondArena task metadata CSV as a separate benchmark
+dependency, with its SHA256 and Git revision. It identifies the group/time
+columns and task regime. Do not infer regimes from dataset names. The loader
+understands published source receipts with original names or a unique framework
+alias. An ambiguous source is a recorded failure. Original group/time metadata
+columns are excluded from inference, as in official task preparation.
+
+```sh
+python -m tfm_toolkit.tools.decision.classification_probability_calibration.core2k \
+  --asset-root /inputs/beyondarena/data --official-splits split-results.csv \
+  --metadata BeyondArena_tasks_metadata.csv --metadata-sha256 METADATA_SHA256 \
+  --metadata-revision TABARENA_GIT_SHA --backend causilo \
+  --factory causilo:CausiloClassifier --model-options causilo-options.json \
+  --provenance provenance.json --cpus 3 --output /results/causilo-capture
+python -m tfm_toolkit.tools.decision.classification_probability_calibration.benchmark \
+  --input /results/causilo-capture/probabilities.json \
+  --official-splits split-results.csv --output /results/causilo-calibration
+```
+
+Use time-limited Studio jobs for smoke tests; use the documented NUMS Pool
+route for long sweeps. Bound memory and CPU in the allocation as well as native
+CPU thread pools. The runner saves each split atomically, preserves explicit
+failures, and resumes completed records only with an identical frozen config.
+`--dataset`, `--max-splits` and `--time-budget-seconds` are explicit partial-run
+controls; they do not redefine the full inventory. The time budget is checked
+between splits, so the scheduler must still enforce the overall time limit.
+
+[partition.py](partition.py) freezes train-only reservation and nested budgets:
+
+- IID reserves `ceil(0.25 * official_train_rows)`, capped to leave at least one
+  base-fit row per training class. Seeded classwise sampling and proportional
+  deficit ordering give nested stratified prefixes. Singleton classes stay in
+  base fit and cause the documented missing-calibration-class raw fallback.
+- Grouped uses a seeded permutation of intact groups and reserves the nonempty
+  prefix nearest the 25% target while leaving a fit group; ties choose fewer
+  labels. Budgets are longest whole-group prefixes within 128/512 labels.
+- Temporal reserves the chronological suffix of intact timestamp blocks nearest
+  the 25% target, leaving a fit timestamp block. Budgets are chronological whole
+  timestamp prefixes; ties never cross the fit/calibration/test boundary.
+- A pool smaller than the requested budget is ineligible for that comparison.
+  A first whole group/timestamp block exceeding the budget is also ineligible,
+  even when a later smaller block could fit. Report the explicit reason and
+  full-pool result; do not substitute a different block after seeing scores.
+- Grouped selection balances three validation folds by group row counts and
+  requires two training labels per declared class in every fold. Temporal
+  selection uses forward folds over four consecutive timestamp blocks and
+  skips unsupported folds. Missing safe folds trigger explicit raw selection
+  fallback. No test label is read by the planner.
+
+Group/time reservation can leave the model's fit without a required class.
+Report that capability/coverage failure rather than repairing it with test
+labels. Missing-class calibration fallback is distinct from a provider unable
+to score an official target class.
+
 ## Evaluation
 
 Source of truth: [Notion #19](https://app.notion.com/p/42f90e8b99738147872ac66a19c1ab05).
@@ -208,3 +272,7 @@ coverage evidence, never grounds to silently reduce this criterion.
   project owner must resolve any dataset/model-specific publication permission.
   No third-party dataset or model weights are bundled. Toolkit source licensing
   remains the separate project decision noted in the shared guide.
+  Full capture also consumes the caller-pinned
+  [TabArena BeyondArena metadata](https://github.com/autogluon/tabarena/tree/main/packages/tabarena/src/tabarena/benchmark/task/metadata/sources/data)
+  as an external benchmark dependency; record its exact commit and checksum in
+  `capture-config.json`. No copy of that metadata is distributed with the tool.

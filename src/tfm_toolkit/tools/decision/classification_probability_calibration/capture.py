@@ -19,6 +19,11 @@ import pandas as pd
 from .calibration import probabilities
 
 
+def row_hash(rows):
+    """Official export convention: original ordered positions, little-endian int64."""
+    return hashlib.sha256(np.asarray(rows, dtype="<i8").tobytes()).hexdigest()
+
+
 def validate_plan(plan, frame):
     """Require a complete partition of official train and an untouched test."""
     keys = ("official_train_ids", "model_fit_ids", "calibration_ids", "test_ids")
@@ -45,9 +50,10 @@ def validate_plan(plan, frame):
             raise ValueError("Realized labels cannot exceed the declared budget.")
         previous = set(rows)
     regime = plan["regime"]
+    required_rows = plan["official_train_ids"] + plan["test_ids"]
     if regime == "grouped":
         groups = frame[plan["group_column"]]
-        if groups.isna().any():
+        if groups.iloc[required_rows].isna().any():
             raise ValueError("Group metadata must not be missing.")
         parts = [set(groups.iloc[plan[key]]) for key in ("model_fit_ids", "calibration_ids", "test_ids")]
         if any(parts[i] & parts[j] for i in range(3) for j in range(i)):
@@ -59,8 +65,8 @@ def validate_plan(plan, frame):
             if set(ids) != expected:
                 raise ValueError("Grouped budgets must retain intact groups.")
     elif regime == "temporal":
-        times = pd.to_datetime(frame[plan["time_column"]], errors="raise")
-        if times.isna().any():
+        times = pd.to_datetime(frame[plan["time_column"]], errors="coerce", utc=True)
+        if times.iloc[required_rows].isna().any():
             raise ValueError("Time metadata must not be missing.")
         if not (times.iloc[plan["model_fit_ids"]].max() < times.iloc[plan["calibration_ids"]].min()
                 and times.iloc[plan["calibration_ids"]].max() < times.iloc[plan["test_ids"]].min()):
@@ -104,7 +110,9 @@ def capture(frame, target, plan, factory, options, provenance):
         outputs[f"p_{part}"] = scores.tolist()
         outputs[f"y_{part}"] = labels.iloc[ids].tolist()
     record = {key: plan[key] for key in ("backend", "dataset", "split_id", "regime",
-               "model_fit_ids", "calibration_ids", "test_ids", "budgets")}
+               "official_train_ids", "model_fit_ids", "calibration_ids", "test_ids", "budgets")}
+    record["official_train_row_sha256"] = row_hash(plan["official_train_ids"])
+    record["official_test_row_sha256"] = row_hash(plan["test_ids"])
     for optional in ("selection_folds", "budget_exclusions"):
         if optional in plan:
             record[optional] = plan[optional]
@@ -112,7 +120,7 @@ def capture(frame, target, plan, factory, options, provenance):
         record["calibration_groups"] = frame[plan["group_column"]].iloc[plan["calibration_ids"]].tolist()
     elif plan["regime"] == "temporal":
         record["calibration_times"] = pd.to_datetime(
-            frame[plan["time_column"]].iloc[plan["calibration_ids"]]).astype(str).tolist()
+            frame[plan["time_column"]].iloc[plan["calibration_ids"]], utc=True).astype(str).tolist()
     record.update(classes=[x.item() if isinstance(x, np.generic) else x for x in classes],
                   provenance=provenance, model_options=options,
                   timings={"model_fit_seconds": fit_seconds, **timings}, **outputs)
