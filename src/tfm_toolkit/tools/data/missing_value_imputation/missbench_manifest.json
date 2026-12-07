@@ -1,0 +1,228 @@
+{
+  "upstream_revision": "d5039363df436b947ba8e4631bbd0488bb0d71d3",
+  "p": 0.4,
+  "base_seed": 0,
+  "repeat": 0,
+  "expected_pairs": 462,
+  "datasets": [
+    {
+      "name": "EgyptianSkulls",
+      "openml_id": 1099
+    },
+    {
+      "name": "humans_numeric",
+      "openml_id": 1058
+    },
+    {
+      "name": "FacultySalaries",
+      "openml_id": 1096
+    },
+    {
+      "name": "SMSA",
+      "openml_id": 1091
+    },
+    {
+      "name": "Student-Scores",
+      "openml_id": 45592
+    },
+    {
+      "name": "analcatdata_election2000",
+      "openml_id": 527
+    },
+    {
+      "name": "analcatdata_gviolence",
+      "openml_id": 518
+    },
+    {
+      "name": "analcatdata_olympic2000",
+      "openml_id": 530
+    },
+    {
+      "name": "baskball",
+      "openml_id": 214
+    },
+    {
+      "name": "visualizing_hamster",
+      "openml_id": 708
+    },
+    {
+      "name": "witmer_census_1980",
+      "openml_id": 668
+    },
+    {
+      "name": "MercuryinBass",
+      "openml_id": 1090
+    },
+    {
+      "name": "SolarPower",
+      "openml_id": 42328
+    },
+    {
+      "name": "WineDataset",
+      "openml_id": 43571
+    },
+    {
+      "name": "alcohol-qcm-sensor",
+      "openml_id": 42930
+    },
+    {
+      "name": "benzo32",
+      "openml_id": 434
+    },
+    {
+      "name": "machine_cpu",
+      "openml_id": 230
+    },
+    {
+      "name": "pwLinear",
+      "openml_id": 229
+    },
+    {
+      "name": "pyrim",
+      "openml_id": 217
+    },
+    {
+      "name": "slump",
+      "openml_id": 41558
+    },
+    {
+      "name": "ICU",
+      "openml_id": 1097
+    },
+    {
+      "name": "appendicitis_test",
+      "openml_id": 45589
+    },
+    {
+      "name": "appendicitis_test_edsa",
+      "openml_id": 45591
+    },
+    {
+      "name": "breast-cancer-coimbra",
+      "openml_id": 42900
+    },
+    {
+      "name": "Rainfall-in-Kerala-1901-2017",
+      "openml_id": 43806
+    },
+    {
+      "name": "pollution",
+      "openml_id": 542
+    },
+    {
+      "name": "treepipit",
+      "openml_id": 40505
+    },
+    {
+      "name": "autoPrice",
+      "openml_id": 207
+    },
+    {
+      "name": "dataset_analcatdata_creditscore",
+      "openml_id": 46534
+    },
+    {
+      "name": "Swiss-banknote-conterfeit-detection",
+      "openml_id": 43477
+    },
+    {
+      "name": "Glass-Classification",
+      "openml_id": 43750
+    },
+    {
+      "name": "chatfield_4",
+      "openml_id": 695
+    },
+    {
+      "name": "chscase_vine1",
+      "openml_id": 691
+    },
+    {
+      "name": "edm",
+      "openml_id": 41552
+    },
+    {
+      "name": "metafeatures",
+      "openml_id": 46307
+    },
+    {
+      "name": "rabe_131",
+      "openml_id": 692
+    },
+    {
+      "name": "rabe_148",
+      "openml_id": 710
+    },
+    {
+      "name": "rabe_265",
+      "openml_id": 660
+    },
+    {
+      "name": "sleuth_case1201",
+      "openml_id": 707
+    },
+    {
+      "name": "sleuth_ex1605",
+      "openml_id": 687
+    },
+    {
+      "name": "wisconsin",
+      "openml_id": 191
+    },
+    {
+      "name": "divorce_prediction",
+      "openml_id": 46756
+    }
+  ],
+  "patterns": [
+    {
+      "key": "mcar",
+      "code": "MCAR"
+    },
+    {
+      "key": "col_mar",
+      "code": "MAR"
+    },
+    {
+      "key": "self_mnar",
+      "code": "MNAR"
+    },
+    {
+      "key": "nn_mnar",
+      "code": "MAR_Neural"
+    },
+    {
+      "key": "block_mnar",
+      "code": "MAR_BlockNeural"
+    },
+    {
+      "key": "pol_mnar",
+      "code": "MNARPolarizationPattern"
+    },
+    {
+      "key": "soft_pol_mnar",
+      "code": "MNARSoftPolarizationPattern"
+    },
+    {
+      "key": "latent_mnar",
+      "code": "MNARLatentFactorPattern"
+    },
+    {
+      "key": "clust_mnar",
+      "code": "MNARClusterLevelPattern"
+    },
+    {
+      "key": "phase_mnar",
+      "code": "MNARTwoPhaseSubsetPattern"
+    },
+    {
+      "key": "censor_mnar",
+      "code": "MNARCensoringPattern"
+    }
+  ],
+  "source_sha256": {
+    "datasets.py": "b3b1a791cb90f699d91e42cfa1cd562da3e4c6aa3cd77ee4e0bf51e6ac6db724",
+    "patterns.py": "3cf20f3fed4a5b2d433996bcd68ac7b307d6d573243ce18037f4b691ff7606f2",
+    "metrics.py": "59b9517310f6c4fab4a354d8e70fd32b1b524815044ef3c12120605521a1ba69"
+  }
+}

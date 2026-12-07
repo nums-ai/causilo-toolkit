@@ -166,3 +166,36 @@ Studio retry reservation `b3247ef8b9e94c278f185d62f9937ff0` was rejected with
 No new Slurm ID was returned; `nums status` rejected this lease and its retained
 output directory was absent. Do not assume a model ran or create duplicate work
 until the scheduler/reservation state is rechecked.
+
+### Full numeric matrix runner
+
+The [numeric runner](numeric_benchmark.py) consumes the pinned upstream
+`openml/<dataset>/<PATTERN>_0.4/{missing,true}.npy` exports. It enumerates all 462
+pairs from [missbench_manifest.json](missbench_manifest.json), records input hashes,
+one cold sweep then repeated identical warm sweeps, finite completion and observed
+preservation, per-column metric coverage, CUDA peak allocation and saved predictions.
+It logs errors explicitly and never counts failed/unscorable pairs as completed.
+It does not generate upstream masks or run the licensed comparators yet.
+
+```sh
+python -m tfm_toolkit.tools.data.missing_value_imputation.numeric_benchmark \
+  --data-root /path/to/upstream/benchmark/data --backend causilo --device cuda \
+  --repeats 20 --output /results/missbench-causilo
+```
+
+Use `--pilot-pairs N` only for development; its output always labels itself a pilot.
+Cold sweep means first traversal in that process, not a fresh process per matrix.
+No adoption pass is emitted without the separately matched comparators and mixed
+backend audit. Final dataset-paired uncertainty and aggregate success evaluation
+remain to be implemented. The source metadata inventory itself is factual; no
+upstream mask/runtime source is incorporated.
+
+Pinned backend preflight for the next integration: `causilo==1.5.1` local model1.5;
+`structured-data-models==0.3.0` Kumo checkpoint v1.0.1;
+`tabpfn==10.3.0` with explicit `ModelVersion.V3_5`, and
+`tabpfn-extensions==0.6.3`. TabPFN model access requires accepted terms and provider
+authentication. Kumo returns class probabilities or 999 regression quantiles,
+requiring a declared point-estimate rule in its adapter. Exact checkpoint limits
+and backend coverage still need model preflight. Extensions accepts encoded
+float32 tables: fit categorical encoders only on training data and log unsupported
+high-cardinality categorical targets rather than rounding regressor output.
