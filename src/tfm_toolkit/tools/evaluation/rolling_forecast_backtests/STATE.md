@@ -205,3 +205,51 @@ evidence is checked against the full scope.
   A precise user question is pending about professional license authority and
   noncommercial evaluation/output use under the pinned license. No weights were
   downloaded or terms accepted. Do not describe this as a Hugging Face access denial.
+
+## Current checkpoint: two completed native pilots and bounded streaming execution
+
+This section supersedes earlier live/pending statuses above. Goal remains active;
+full97 criterion is unverified. Latest strict fixture coverage is13/97 configurations,
+11,267 windows; four immutable83431f3 CPU shards remain running. No Studio job
+from this chat is outstanding. Do not edit their checkout or discard partial caches.
+
+- Causilo4600/request0af76d818633472187b5557b1ff7a1a8 completed node05/H100,
+  sourceb1e6882e0de1c699bb4010f4f8044141b845f57c: five synthetic windows,
+  three settings, five repetitions,759 calls including warmups. Model-change
+  medians toolkit0.416635897s, FEV1.138055043s, control0.421139089s. Whole-process
+  RSS3,373,973,504bytes. Fresh CPU restart300hits/0calls; official MASE/CRPS error0.
+- Kumo4613/request0b996268c27a47ed97f1e568cdc5cdef completed node05/H100,
+  source200ecfc56c795b52ad2f44314d8e649366667430: same bounded workload,759calls.
+  Model-change medians toolkit1.167030651s, FEV3.429497952s, control1.166219339s.
+  Whole-process RSS2,412,466,176bytes. Fresh CPU restart300hits/0calls; official
+  MASE/CRPS error0. Native report SHA256
+  6f7048f6e7b21ffdef4b185868306314c5bfebda8080371fceddb6d836fde42b.
+- These are synthetic integration pilots, ZERO model-backed GIFT coverage. The
+  FEV arm uses native windows/common scoring. Pilot interrupted timing boundaries
+  and per-scenario RSS remain limitations. Exact raw reports and joined receipts
+  are retained in this chat's outputs and own managed request directories.
+- SQLiteWindowManifest retains keys/ranks/input-target digests, not full histories.
+  StreamingForecastSink format2 writes bounded Parquet parts, a disk tensor index,
+  exact logical digests and a final COMMITTED marker. run_stream_arm uses one
+  scenario/source iterator at a time, fixed canonical prefix, duplicate/missing
+  checks and official global output scoring inside the timer.
+- Saved native Causilo/Kumo forecasts passed CPU streaming integration:60 total
+  hits/0calls, exact rows/tensors/scores/official metrics, no vendor modules loaded.
+- Real ett2/D/short fixture integration passed21 official windows,7 expanded series,
+  exact native FEV histories/targets. Three actual SIGKILL subprocesses stop at25/63
+  stable combinations. Fresh cached processes hit25/compute38 vs stock63; all
+  canonical full outputs and official metrics match. Fixture only, no speed claim.
+- Period optimization contracts pass11 frequencies and exact old cache keys.
+  Bounded30,000-observation microbenchmark: converter2.26857x; context adapter
+  104.93850x; exact external context tables. This is not workflow speed evidence.
+- New studio/gift_forecaster.py builds pinned lazy Causilo/Kumo profiles whose
+  identities are stable across datasets and checkout relocation; fresh context
+  binding per call, resident native weights. Caller owns synthetic nonbenchmark
+  warmups, global RNG seeds and hardware metadata. Targeted remote contracts
+  are running in tfm-rolling-gift-factory-contracts.
+- Next: real-GIFT model worker and five-repeat orchestrator, metadata census for
+  full global selection/cost planning, then concrete Pool execution. Pool preview
+  accepts8GPU resources; no Pool job has been submitted by this chat.
+- TabPFN3.5 professional authority/noncommercial use question remains pending;
+  no weights downloaded or terms accepted. Correct public repository is
+  Prior-Labs/tabpfn_3_5; do not misreport an access denial.

@@ -261,3 +261,27 @@ official MASE/CRPS and NaN-population parity; same-backend FEV and cache-control
 timings; Causilo, Kumo Tabular and TabPFN model-backed coverage; clean-restart
 and zero-future-read evidence across that full workload. A passing pilot does
 not satisfy these gates. Specialist forecasters must remain separate arms.
+
+## Bounded streaming execution
+
+`GiftWindowSource.from_pinned` binds the official loader and selected Arrow bytes
+to the verified data manifest. It streams official windows and exports native
+FEV inputs with lossless float32 widening. `SQLiteWindowManifest.build` records
+canonical ranks, input and target digests without retaining all histories.
+`run_stream_arm` executes one scenario using those ranks and the same forecasting
+callable for toolkit, native FEV and independent per-window cache arms. Outputs
+are bounded Parquet parts and a read-only indexed forecast tensor store. A final
+`COMMITTED` marker distinguishes complete outputs from interrupted directories.
+Use a fresh output directory after a crash and retain completed forecast caches.
+
+Supply `score_gift_output` through the execution primitive's `output_scorer`
+callback to include official global MASE/CRPS evaluation inside elapsed time.
+The primitive is not itself the full97/five-repeat benchmark orchestrator.
+
+Two synthetic native-model pilots completed on node05/H100: Causilo4600 and
+Kumo4613. Their changed-model reruns were63.39% and65.97% faster than the paired
+native-FEV/common-scorer arm, respectively. Toolkit versus independent-cache
+latency was1.07% faster for Causilo and0.07% slower for Kumo. Each uses only five
+synthetic windows; no model-backed GIFT coverage or full adoption pass is claimed.
+Fresh CPU processes verified saved outputs with zero inference calls and exact
+official metrics. See STATE.md for sources, measurements and remaining gaps.
