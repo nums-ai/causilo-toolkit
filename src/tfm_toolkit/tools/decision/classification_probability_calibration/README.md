@@ -114,6 +114,10 @@ Inspect `.selection_`, `.fallback_reason_`, `.class_support_`, and
 partition plan. It accepts an authorized parquet table, target, generic
 `module:constructor`, JSON constructor options and provenance. The constructor
 must implement sklearn-compatible `fit`, `predict_proba`, and `classes_`.
+Alternatively it may expose the coordinated toolkit `prepare_proba(X_context,
+y_context)` capability returning a class-declaring probability DataFrame
+callable. Capture prepares that backend once, derives class identity from the
+calibration score columns, and checks the identical class set on test scores.
 Provider-specific setup remains external; no provider is downloaded implicitly.
 
 ```sh

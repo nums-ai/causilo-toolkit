@@ -30,6 +30,22 @@ class CaptureContracts(unittest.TestCase):
         self.assertEqual(record["classes"], [1, 0])
         self.assertEqual(record["y_test"], [0, 1, 0, 1])
 
+    def test_shared_prepared_backend_is_fit_once_and_declares_score_class_order(self):
+        fits = []
+        class Backend:
+            def prepare_proba(self, X, y):
+                fits.append(list(X.index))
+                def predict(query):
+                    if query.index[0] < 8:
+                        return pd.DataFrame(np.tile([.7,.3], (len(query),1)), index=query.index, columns=[1,0])
+                    return pd.DataFrame(np.tile([.2,.8], (len(query),1)), index=query.index, columns=[0,1])
+                return predict
+        record = capture(self.frame, "target", self.plan, Backend, {}, {})
+        self.assertEqual(fits, [[0,1,2,3]])
+        self.assertEqual(record["classes"], [1,0])
+        np.testing.assert_allclose(record["p_test"], np.tile([.8,.2], (4,1)))
+        self.assertEqual(record["provider_interface"], "prepared_backend")
+
     def test_partition_must_cover_official_train(self):
         self.plan["model_fit_ids"] = [0, 1]
         with self.assertRaisesRegex(ValueError, "partition"):

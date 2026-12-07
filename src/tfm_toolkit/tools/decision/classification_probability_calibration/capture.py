@@ -90,21 +90,35 @@ def capture(frame, target, plan, factory, options, provenance):
     labels = frame[target]
     model = factory(**options)
     started = time.perf_counter()
-    model.fit(features.iloc[plan["model_fit_ids"]], labels.iloc[plan["model_fit_ids"]])
+    prepare = getattr(model, "prepare_proba", None)
+    if callable(prepare):
+        predict = prepare(features.iloc[plan["model_fit_ids"]], labels.iloc[plan["model_fit_ids"]])
+        classes = None
+        interface = "prepared_backend"
+    else:
+        model.fit(features.iloc[plan["model_fit_ids"]], labels.iloc[plan["model_fit_ids"]])
+        predict = model.predict_proba
+        classes = list(model.classes_)
+        interface = "sklearn_estimator"
     fit_seconds = time.perf_counter() - started
-    classes = list(model.classes_)
+    if not callable(predict):
+        raise ValueError("Prepared probability backend must return a callable.")
     outputs = {}
     timings = {}
     for part in ("calibration", "test"):
         ids = plan[f"{part}_ids"]
         started = time.perf_counter()
-        scores = model.predict_proba(features.iloc[ids])
+        scores = predict(features.iloc[ids])
         timings[f"{part}_predict_seconds"] = time.perf_counter() - started
         # Preserve explicit score-column identity when a provider returns a frame.
         if isinstance(scores, pd.DataFrame):
             if not scores.index.equals(features.iloc[ids].index):
                 raise ValueError("Provider score DataFrame must retain query row identity.")
+            if classes is None:
+                classes = list(scores.columns)
             scores = probabilities(scores, classes)
+        elif classes is None:
+            raise ValueError("Prepared backend must declare class columns in a probability DataFrame.")
         scores = np.asarray(scores)
         if scores.shape != (len(ids), len(classes)):
             raise ValueError("Provider must return one probability row per query and one column per class.")
@@ -124,7 +138,7 @@ def capture(frame, target, plan, factory, options, provenance):
         _, record["calibration_times"] = normalized_times(
             frame[plan["time_column"]].iloc[plan["calibration_ids"]])
     record.update(classes=[x.item() if isinstance(x, np.generic) else x for x in classes],
-                  provenance=provenance, model_options=options,
+                  provenance=provenance, model_options=options, provider_interface=interface,
                   timings={"model_fit_seconds": fit_seconds, **timings}, **outputs)
     return record
 
