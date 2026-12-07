@@ -10,11 +10,46 @@ import pandas as pd
 
 from tfm_toolkit.tools.decision.classification_probability_calibration.capture import row_hash, validate_plan
 from tfm_toolkit.tools.decision.classification_probability_calibration.core2k import (
-    file_hash, load_published, prepare_plan, freeze_config,
+    file_hash, load_published, prepare_plan, freeze_config, record_entry,
+    write_bundle, write_record_index,
 )
 
 
 class Core2KCaptureContracts(unittest.TestCase):
+    def test_index_and_optional_bundle_preserve_record_bytes_without_eager_loading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "records").mkdir()
+            records = [{"backend": "fixture", "dataset": "d", "split_id": f"d/r0f{i}",
+                        "p_test": [[.2,.8]], "classes": ["no", "yes"]} for i in range(2)]
+            entries = []
+            for i, record in enumerate(records):
+                path = root / "records" / f"{i}.json"
+                path.write_text(json.dumps(record))
+                entries.append(record_entry(root, path, record))
+            config = {"seed": 19}
+            write_record_index(root, config, entries)
+            self.assertEqual(json.loads((root/"record-index.json").read_text())["records"], entries)
+            with patch.object(Path, "read_bytes", side_effect=AssertionError("no full record reads")), \
+                    patch.object(Path, "read_text", side_effect=AssertionError("no full record reads")):
+                write_bundle(root, config, entries)
+            bundle = json.loads((root/"probabilities.json").read_text())
+            self.assertEqual(bundle["records"], records)
+            self.assertEqual(bundle["metadata"], config)
+            (root/entries[0]["path"]).write_text("{}")
+            with self.assertRaisesRegex(ValueError, "changed after"):
+                write_bundle(root, config, entries)
+            self.assertEqual(json.loads((root/"probabilities.json").read_text()), bundle)
+
+    def test_record_index_rejects_a_mismatched_task_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "record.json"
+            record = {"backend": "fixture", "dataset": "d", "split_id": "d/r0f0"}
+            path.write_text(json.dumps(record))
+            with self.assertRaisesRegex(ValueError, "identity"):
+                record_entry(root, path, {**record, "split_id": "d/r0f1"})
+
     def test_resume_config_is_atomic_and_never_rewritten_when_identical(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "capture-config.json"

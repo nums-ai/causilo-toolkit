@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import time
 
 
@@ -36,6 +37,46 @@ def freeze_config(path, config):
     temporary.replace(path)
 
 
+def record_entry(root, path, identity, record=None):
+    """Validate a durable record before including it in a replay index."""
+    if record is None:
+        record = json.loads(path.read_text())
+    if any(record.get(key) != identity[key] for key in ("backend", "dataset", "split_id")):
+        raise ValueError("Durable record identity does not match its capture task.")
+    return {key: record[key] for key in ("backend", "dataset", "split_id")} | {
+        "path": path.relative_to(root).as_posix(), "sha256": file_hash(path)}
+
+
+def write_record_index(root, config, entries):
+    path = root / "record-index.json"
+    temporary = path.with_name(path.name + f".tmp.{os.getpid()}")
+    temporary.write_text(json.dumps({"schema_version": 1, "metadata": config,
+                                     "records": entries}, indent=2, allow_nan=False))
+    temporary.replace(path)
+
+
+def write_bundle(root, config, entries):
+    """Optional transport export; copy record bytes without loading all arrays."""
+    path = root / "probabilities.json"
+    temporary = path.with_name(path.name + f".tmp.{os.getpid()}")
+    with temporary.open("wb") as output:
+        output.write(b'{"schema_version":1,"metadata":')
+        output.write(json.dumps(config, allow_nan=False).encode())
+        output.write(b',"records":[')
+        for i, entry in enumerate(entries):
+            source = (root / entry["path"]).resolve()
+            if not source.is_relative_to(root.resolve()):
+                raise ValueError("Record paths must stay inside the capture directory.")
+            if file_hash(source) != entry["sha256"]:
+                raise ValueError("Durable record changed after its index was written.")
+            if i:
+                output.write(b",")
+            with source.open("rb") as stream:
+                shutil.copyfileobj(stream, output, length=1024*1024)
+        output.write(b"]}")
+    temporary.replace(path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--asset-root", type=Path, required=True)
@@ -52,6 +93,8 @@ def main():
     parser.add_argument("--cpus", type=int, default=1, help="Bound native CPU thread pools")
     parser.add_argument("--dataset", action="append", help="Explicit pilot subset; default all 98")
     parser.add_argument("--max-splits", type=int, help="Explicit pilot cap")
+    parser.add_argument("--write-bundle", action="store_true",
+                        help="Also export a single JSON bundle; default is indexed split files")
     parser.add_argument("--time-budget-seconds", type=float, default=0,
                         help="Stop before starting a new split after this budget (0=none)")
     args = parser.parse_args()
@@ -99,17 +142,35 @@ def main():
     started = time.monotonic()
     cached_dataset, cached = None, None
     paths = []
+    entries = {}
+    index_path = args.output / "record-index.json"
+    if index_path.exists():
+        old_index = json.loads(index_path.read_text())
+        if old_index.get("schema_version") != 1 or old_index.get("metadata") != config:
+            raise ValueError("Record index belongs to a different frozen capture config.")
+        for entry in old_index["records"]:
+            key = tuple(entry[k] for k in ("backend", "dataset", "split_id"))
+            path = (args.output / entry["path"]).resolve()
+            if key in entries or not path.is_relative_to(args.output.resolve()):
+                raise ValueError("Invalid duplicate or external record index path.")
+            if file_hash(path) != entry["sha256"]:
+                raise ValueError("Durable record differs from its frozen index hash.")
+            entries[key] = entry
     for dataset, split_id in expected:
         filename = hashlib.sha256(json.dumps((args.backend, dataset, split_id)).encode()).hexdigest()+".json"
         path = records_dir / filename
+        identity = {"backend": args.backend, "dataset": dataset, "split_id": split_id,
+                    "regime": {"random": "iid"}.get(metadata.get(dataset, {}).get("task_type"),
+                               metadata.get(dataset, {}).get("task_type", "iid"))}
+        key = args.backend, dataset, split_id
         if path.exists():
+            if key not in entries:
+                entries[key] = record_entry(args.output, path, identity)
+                write_record_index(args.output, config, list(entries.values()))
             paths.append(path)
             continue
         if args.time_budget_seconds and time.monotonic()-started >= args.time_budget_seconds:
             break
-        identity = {"backend": args.backend, "dataset": dataset, "split_id": split_id,
-                    "regime": {"random": "iid"}.get(metadata.get(dataset, {}).get("task_type"),
-                               metadata.get(dataset, {}).get("task_type", "iid"))}
         run_provenance = {**provenance, "git_commit": commit, "seed": args.seed,
                           "job_id": os.environ.get("SLURM_JOB_ID", provenance.get("job_id")),
                           "metadata_revision": args.metadata_revision,
@@ -132,13 +193,17 @@ def main():
         temporary = path.with_suffix(".tmp")
         temporary.write_text(json.dumps(record, allow_nan=False))
         temporary.replace(path)
+        entries[key] = record_entry(args.output, path, identity, record)
+        write_record_index(args.output, config, list(entries.values()))
         paths.append(path)
         print(json.dumps({**identity, "status": record.get("status", "ok"),
                           "reason": record.get("reason"), "record": str(path)}), flush=True)
-    # Keep per-split records durable before constructing a replay bundle.
-    bundle = {"schema_version": 1, "metadata": config,
-              "records": [json.loads(path.read_text()) for path in paths]}
-    (args.output / "probabilities.json").write_text(json.dumps(bundle, allow_nan=False))
+        del record
+        if "prepared" in locals():
+            del prepared
+    write_record_index(args.output, config, list(entries.values()))
+    if args.write_bundle:
+        write_bundle(args.output, config, list(entries.values()))
     print(json.dumps({"attempted": len(paths), "requested": len(expected),
                       "full_official_inventory": len(expected) == 1446,
                       "output": str(args.output)}, indent=2))
