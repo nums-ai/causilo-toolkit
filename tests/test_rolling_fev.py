@@ -139,6 +139,13 @@ class NativeFEVTests(unittest.TestCase):
                 self.assertEqual(sorted(actual, key=lambda w: w.inputs.key),
                                  sorted(reference, key=lambda w: w.inputs.key))
                 self.assertEqual((coverage.native_windows, coverage.serialized_windows), (4, 0))
+                streaming_coverage = WindowCoverage()
+                streamed = list(iter_fev_windows("tiny/track", task, frequency=frequency,
+                    coverage=streaming_coverage, aligned_rows=True))
+                self.assertEqual(sorted(streamed, key=lambda w: w.inputs.key),
+                                 sorted(reference, key=lambda w: w.inputs.key))
+                self.assertEqual((streaming_coverage.native_windows,
+                                  streaming_coverage.serialized_windows), (4, 0))
 
     def test_native_covariates_require_explicit_policy(self):
         task = fev.Task(dataset_path="unused.parquet", target="target", known_dynamic_columns=["weather"])
