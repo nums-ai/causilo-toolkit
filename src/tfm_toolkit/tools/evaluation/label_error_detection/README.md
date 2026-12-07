@@ -223,3 +223,33 @@ requiring an explicit stable tie policy for all-row ranking/AP. Its full pairwis
 half-dataset matrix is about 58 GB float32 on Credit Fraud, requiring suitable
 bounded remote CPU memory. AQuA's pinned environment uses Cleanlab 2.3.1 and
 must be isolated from the required 2.9.0 comparison environment.
+
+## Current evidence and continuation
+
+Draft implementation: [PR #8](https://github.com/nums-ai/tfm-toolkit/pull/8),
+branch `codex/label-error-detection-tool`, starting at backbone commit
+`7298e17a1b3a0b32458431c3c008e7572b51177f`. The code through `747036c` passes
+27 small contract/evaluator tests, the example, wheel imports/assets and
+generated request shell syntax. These establish software contracts only.
+There is no measured model-backed adoption delta yet.
+
+Studio smoke jobs 4530 and 4542 failed during setup, before model inference:
+respectively unavailable node-local paths and missing ensurepip. Job 4547
+(lease `989181945b7a4141836614bc7c3ec987`) is the single outstanding retry.
+It embeds source from `75025f3` and uses the checksum-pinned pip bootstrap.
+At this checkpoint it is PENDING with reason JobHeldUser in the managed queue.
+Check that exact job and retained lease before submitting anything else.
+A committed-project NUMS preview was rejected with “The hub rejected the
+request. Check its state before retrying.” No project job was submitted by
+those read-only previews. The working route is managed `studio submit`.
+
+Continue by monitoring 4547 through terminal state, evaluating its saved OOF
+cache on CPU, then running actual approved AQuA tables. Freeze source hashes,
+class-dependent rate matrices, instance-noise feature model, SimiFeat tie
+policy, and each backend execution mode before comparing quality. Implement
+and measure the remaining exact noise/comparator paths; do not substitute a
+proxy or treat the aggregate checker as evidence that runs occurred. Complete
+all 144 cells per applicable backend, downstream corrections and paired
+uncertainty. The human audit source and reviewers remain a required external
+labeling dependency; a clarification is pending. Preserve the full Notion
+Success Criterion. A smoke or pilot cannot complete the Goal.
