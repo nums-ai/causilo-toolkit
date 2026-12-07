@@ -509,3 +509,13 @@ indices, their order, split hash and deterministic donor/query samples. Actual
 integer sizes and the manifest averages are both recorded. No rows or constant
 columns are dropped. Preflight 4642 exposed the prior truncation bug; rerunning
 all 51 inputs against this correction is required before a larger model run.
+
+The `tabarena-fast-backends` managed Studio mode runs Kumo and TabPFN sequentially
+on Airfoil Self Noise and Maternal Health Risk with full official train context,
+32 donors, one test query and one timed repeat per dataset. It uses the pinned
+synthetic-pilot backend profiles and explicit fixed-native256 dispatch, verifies
+source/allocation/version before resolving the approved TabPFN 3.5 checkpoint,
+and writes separate backend results and journals. Each backend runs in a fresh
+process; failure of one retains the other's evidence. Use a one-GPU 900s job.
+The workload runner's interleaved schedule applies. This mode cannot establish
+full 32-query coverage or p95 acceptance.

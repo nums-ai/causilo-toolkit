@@ -24,7 +24,7 @@ case "$ATTRIBUTION_RUN_MODE" in
   kumo|kumo-fixed256) ATTRIBUTION_SDK=(structured-data-models==0.3.0) ;;
   tabpfn|tabpfn-fixed256) ATTRIBUTION_SDK=(tabpfn==10.3.0)
     ATTRIBUTION_REQUIREMENTS=src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-tabpfn.lock ;;
-  fast-backends) ATTRIBUTION_SDK=(structured-data-models==0.3.0 tabpfn==10.3.0)
+  fast-backends|tabarena-fast-backends) ATTRIBUTION_SDK=(structured-data-models==0.3.0 tabpfn==10.3.0)
     ATTRIBUTION_REQUIREMENTS=src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/requirements-tabpfn.lock ;;
   synthetic|data-preflight|data-preflight-all) ATTRIBUTION_SDK=() ;;
   pilot|precision|fixed32|fixed256|pool-causilo|pool-causilo-exact|tabarena-pilot) ;;
@@ -43,6 +43,45 @@ output = Path(os.environ.get('NUMS_RESULT_DIR') or os.environ.get('RESULT_DIR') 
 (output / 'environment-versions.json').write_text(json.dumps(versions, indent=2, sort_keys=True))
 PY
 "$PY" -m unittest discover -s tests
+if [[ "$ATTRIBUTION_RUN_MODE" == tabarena-fast-backends ]]; then
+  ATTRIBUTION_STATUS=0
+  for ATTRIBUTION_BACKEND_NAME in kumo tabpfn; do
+    if ATTRIBUTION_OPTIONS="$("$PY" - "$ATTRIBUTION_BACKEND_NAME" "$1" "$2" "$3" <<'PY'
+import json, sys
+import torch
+from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.execution import verify_source, execution_identity
+from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.model_smoke import _backend_options, _tabpfn_options, BACKEND_PACKAGES
+from importlib.metadata import version
+name, commit, fingerprint, request = sys.argv[1:]
+verify_source(commit, fingerprint)
+execution_identity("studio", request)
+if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
+    raise RuntimeError("Official backend pilot requires one allocated CUDA device.")
+package, expected = BACKEND_PACKAGES[name]
+if version(package) != expected:
+    raise RuntimeError("Backend package differs from its pinned pilot version.")
+options = _backend_options(name, "{}")
+if name == "tabpfn":
+    options = _tabpfn_options(options)
+options["native_batch_rows"] = 256
+print(json.dumps(options))
+PY
+)"; then
+      if "$PY" -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.tabarena_benchmark \
+        --backend "$ATTRIBUTION_BACKEND_NAME" --dataset airfoil_self_noise --dataset maternal_health_risk \
+        --queries 1 --repeats 1 --batch-size 256 --backend-options "$ATTRIBUTION_OPTIONS" \
+        --commit "${1:?}" --source-sha256 "${2:?}" --execution-id "${3:?}" \
+        --output "$OUTPUT_DIR/$ATTRIBUTION_BACKEND_NAME-tabarena-pilot.json"; then
+        :
+      else
+        ATTRIBUTION_STATUS=1
+      fi
+    else
+      ATTRIBUTION_STATUS=1
+    fi
+  done
+  exit "$ATTRIBUTION_STATUS"
+fi
 if [[ "$ATTRIBUTION_RUN_MODE" == fast-backends ]]; then
   ATTRIBUTION_STATUS=0
   for ATTRIBUTION_BACKEND_NAME in kumo tabpfn; do
