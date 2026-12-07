@@ -49,3 +49,20 @@ class ForecastContextTests(unittest.TestCase):
         self.build(builder, 12)
         with self.assertRaisesRegex(ValueError, "regular frequency"):
             self.build(builder, 16, self.history.drop(self.history.index[14]))
+
+
+class ForecastReplayTests(unittest.TestCase):
+    def test_offline_model_replay_keeps_keys_and_values_identical(self):
+        from tfm_toolkit.tools.context.time_series_forecasting_context.benchmark import (
+            OfflineMean, Reduction, replay, synthetic_batches,
+        )
+
+        batches = synthetic_batches(42)
+        timings, reuse = replay(lambda: Reduction(OfflineMean(), reuse=True, rows_per_horizon=8), batches, repeats=2)
+        _, control = replay(lambda: Reduction(OfflineMean(), reuse=False, rows_per_horizon=8), batches, repeats=2)
+        self.assertEqual(timings["samples"], 6)
+        for (keys, values), (control_keys, control_values) in zip(reuse, control, strict=True):
+            assert_frame_equal(keys, control_keys)
+            self.assertEqual(values.shape, (9, 4))
+            np.testing.assert_array_equal(values, control_values)
+            self.assertTrue(np.all(np.diff(values, axis=0) >= 0))

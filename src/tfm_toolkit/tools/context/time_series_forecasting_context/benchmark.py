@@ -59,19 +59,23 @@ class Reduction:
                 window.history, cutoff=window.history.index[-1], horizon=window.horizon,
                 freq=window.freq, series_id=window.series_id,
             )
-            point = Predictor(backend=self.backend).fit(
-                context.X_context, context.y_context,
-            ).predict(context.X_query).to_numpy(dtype=float)
-            # Historical persistence errors are observed at this origin.
-            offsets = np.column_stack([
-                np.quantile(
-                    context.y_context[context.X_context.horizon == step].to_numpy()
-                    - context.X_context.loc[context.X_context.horizon == step, "lag_0"].to_numpy(),
-                    QUANTILES,
-                )
-                for step in range(1, window.horizon + 1)
-            ])
-            predictions = point + offsets - offsets[4]
+            quantile_prepare = getattr(self.backend, "prepare_quantiles", None)
+            if quantile_prepare is not None:
+                predict = quantile_prepare(context.X_context, context.y_context, QUANTILES)
+                predictions = np.asarray(predict(context.X_query), dtype=float)
+            else:
+                point = Predictor(backend=self.backend).fit(
+                    context.X_context, context.y_context,
+                ).predict(context.X_query).to_numpy(dtype=float)
+                # Historical persistence errors are observed at this origin.
+                residuals = context.y_context - context.X_context["lag_0"]
+                offsets = np.column_stack([
+                    np.quantile(residuals[context.X_context.horizon == step], QUANTILES)
+                    for step in range(1, window.horizon + 1)
+                ])
+                predictions = point + offsets - offsets[4]
+            if predictions.shape != (len(QUANTILES), window.horizon):
+                raise ValueError(f"Invalid forecast shape for {window.series_id}")
             if not np.isfinite(predictions).all():
                 raise ValueError(f"Nonfinite forecast for {window.series_id}")
             forecasts.append((context.query_keys, predictions))
@@ -86,6 +90,9 @@ def replay(factory, batches, *, repeats, sync=lambda: None):
     """Time a fixed origin sequence and retain forecasts from the first replay."""
     started = perf_counter()
     route = factory()
+    sync()
+    initialization = perf_counter() - started
+    started = perf_counter()
     route.forecast(batches[0])
     sync()
     cold = perf_counter() - started
@@ -99,7 +106,12 @@ def replay(factory, batches, *, repeats, sync=lambda: None):
             timings.append(perf_counter() - started)
             if repeat == 0:
                 predictions.extend(result)
-    return {"cold_first_batch_seconds": cold, **timing_summary(timings)}, predictions
+    return {
+        "cold_initialization_seconds": initialization,
+        "cold_first_batch_seconds": cold,
+        **timing_summary(timings),
+        "warm_seconds": timings,
+    }, predictions
 
 
 def synthetic_batches(seed):

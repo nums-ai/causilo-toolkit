@@ -1,41 +1,103 @@
 # Time-Series Forecasting Context
 
-Status: Proposed
+Status: Context construction implemented. Full model evaluation in progress.
 
 ## User workflow
 
-- **When to use** — You have regularly spaced timestamped observations and
-  want to supply the same forecast setup to different tabular models.
-- **Why use it** — Reuse a leakage-aware conversion from history to labeled
-  context and future query rows, including common work across horizons.
-- **What to expect** — Labeled context rows, query rows, and a mapping from
-  query rows to series and forecast timestamps. The selected backend can
-  then consume those rows through the toolkit's shared prediction API.
+- **When to use** — You have a regularly spaced numeric time series and want
+  to run the same forecasting reduction through different tabular models.
+- **Why use it** — The builder applies one availability rule to every training
+  label and can reuse lag and calendar features across rolling cutoffs.
+- **What to expect** — Aligned labeled context, one query row per future step,
+  and separate tables mapping the rows to series, origins and timestamps.
+
+```sh
+python -m pip install -e .
+python -m tfm_toolkit.tools.context.time_series_forecasting_context.example
+```
+
+The [example](example.py) prints four dated forecasts from the shared
+`Predictor` using a small offline regression backend. With your own data:
+
+```python
+import pandas as pd
+
+from tfm_toolkit import Predictor
+from tfm_toolkit.tools.context.time_series_forecasting_context import ForecastContextBuilder
+
+history = pd.read_csv("history.csv", parse_dates=["timestamp"]).set_index("timestamp")["value"]
+builder = ForecastContextBuilder(lags=(0, 1, 7), max_rows_per_horizon=128)
+batch = builder.build(history, cutoff=history.index[-1], horizon=7, freq="D", series_id="sales")
+
+# Supply your own regression backend implementing the toolkit Backend contract.
+prediction = Predictor(backend=backend).fit(batch.X_context, batch.y_context).predict(batch.X_query)
+result = batch.query_keys.assign(prediction=prediction)
+```
+
+Pass a Series with unique, increasing timestamps on the declared frequency.
+The observed prefix must contain the cutoff, have finite values and have enough
+observations to provide a labeled row for every horizon. For rolling forecasts,
+keep one builder per series. `max_rows_per_horizon` counts the most recent
+labeled rows per step. The default uses every eligible row.
 
 ## TFM mechanism
 
-For each forecast origin and horizon, construct context features from lags
-and calendar values available at each historical row's origin. Include a
-historical row only when its horizon-specific label is observable at the
-current cutoff. Build the future query from the history known at the current
-origin. Reuse lag and calendar preparation across horizons that share inputs.
+A single regression context pools direct forecast horizons. Each training
+origin uses its own observed lags, the requested horizon and calendar fields
+at the corresponding target date. A training label enters only once its
+timestamp is at or before the forecast cutoff. Lag 0 is the value observed at
+the row's origin. Query rows use the lags at the cutoff and future timestamps
+generated from the declared frequency. Series and timestamp keys are
+separate from the model features.
+
+Reuse applies to toolkit lag and calendar arrays. Each fit still prepares the
+backend with all selected rows. The builder validates the observed prefix before
+reusing it and rebuilds after a revision or a shorter cutoff. Set `reuse=False`
+for the matched control.
 
 ## Sources & license
 
-[From Tables to Time](https://arxiv.org/abs/2501.02945) informs the tabular
-reduction. Use [TabPFN-TS v1.4.0](https://github.com/PriorLabs/tabpfn-time-series/releases/tag/v1.4.0)
-as an external forecast baseline ([Apache-2.0 code](https://github.com/PriorLabs/tabpfn-time-series/blob/v1.4.0/LICENSE)).
-Check model terms through the [shared registry](../../../../../docs/licensing.md#shared-registry)
-and confirm [GIFT-Eval dataset](https://huggingface.co/datasets/Salesforce/GiftEval)
-terms before a full run or publication.
+[From Tables to Time](https://arxiv.org/abs/2501.02945) informs the independent
+tabular reduction. [TabPFN-TS v1.4.0](https://github.com/PriorLabs/tabpfn-time-series/releases/tag/v1.4.0)
+is an external specialist dependency with Apache-2.0 pipeline code. Check local
+model terms for Causilo, Kumo and TabPFN v3.5 in the
+[shared registry](../../../../../docs/licensing.md#shared-registry). The synthetic
+example and smoke data are generated in this repository. The full workload uses
+the research [GIFT-Eval dataset](https://huggingface.co/datasets/Salesforce/GiftEval).
+The tool maintainer must verify model, dataset and output terms for the intended
+run and publication. Keep checkpoint and individual benchmark output files out
+of the repository.
 
 ## Evaluation
 
-Use all 97 [GIFT-Eval configurations](https://github.com/SalesforceAIResearch/gift-eval/blob/c81dada87a38be2eae3b01042944204c8f949acf/results/Seasonal_Naive/all_results.csv).
-Require exact forecast keys and zero reads past the origin. On the same input
-windows, compare context preparation with and without feature reuse. Target
-at least 30% lower warm preparation p95, with identical context and query
-tables across the two runs. Use the resulting tables to evaluate downstream
-forecast quality through the shared prediction path. Target MASE within 2%
-of the local TabPFN-TS v1.4.0 and TabPFN 3.5 baseline, and the same margin on
-CRPS for a separately specified quantile path.
+```sh
+python -m unittest discover -s tests -p 'test_time_series_forecasting_context.py'
+python -m tfm_toolkit.tools.context.time_series_forecasting_context.benchmark --repeats 15
+```
+
+The contract tests check leakage at the cutoff, rolling reuse parity, and rejection
+of an irregular observed prefix. The example and benchmark use the same public
+context API. The synthetic replay times feature preparation through point and
+quantile prediction. Each point-only backend uses the same historical
+persistence errors per horizon to supply centered quantile offsets.
+
+The [Notion protocol](https://app.notion.com/p/42f90e8b9973812d859ecfa3b1d62918)
+requires all rolling origins in the 97
+[pinned GIFT-Eval configurations](https://github.com/SalesforceAIResearch/gift-eval/blob/c81dada87a38be2eae3b01042944204c8f949acf/scripts/dataset_configurations.csv).
+Compare Causilo, Kumo Tabular and TabPFN, holding origin, horizon, available data,
+quantiles, batch composition and processing budget fixed. Report the TabPFN-TS
+v1.4.0 LOCAL specialist with TabPFN v3.5 separately. A recommendation requires
+official aggregate MASE and CRPS each within +2% of the specialist and warm
+repeated-batch p95 at least 30% lower than the same backend with reuse disabled.
+Report cold initialization and compilation separately from warm replay.
+
+On the synthetic pilot, Causilo 1.5.1 produced matching forecast values and
+keys on an H100 with three repeats of three consecutive origins. Warm p95 was
+533.7 ms without reuse and 495.7 ms with reuse, a 7.1% reduction. Studio job
+`4533` used toolkit commit `a9d424c5e30162ee3ccd8224d4ebc126dacc4667`,
+seed 42 and 16 context rows per step. The verified regression checkpoint was
+`nums-ai/causilo-1.5@4ca2275bae85014a19422e8c18fcf8f24c5c14e1`, SHA-256
+`0f4e40f1ca671dd5d85cbb159e7e638606274f02bc73cdf861265a10fedbf3be`.
+The first batch took 7.22 s for the first arm and 0.39 s for the second in
+one process, so this run supplies one process-cold observation. The pilot
+did not score GIFT-Eval quality.
