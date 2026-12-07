@@ -7,6 +7,7 @@ set -euo pipefail
 
 # Submit a copy with the exact reviewed toolkit commit substituted below.
 toolkit_commit=REPLACE_WITH_TOOLKIT_COMMIT
+pilot_arm=causilo
 [[ "$toolkit_commit" =~ ^[a-f0-9]{40}$ ]] || { echo "Set the 40-character toolkit commit." >&2; exit 2; }
 output=${NUMS_RESULT_DIR:?Studio result directory is missing}
 exec >"$output/bootstrap.log" 2>&1
@@ -36,4 +37,4 @@ else
         --extra-index-url https://download.pytorch.org/whl/cu130 'torch==2.14.1+cu130'
 fi
 cd "$scratch/source"
-bash src/tfm_toolkit/tools/context/time_series_forecasting_context/nums_native_causilo.sh "$output"
+bash src/tfm_toolkit/tools/context/time_series_forecasting_context/nums_native_causilo.sh "$output" "$pilot_arm"
