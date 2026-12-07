@@ -97,3 +97,19 @@ class ForecastReplayTests(unittest.TestCase):
         self.assertEqual(result.X_context["lag_7"].tolist(), [8.0, 8.0, 8.0])
         self.assertEqual(result.y_context.tolist(), [9.0, 70.0, 70.0])
         self.assertEqual(result.X_query["lag_7"].tolist(), [8.0, 8.0])
+
+    def test_latency_bootstrap_matches_explicit_paired_resampling(self):
+        from tfm_toolkit.tools.context.time_series_forecasting_context.results import paired_latency
+
+        reuse = [[7, 2], [7], [9, 2, 4, 2]]
+        control = [[2, 8], [6], [19, 5, 4, 10]]
+        rng = np.random.default_rng(42)
+        expected = []
+        for _ in range(50):
+            indices = rng.integers(3, size=3)
+            a = np.concatenate([reuse[i] for i in indices])
+            b = np.concatenate([control[i] for i in indices])
+            expected.append(1 - np.quantile(a, .95) / np.quantile(b, .95))
+        measured = paired_latency(reuse, control, draws=50)
+        np.testing.assert_allclose(measured["ci95"], np.quantile(expected, [.025, .975]))
+        self.assertEqual(measured["samples_per_arm"], 7)

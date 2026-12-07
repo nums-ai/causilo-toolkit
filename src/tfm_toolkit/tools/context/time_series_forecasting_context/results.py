@@ -65,20 +65,39 @@ def paired_latency(reuse, control, *, seed=42, draws=2000):
     if any(a.ndim != 1 or a.shape != b.shape or not a.size for a, b in pairs):
         raise ValueError("Timing blocks must contain the same number of batches")
 
-    def p95(indices, arm):
-        values = np.concatenate([pairs[i][arm] for i in indices])
-        return float(np.quantile(values, .95))
+    lengths = np.array([len(a) for a, _ in pairs])
+    blocks = np.repeat(np.arange(len(pairs)), lengths)
 
-    indices = range(len(pairs))
-    reuse_p95, control_p95 = p95(indices, 0), p95(indices, 1)
+    def ranked(arm):
+        values = np.concatenate([pair[arm] for pair in pairs])
+        order = np.argsort(values)
+        return values[order], blocks[order]
+
+    def quantile(counts, values, block_ids, rank):
+        # A resampled block contributes the same multiplicity to each of its
+        # values. Read the surrounding ranks from the weighted sorted array.
+        cumulative = np.cumsum(counts[block_ids])
+        rank_lo = int(rank)
+        neighbours = np.searchsorted(cumulative, [rank_lo, int(np.ceil(rank))], side="right")
+        lo, hi = values[neighbours]
+        return float(lo + (hi - lo) * (rank - rank_lo))
+
+    reuse_values, reuse_ids = ranked(0)
+    control_values, control_ids = ranked(1)
+    reuse_p95, control_p95 = [float(np.quantile(values, .95)) for values in (reuse_values, control_values)]
     rng = np.random.default_rng(seed)
     deltas = []
     for _ in range(draws):
         sample = rng.integers(len(pairs), size=len(pairs))
-        deltas.append(1 - p95(sample, 0) / p95(sample, 1))
+        counts = np.bincount(sample, minlength=len(pairs))
+        # Sum sampled lengths using the original draws for linear complexity.
+        rank = .95 * (int(lengths[sample].sum()) - 1)
+        a = quantile(counts, reuse_values, reuse_ids, rank)
+        b = quantile(counts, control_values, control_ids, rank)
+        deltas.append(1 - a / b)
     return {
         "reuse_p95": reuse_p95, "control_p95": control_p95,
-        "samples_per_arm": sum(len(a) for a, _ in pairs),
+        "samples_per_arm": int(lengths.sum()),
         "reduction": 1 - reuse_p95 / control_p95,
         "ci95": _interval(deltas),
     }
