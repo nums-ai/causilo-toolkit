@@ -587,3 +587,14 @@ Historical saved predictions retain their original timing and normalization
 conventions. Static hybrid rankers are built during setup; dynamic eligibility
 may defer training until the first query requiring retrieval, so its cold cost
 must be retained separately before any adoption claim.
+
+`nums-tabpfn.yaml` and `portable_tabpfn.py` provide the corresponding bounded
+research diagnostic for SDK 10.3.0 and the original TabPFN 3.5 checkpoint at
+revision `06bf2ba35c80a92a3b9abb436b99cf49e7a0365e` (SHA256
+`ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3`).
+It tests imports before downloading the 876,027,932-byte checkpoint into
+allocation scratch. The SDK's license enforcement is unchanged. This path is
+restricted to the previously reviewed internal noncommercial research mode;
+it does not establish license applicability for every Core2K dataset. Any
+missing dependency or license/account check is retained as a failed phase,
+with no provider substitution. The path has not yet executed a real model.
