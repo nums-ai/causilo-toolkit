@@ -52,6 +52,7 @@ class Reduction:
             if builder is None:
                 builder = ForecastContextBuilder(
                     reuse=self.reuse, max_rows_per_horizon=self.rows_per_horizon,
+                    pad_initial_lags=True,
                 )
                 if self.reuse:
                     self.builders[window.series_id] = builder

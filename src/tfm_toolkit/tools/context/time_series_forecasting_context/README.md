@@ -38,7 +38,9 @@ Pass a Series with unique, increasing timestamps on the declared frequency.
 The observed prefix must contain the cutoff, have finite values and have enough
 observations to provide a labeled row for every horizon. For rolling forecasts,
 keep one builder per series. `max_rows_per_horizon` counts the most recent
-labeled rows per step. The default uses every eligible row.
+labeled rows per step. The default uses every eligible row. With `pad_initial_lags=True`, leading
+lags before the first timestamp take the first observed value. The GIFT-Eval
+reduction enables this option for short histories.
 
 ## TFM mechanism
 

@@ -89,3 +89,11 @@ class ForecastReplayTests(unittest.TestCase):
         reuse[configurations[0]]["split_sha256"] = "mismatch"
         with self.assertRaisesRegex(ValueError, "split differs"):
             qualify(reuse, baseline, baseline, configurations, **arguments)
+
+    def test_short_history_padding_uses_only_values_at_the_training_origin(self):
+        builder = ForecastContextBuilder(lags=(0, 7), pad_initial_lags=True)
+        history = pd.Series([8.0, 9.0, 70.0, 99.0], pd.date_range("2024-01-01", periods=4))
+        result = builder.build(history, cutoff=history.index[2], horizon=2, freq="D")
+        self.assertEqual(result.X_context["lag_7"].tolist(), [8.0, 8.0, 8.0])
+        self.assertEqual(result.y_context.tolist(), [9.0, 70.0, 70.0])
+        self.assertEqual(result.X_query["lag_7"].tolist(), [8.0, 8.0])

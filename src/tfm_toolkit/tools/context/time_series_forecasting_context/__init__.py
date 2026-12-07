@@ -44,10 +44,14 @@ class ForecastContextBuilder:
     """Convert one series at a time. Lag 0 is the observation at the origin.
 
     Use one builder per series to reuse deterministic features at rolling
-    cutoffs. Corrections or a shorter prefix cause a rebuild.
+    cutoffs. Corrections or a shorter prefix cause a rebuild. Enable
+    `pad_initial_lags` to fill unavailable leading lags with the first observation.
     """
 
-    def __init__(self, *, lags=(0, 1, 2, 7), max_rows_per_horizon=None, reuse=True):
+    def __init__(
+        self, *, lags=(0, 1, 2, 7), max_rows_per_horizon=None,
+        reuse=True, pad_initial_lags=False,
+    ):
         lags = tuple(lags)
         if not lags or any(not _is_integer(lag) or lag < 0 for lag in lags):
             raise ValueError("lags must be nonnegative integers")
@@ -58,7 +62,7 @@ class ForecastContextBuilder:
         ):
             raise ValueError("max_rows_per_horizon must be a positive integer")
         self._lags = np.array(lags, dtype=np.int64)
-        self._first_origin = max(lags)
+        self._first_origin = 0 if pad_initial_lags else max(lags)
         self._max_rows_per_horizon = max_rows_per_horizon
         self._reuse = reuse
         self._cache = None
@@ -93,7 +97,10 @@ class ForecastContextBuilder:
             raise ValueError("observed history must have the explicit regular frequency")
 
         positions = np.arange(max(start, self._first_origin), len(index))
-        lag_values = values[positions[:, None] - self._lags]
+        lag_positions = positions[:, None] - self._lags
+        # With initial padding, use the first observed value for unavailable lags.
+        # This observation is known at every included origin.
+        lag_values = values[np.maximum(lag_positions, 0)]
         calendar = _calendar(index[start:])
         if start:
             lag_values = np.concatenate((cached.lags, lag_values))
