@@ -43,6 +43,20 @@ def write_capture(directory, records):
 
 
 class StreamingCalibrationContracts(unittest.TestCase):
+    def test_frozen_index_hash_rejects_changed_prediction_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            index = write_capture(root, [tiny_record("first")])
+            path = root / "records/0.json"
+            index["records"][0]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+            (root/"record-index.json").write_text(json.dumps(index))
+            source = CaptureRecords(root)
+            record = json.loads(path.read_text())
+            record["p_test"][0] = [.1, .9]
+            path.write_text(json.dumps(record))
+            with self.assertRaisesRegex(ValueError, "frozen index SHA256"):
+                list(source)
+
     def test_reader_is_lazy_for_record_contents(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

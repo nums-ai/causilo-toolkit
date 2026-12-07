@@ -101,7 +101,12 @@ class CaptureRecords:
                 raise ValueError("Duplicate record paths in capture index.")
             seen_keys.add(key)
             seen_paths.add(resolved)
-            self._entries.append({**identity, "path": path, "resolved": resolved})
+            expected_hash = entry.get("sha256")
+            if expected_hash is not None and (not isinstance(expected_hash, str)
+                    or len(expected_hash) != 64 or any(c not in "0123456789abcdef" for c in expected_hash)):
+                raise ValueError("Invalid frozen record SHA256 in capture index.")
+            self._entries.append({**identity, "path": path, "resolved": resolved,
+                                  "expected_sha256": expected_hash})
 
     def _record_path(self, value):
         if not isinstance(value, str) or not value or "\\" in value:
@@ -123,12 +128,15 @@ class CaptureRecords:
             if path != entry["resolved"]:
                 raise ValueError("Capture record path changed after index validation.")
             content = path.read_bytes()
+            digest = hashlib.sha256(content).hexdigest()
+            if entry["expected_sha256"] is not None and digest != entry["expected_sha256"]:
+                raise ValueError("Capture record differs from its frozen index SHA256.")
             record = _strict_json(content)
             if (not isinstance(record, dict)
                     or any(record.get(key) != entry[key] for key in ("backend", "dataset", "split_id"))):
                 raise ValueError("Capture index identity differs from its record content.")
             self.record_hashes.append({**{key: entry[key] for key in ("backend", "dataset", "split_id", "path")},
-                                       "sha256": hashlib.sha256(content).hexdigest()})
+                                       "sha256": digest})
             yield record
             # Drop the previous arrays before requesting/reading the next file.
             del record, content
