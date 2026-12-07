@@ -8,7 +8,7 @@ PY=/opt/ts-eval/runtime/venv/bin/python
 /usr/local/bin/uv pip install --python "$PY" --no-deps --target "${TMPDIR}/native-overlay" \
   'causilo@git+https://github.com/nums-ai/causilo.git@9507adc1a700b8f39a80355f7e18be3eb232b85c' \
   -r src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/reference-requirements.txt \
-  toolz==0.12.1 fsspec==2023.10.0 dill==0.3.8 multiprocess==0.70.16 \
+  pyarrow-hotfix==0.7 toolz==0.12.1 fsspec==2023.10.0 dill==0.3.8 multiprocess==0.70.16 \
   scikit-learn==1.9.1 joblib==1.6.0 threadpoolctl==3.8.0 safetensors==0.9.0rc1 psutil==7.2.2
 # Read the independently maintained, hash-pinned context dependency at runtime.
 # It is never merged into this tool's source tree.
