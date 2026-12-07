@@ -120,6 +120,9 @@ class MixedFeatureContext:
     def prepare(self, X_context, y_context):
         n_rows = len(X_context)
         embeddings = list(self.embedding_columns)
+        if self.n_neighbors >= n_rows and self.eligibility is None:
+            rows = tuple(range(n_rows))
+            return lambda queries: (rows for _ in range(len(queries)))
         if len(set(embeddings)) != len(embeddings) or not set(embeddings).issubset(X_context):
             raise ValueError("Embedding columns must be unique context column names.")
         numeric = [c for c in X_context.select_dtypes(include="number", exclude="complex").columns if c not in embeddings]
@@ -193,6 +196,9 @@ class LeafContext:
                             allow_writing_files=False, task_type="CPU")
 
     def prepare(self, X_context, y_context):
+        if self.n_neighbors >= len(X_context) and self.eligibility is None:
+            rows = tuple(range(len(X_context)))
+            return lambda queries: (rows for _ in range(len(queries)))
         from importlib.metadata import version
         if version("catboost") != "1.2.10":
             raise RuntimeError("LeafContext requires catboost==1.2.10.")

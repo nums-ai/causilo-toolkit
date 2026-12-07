@@ -1,4 +1,4 @@
-"""Recompute regression pilot errors and p95 from saved requests on CPU."""
+"""Recompute official pilot errors and p95 from saved requests on CPU."""
 import argparse
 import hashlib
 import json
@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from .metrics import score_predictions
 
 
 def rescore(path):
@@ -14,8 +15,8 @@ def rescore(path):
         raise ValueError("Prediction artifact is empty.")
     if frame.duplicated(["arm", "query_position"]).any():
         raise ValueError("Duplicate arm/query requests in prediction artifact.")
-    if not np.isfinite(frame[["target", "prediction"]].to_numpy(float)).all():
-        raise ValueError("Prediction artifact contains invalid targets or predictions.")
+    if frame.target.isna().any():
+        raise ValueError("Prediction artifact contains missing targets.")
     reference = None
     scores = {}
     for arm, rows in frame.groupby("arm"):
@@ -30,7 +31,22 @@ def rescore(path):
         latency = rows.latency_ms
         if latency.notna().any() and (not np.isfinite(latency).all() or (latency <= 0).any()):
             raise ValueError("Timed arms require a positive finite latency for every query.")
-        scores[arm] = {"rmse": float(np.sqrt(np.mean((rows.prediction - rows.target) ** 2))),
+        tasks = rows.task_type.unique().tolist() if "task_type" in rows else ["regression"]
+        if len(tasks) != 1:
+            raise ValueError("An arm must declare a single task type.")
+        task = tasks[0]
+        if task == "regression":
+            prediction, classes = rows.prediction.astype(float), None
+        else:
+            if "classes" not in rows or rows.classes.nunique() != 1:
+                raise ValueError("Probability artifacts must declare one explicit class order.")
+            classes = json.loads(rows.classes.iloc[0])
+            prediction = pd.DataFrame([json.loads(value) for value in rows.prediction],
+                                      index=rows.index, columns=classes)
+        result = score_predictions(rows.target, prediction, task=task, classes=classes)
+        if task == "regression":
+            result["rmse"] = result["error"]
+        scores[arm] = {**result,
                        "queries": len(rows), "p95_single_query_ms": float(np.quantile(latency, .95)) if latency.notna().all() else None}
     return {"prediction_file_sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(), "scores": scores}
 

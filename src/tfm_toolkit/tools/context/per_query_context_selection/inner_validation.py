@@ -20,11 +20,11 @@ def validate_folds(n_rows, folds, *, regime="iid", groups=None, times=None):
         raise ValueError("Temporal validation requires timestamps.")
     if groups is not None:
         groups = np.asarray(groups)
-        if groups.shape != (n_rows,) or pd.isna(groups).any():
+        if groups.shape != (n_rows,):
             raise ValueError("Group identities must be complete and aligned to training rows.")
     if times is not None:
         times = np.asarray(times)
-        if times.shape != (n_rows,) or pd.isna(times).any():
+        if times.shape != (n_rows,):
             raise ValueError("Timestamps must be complete and aligned to training rows.")
     checked = []
     for train, validation in folds:
@@ -38,10 +38,14 @@ def validate_folds(n_rows, folds, *, regime="iid", groups=None, times=None):
             raise ValueError("Inner training and validation rows overlap.")
         if groups is not None:
             group_values = np.asarray(groups)
+            if pd.isna(group_values[np.r_[train, validation]]).any():
+                raise ValueError("Used inner rows require non-missing group identities.")
             if set(group_values[train]) & set(group_values[validation]):
                 raise ValueError("Inner fold crosses group boundaries.")
         if times is not None:
             time_values = np.asarray(times)
+            if pd.isna(time_values[np.r_[train, validation]]).any():
+                raise ValueError("Used inner rows require non-missing timestamps.")
             if not time_values[train].max() < time_values[validation].min():
                 raise ValueError("Temporal inner validation must follow training strictly.")
         checked.append((train.copy(), validation.copy()))
@@ -51,7 +55,7 @@ def validate_folds(n_rows, folds, *, regime="iid", groups=None, times=None):
 
 
 def choose_baseline(X_train, y_train, *, candidates: Mapping, folds, score,
-                    regime="iid", groups=None, times=None):
+                    regime="iid", groups=None, times=None, prediction_method="predict"):
     """Fit fresh candidate predictors on each inner training fold.
 
     candidates maps stable names to zero-argument fresh-predictor factories.
@@ -63,6 +67,8 @@ def choose_baseline(X_train, y_train, *, candidates: Mapping, folds, score,
         raise ValueError("Training features and labels must have aligned row identities.")
     if not candidates:
         raise ValueError("At least one baseline factory is required.")
+    if prediction_method not in ("predict", "predict_proba"):
+        raise ValueError("Use predict or predict_proba for inner scoring.")
     checked = validate_folds(len(X_train), folds, regime=regime, groups=groups, times=times)
     errors = {}
     fitted_predictors = []
@@ -74,7 +80,7 @@ def choose_baseline(X_train, y_train, *, candidates: Mapping, folds, score,
                 raise ValueError("Factories must create fresh predictors for each inner fold.")
             fitted_predictors.append(predictor)
             predictor.fit(X_train.iloc[train], y_train.iloc[train])
-            prediction = predictor.predict(X_train.iloc[validation])
+            prediction = getattr(predictor, prediction_method)(X_train.iloc[validation])
             error = float(score(y_train.iloc[validation], prediction))
             if not np.isfinite(error) or error < 0:
                 raise ValueError(f"Invalid inner-validation error from {name}.")

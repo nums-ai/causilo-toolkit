@@ -162,7 +162,37 @@ independent equal-weight CatBoost leaf-match implementation requiring
 `catboost==1.2.10`; its model must be fitted freshly on each inner training fold
 when tuning. Model-backed validation of that policy is pending.
 
-### GPU regression pilot
+### Explicit classification probabilities
+
+`Causilo.prepare_proba` returns a prepared callback producing a DataFrame in
+the model's actual `classes_` order and the exact query index. It validates
+finite probabilities and shares the opt-in resident-reuse guard. It does not
+change the ordinary point-Series backend contract.
+
+For query-specific contexts, `ProbabilityPredictor` uses the existing shared
+`Predictor` selection, grouping and materialization path, then returns the
+declared class-column order:
+
+```python
+from tfm_toolkit.tools.context.per_query_context_selection import ProbabilityPredictor
+
+predictor = ProbabilityPredictor(
+    backend=Causilo("classification", device="cuda", mode="light"),
+    classes=task_classes,
+    context_policy=MixedFeatureContext(1024, classification=True),
+).fit(X_context, y_context)
+probabilities = predictor.predict_proba(X_query)
+```
+
+Declare classes from task metadata, independently of held-out labels. A class
+absent from an eligible context receives explicit zero mass; unknown provider
+classes, invalid probability rows, or index changes raise errors. Duplicate
+query indices are preserved. `predict` returns class labels. Run the small
+offline probability example with `python -m tfm_toolkit.tools.context.per_query_context_selection.example --task classification`.
+This contract path is CPU tested; checkpoint-backed classification measurement
+is still pending.
+
+### GPU regression and classification pilot
 
 Install the Causilo extra and run on an allocated GPU:
 
@@ -181,6 +211,15 @@ preparation for every single-query request. Predictions are saved in
 batch-32 wall times, setup, versions, Git state, device and Slurm job ID.
 These are development measurements, not the official quality gate.
 
+Use `--task binary` or `--task multiclass` for a generated classification
+smoke and an explicit classifier checkpoint with `--checkpoint`. Bundles
+declare `task_type` and class codes in metadata; their actual task determines
+the prediction path. All capped TFM arms use the same class-coverage rule.
+Classification saves complete probability vectors for official 1-AUROC/log
+loss and calibration rescoring, and matched-neighbor kNN uses class frequencies
+on exactly the same selected rows. Pools fitting the budget use the resident
+full-context path rather than refitting identical contexts per request.
+
 The first Causilo Light smoke completed as Studio job **4524** on an H100 80GB,
 seed 42, 512 generated training rows, K=64, 32 held-out queries, commit
 `ecdb14f4c26c84ec09b4a7f921093180dd95986c`. Global RMSE was 0.047630 and p95
@@ -194,7 +233,7 @@ use separate backend instances for simultaneously prepared contexts. Defaults
 retain the previous independent-context behavior. Both global/fixed arms
 reported batch-versus-single prediction differences, which remain disclosed.
 
-For approved held-out regression data, replace `--smoke` with `--bundle DIR`.
+For approved held-out data, replace `--smoke` with `--bundle DIR`.
 The bundle contains `train.csv`, `test.csv`, and `metadata.json`. CSVs share
 feature columns and contain the target (default `target`). Metadata must
 contain `dataset`, pinned `revision`, `split_id`, `partition`, and `license`.
@@ -206,6 +245,12 @@ Never use a resampled IID split to stand in for a grouped or temporal split.
 The remote-only [split exporter](prepare_split.py) loads a named Data Foundry
 BeyondArena task at the pinned collection revision, verifies its container,
 and preserves an official repeat/fold. Supply the reviewed dataset license.
+Classification labels are encoded using task-declared class order before CSV
+export; original classes remain in metadata, avoiding CSV type inference
+changing class identity. The exporter also saves a source-derived inner plan
+using Data Foundry's `validation_split`, preserving group/unit/time/gap rules.
+It refuses random inner fallback when temporal/grouped role identities are
+missing, and independently checks every group/unit boundary and time ordering.
 It saves original positions and explicitly declares its row-hash encoding.
 The manifest's pinned SHA256 and both ordered row hashes must match before
 any bundle is written. The pinned manifest independently contains 4,000 rows

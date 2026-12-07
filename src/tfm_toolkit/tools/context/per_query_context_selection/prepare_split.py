@@ -22,6 +22,37 @@ def row_hash(rows):
     return hashlib.sha256(np.asarray(rows, dtype="<i8").tobytes()).hexdigest()
 
 
+def inner_plan(task, fold, *, seed=42):
+    """Use the pinned task's own group/unit/time/gap-aware inner splitter."""
+    roles = task.split_roles
+    if task.regime == "temporal" and roles.time is None:
+        raise ValueError("Temporal task lacks a time role; refusing random inner validation.")
+    if task.regime == "grouped" and not roles.group and not roles.unit:
+        raise ValueError("Grouped task lacks group/unit identities for inner validation.")
+    fit, validation = task.validation_split(fold.train, fraction=.2, random_state=seed)
+    lookup = {int(row): i for i, row in enumerate(fold.train)}
+    local_fit = [lookup[int(row)] for row in fit]
+    local_validation = [lookup[int(row)] for row in validation]
+    boundaries = {}
+    raw = task.container.dataset.iloc[fold.train]
+    if roles.group:
+        boundaries["group"] = pd.factorize(pd.MultiIndex.from_frame(raw[list(roles.group)]))[0].tolist()
+    if roles.unit:
+        boundaries["unit"] = pd.factorize(raw[roles.unit], use_na_sentinel=False)[0].tolist()
+    times = (json.loads(raw[roles.time].to_json(orient="values", date_format="iso"))
+             if roles.time is not None else None)
+    from .inner_validation import validate_folds
+    # Verify each independent group/unit boundary, not just their joint key.
+    for groups in boundaries.values():
+        validate_folds(len(fold.train), [(local_fit, local_validation)], groups=groups)
+    validate_folds(len(fold.train), [(local_fit, local_validation)],
+                   regime="temporal" if task.regime == "temporal" else "iid", times=times)
+    return {"generator": "DataFoundry.BenchmarkTask.validation_split", "fraction": .2, "seed": seed,
+            "regime": task.regime, "roles": roles.to_dict(), "boundary_groups": boundaries,
+            "times": times, "folds": [{"train": local_fit, "validation": local_validation}],
+            "train_source_sha256": row_hash(fit), "validation_source_sha256": row_hash(validation)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", required=True)
@@ -36,8 +67,10 @@ def main():
         raise ValueError("Installed Data Foundry uses a different BeyondArena revision.")
     container = BEYOND_ARENA.get_dataset(args.dataset, verify=True)
     task = container.task()
-    if task.problem_type != "regression":
-        raise ValueError("The current pilot exporter supports regression only.")
+    task_type = {"regression": "regression", "binary_classification": "binary",
+                 "multiclass_classification": "multiclass"}[task.problem_type]
+    task_view = task.to_dict()
+    classes = None if task_type == "regression" else pd.Index(task.classes)
     folds = [f for f in task.folds() if f.repeat == args.repeat and f.fold == args.fold]
     if len(folds) != 1:
         raise ValueError("Requested official partition not found exactly once.")
@@ -55,13 +88,19 @@ def main():
     for name, rows in (("train", fold.train), ("test", fold.test)):
         if set(matched[f"{name}_row_sha256"]) != {row_hash(rows)}:
             raise ValueError(f"Official ordered {name} row hash does not match Data Foundry.")
+    plan = inner_plan(task, fold)
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
     for name, rows in (("train", fold.train), ("test", fold.test)):
         frame = task.X(rows).copy()
         if "target" in frame:
             raise ValueError("Feature name target conflicts with exported label column.")
-        frame["target"] = task.y(rows).to_numpy()
+        labels = task.y(rows)
+        if classes is not None:
+            labels = classes.get_indexer(labels)
+            if (labels < 0).any():
+                raise ValueError("Task class metadata does not contain an observed label.")
+        frame["target"] = np.asarray(labels)
         frame.to_csv(output / f"{name}.csv", index=False)
     metadata = {"dataset": task.name, "revision": DATA_REVISION,
                 "split_id": split_id, "partition": task.regime,
@@ -70,8 +109,12 @@ def main():
                 "train_row_sha256": row_hash(fold.train), "test_row_sha256": row_hash(fold.test),
                 "official_manifest_hash_verified": True,
                 "official_manifest_sha256": SPLIT_MANIFEST_SHA256,
+                "task_type": task_type,
+                "classes": list(range(len(classes))) if classes is not None else None,
+                "original_classes": task_view.get("classes"),
                 "train_positions": fold.train.tolist(), "test_positions": fold.test.tolist(),
-                "task_view": task.to_dict()}
+                "task_view": task_view}
+    metadata["inner_validation"] = plan
     (output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     print(json.dumps({k: v for k, v in metadata.items() if k not in ("train_positions", "test_positions", "task_view")}, indent=2))
 

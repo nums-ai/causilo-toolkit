@@ -1,4 +1,4 @@
-"""Reproducible regression pilot through Predictor; not the Core2K gate.
+"""Reproducible regression/classification pilot; not the Core2K gate.
 
 Use --bundle for an approved held-out split directory containing train.csv,
 test.csv and metadata.json. Each CSV contains a target column. Metadata must
@@ -21,8 +21,9 @@ import pandas as pd
 
 from tfm_toolkit import Predictor
 from tfm_toolkit.backends import Causilo
-from . import FixedContext, LeafContext, MixedFeatureContext, NearestContext
+from . import FixedContext, LeafContext, MixedFeatureContext, NearestContext, ProbabilityPredictor
 from .example import ContextMean
+from .metrics import score_predictions
 
 
 def digest(path):
@@ -36,9 +37,15 @@ def load_split(args):
             x = rng.uniform(-2, 2, (n, 3))
             return pd.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "x2": x[:, 2],
                                  "target": x[:, 0] ** 2 + x[:, 1] + .05 * rng.normal(size=n)})
-        return table(args.pool_rows), table(args.queries), {
-            "dataset": "generated-local-regression", "revision": "generator-v1",
+        task = args.task or "regression"
+        train, test = table(args.pool_rows), table(args.queries)
+        if task != "regression":
+            for frame in (train, test):
+                frame["target"] = np.digitize(frame.target, [1.5] if task == "binary" else [0., 2.])
+        return train, test, {
+            "dataset": f"generated-local-{task}", "revision": "generator-v1",
             "split_id": f"seed-{args.seed}", "partition": "independent-generated",
+            "task_type": task, "classes": None if task == "regression" else list(range(2 if task == "binary" else 3)),
             "license": "repository-generated", "official_gate_eligible": False}
     root = Path(args.bundle)
     metadata = json.loads((root / "metadata.json").read_text())
@@ -56,28 +63,64 @@ def synchronize(device):
         torch.cuda.synchronize(torch.device(device))
 
 
-def run(args):
+def run(args, *, backend_override=None):
     train, test, metadata = load_split(args)
+    task = metadata.get("task_type", "regression")
+    if task not in ("regression", "binary", "multiclass") or (args.task is not None and args.task != task):
+        raise ValueError("Task argument must match the declared split task type.")
+    classification = task != "regression"
+    classes = metadata.get("classes") if classification else None
     y_train, y_test = train.pop(args.target), test.pop(args.target)
     if len(test) < 30 or len(train) < 2:
         raise ValueError("At least 30 held-out queries and two training rows are required.")
-    if args.k > len(train):
-        raise ValueError("Pilot requires k <= pool rows for NearestContext comparison.")
+    if classification and (not isinstance(classes, list) or len(classes) < 2):
+        raise ValueError("Classification bundles must declare at least two class codes.")
     if not np.isfinite(y_train).all() or not np.isfinite(y_test).all():
-        raise ValueError("Regression labels must be finite.")
-    backend = (ContextMean() if args.backend == "demo" else
-               Causilo("regression", device=args.device, model_version="1.5",
+        raise ValueError("Pilot labels must be finite numeric values (classification uses declared class codes).")
+    if classification and args.backend == "demo":
+        raise ValueError("The label-mean demo is regression-only; use a real classification provider.")
+    backend = backend_override if backend_override is not None else (ContextMean() if args.backend == "demo" else
+               Causilo("classification" if classification else "regression", device=args.device, model_version="1.5",
                        mode=args.model_mode, random_state=args.seed, use_kv_cache=True,
                        checkpoint_path=args.checkpoint,
                        reuse_model=args.reuse_model))
-    policies = {"global": None, "fixed": FixedContext(args.k, seed=args.seed),
-                "numeric": NearestContext(args.k), "mixed": MixedFeatureContext(args.k)}
+    policies = {"global": None, "fixed": FixedContext(args.k, seed=args.seed, classification=classification),
+                "numeric": NearestContext(min(args.k, len(train)), classification=classification),
+                "mixed": MixedFeatureContext(args.k, classification=classification)}
     if args.include_leaf:
-        policies["leaf"] = LeafContext(args.k, seed=args.seed, thread_count=1)
+        policies["leaf"] = LeafContext(args.k, seed=args.seed, thread_count=1, classification=classification)
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
     records, predictions = {}, []
     retrieval_checks = {}
+    def make_predictor(policy=None):
+        # The pilot has no per-query eligibility restrictions. If every source
+        # row fits, use the resident full-context path for every arm.
+        if args.k >= len(train):
+            policy = None
+        if classification:
+            return ProbabilityPredictor(backend=backend, classes=classes, context_policy=policy)
+        return Predictor(backend=backend, context_policy=policy)
+
+    def predict(predictor, queries):
+        return predictor.predict_proba(queries) if classification else predictor.predict(queries)
+
+    def as_prediction(values):
+        return (pd.DataFrame(values, index=y_test.index, columns=classes) if classification
+                else pd.Series(values, index=y_test.index))
+
+    def measurements(values):
+        scores = score_predictions(y_test, as_prediction(values), task=task, classes=classes)
+        if not classification:
+            scores["rmse"] = scores["error"]
+        return scores
+
+    def request_record(name, i, value, latency):
+        return {"arm": name, "query_position": i, "target": float(y_test.iloc[i]),
+                "prediction": json.dumps(value) if classification else float(value),
+                "latency_ms": latency, "task_type": task,
+                "classes": json.dumps(classes) if classification else ""}
+
     for name, policy in policies.items():
         synchronize(args.device)
         if args.device.startswith("cuda"):
@@ -86,9 +129,9 @@ def run(args):
         start = perf_counter()
         if name == "fixed":
             rows = list(next(policy.prepare(train, y_train)(test.iloc[:1])))
-            predictor = Predictor(backend=backend).fit(train.iloc[rows], y_train.iloc[rows])
+            predictor = make_predictor().fit(train.iloc[rows], y_train.iloc[rows])
         else:
-            predictor = Predictor(backend=backend, context_policy=policy).fit(train, y_train)
+            predictor = make_predictor(policy).fit(train, y_train)
         synchronize(args.device)
         setup_ms = (perf_counter() - start) * 1000
         if policy is not None:
@@ -101,46 +144,45 @@ def run(args):
             retrieval_checks[name] = {"peer_and_order_independent": True,
                 "selected_positions_sha256": hashlib.sha256(json.dumps(selected).encode()).hexdigest()}
         warmup_start = perf_counter()
-        predictor.predict(test.iloc[:1])
+        predict(predictor, test.iloc[:1])
         synchronize(args.device)
         warmup_ms = (perf_counter() - warmup_start) * 1000
         latencies, values = [], []
         for i in range(len(test)):
             synchronize(args.device)
             start = perf_counter()
-            result = predictor.predict(test.iloc[i:i + 1])
+            result = predict(predictor, test.iloc[i:i + 1])
             synchronize(args.device)
             latencies.append((perf_counter() - start) * 1000)
-            value = float(result.iloc[0])
-            if not np.isfinite(value):
+            value = result.iloc[0].tolist() if classification else float(result.iloc[0])
+            if not np.isfinite(value).all():
                 raise ValueError(f"{name} returned nonfinite prediction at query {i}.")
             values.append(value)
-            predictions.append({"arm": name, "query_position": i, "target": float(y_test.iloc[i]),
-                                "prediction": value, "latency_ms": latencies[-1]})
+            predictions.append(request_record(name, i, value, latencies[-1]))
         batch_times = []
         for i in range(0, len(test), 32):
             synchronize(args.device)
             start = perf_counter()
-            batch = predictor.predict(test.iloc[i:i + 32])
+            batch = predict(predictor, test.iloc[i:i + 32])
             synchronize(args.device)
             batch_times.append((perf_counter() - start) * 1000)
             # Prediction differences may be model-dependent; record rather than hide.
             if not np.allclose(batch.to_numpy(float), values[i:i + 32], rtol=1e-5, atol=1e-7):
                 records.setdefault("batch_prediction_difference", []).append(name)
-        records[name] = {"rmse": float(np.sqrt(np.mean((np.array(values) - y_test.to_numpy()) ** 2))),
+        records[name] = {**measurements(values),
                          "setup_ms": setup_ms, "p95_single_query_ms": float(np.quantile(latencies, .95)),
                          "warmup_ms": warmup_ms,
                          "peak_allocated_bytes": torch.cuda.max_memory_allocated(torch.device(args.device)) if args.device.startswith("cuda") else None,
                          "batch32_ms": batch_times, "requests": len(test),
-                         "context_rows": len(train) if policy is None else args.k}
+                         "context_rows": len(train) if policy is None else min(args.k, len(train))}
         pd.DataFrame(predictions).to_csv(output / "predictions.csv", index=False)
     # Uniform matched-neighbor control uses exactly the mixed selector's rows.
-    selector = MixedFeatureContext(args.k).prepare(train, y_train)
-    matched = np.array([y_train.iloc[list(rows)].mean() for rows in selector(test)])
-    records["matched_neighbor_knn"] = {"rmse": float(np.sqrt(np.mean((matched - y_test.to_numpy()) ** 2)))}
+    selector = MixedFeatureContext(args.k, classification=classification).prepare(train, y_train)
+    matched = [([float((y_train.iloc[list(rows)] == c).mean()) for c in classes] if classification
+                else float(y_train.iloc[list(rows)].mean())) for rows in selector(test)]
+    records["matched_neighbor_knn"] = measurements(matched)
     for i, value in enumerate(matched):
-        predictions.append({"arm": "matched_neighbor_knn", "query_position": i,
-                            "target": float(y_test.iloc[i]), "prediction": float(value), "latency_ms": None})
+        predictions.append(request_record("matched_neighbor_knn", i, value, None))
     pd.DataFrame(predictions).to_csv(output / "predictions.csv", index=False)
     versions = {p: version(p) for p in ("numpy", "pandas", "tfm-toolkit")}
     device = {"requested": args.device}
@@ -149,7 +191,7 @@ def run(args):
         versions.update({p: version(p) for p in ("causilo", "torch", "scikit-learn")})
         device.update({"name": torch.cuda.get_device_name(torch.device(args.device)) if args.device.startswith("cuda") else platform.processor()})
     repository = Path(__file__).resolve().parents[5]
-    result = {"schema_version": 1, "scope": "regression-pilot-not-Core2K-gate", "config": vars(args),
+    result = {"schema_version": 2, "scope": f"{task}-pilot-not-Core2K-gate", "config": vars(args),
               "split": metadata, "git_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip(),
               "git_dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=repository, text=True).strip()),
               "job_id": os.environ.get("SLURM_JOB_ID"), "hostname": platform.node(), "versions": versions,
@@ -172,8 +214,9 @@ def main():
     source.add_argument("--bundle")
     parser.add_argument("--backend", choices=("demo", "causilo"), default="causilo")
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--task", choices=("regression", "binary", "multiclass"), help="Smoke task or explicit bundle task check")
     parser.add_argument("--reuse-model", action="store_true", help="Reuse resident Causilo weights across context refits")
-    parser.add_argument("--checkpoint", help="Explicit approved regression checkpoint file; hash recorded")
+    parser.add_argument("--checkpoint", help="Explicit approved task checkpoint file; hash recorded")
     parser.add_argument("--include-leaf", action="store_true", help="Also measure the pinned CatBoost leaf selector")
     parser.add_argument("--model-mode", choices=("light", "default"), default="light")
     parser.add_argument("--seed", type=int, default=42)
