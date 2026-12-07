@@ -164,7 +164,7 @@ def main():
         source_manifest_sha256=sha256(source),preparation_sha256=sha256(args.data_root/'prepared.json'),
         requested_patterns=list(PATTERNS),requested_methods=list(METHODS),repeats=args.repeats,
         versions={package:importlib.metadata.version(package) for package in
-                  ['numpy','pandas','autogluon.core','pyarrow']+PACKAGES[backend]}) for backend in BACKENDS}
+                  ['numpy','pandas','scipy','scikit-learn','openml','autogluon.core','pyarrow']+PACKAGES[backend]}) for backend in BACKENDS}
     plan = dict(git_commit=revision,backends=list(BACKENDS), task_ids=tasks, expected_masks_per_backend=102,
                 source_manifest_sha256=sha256(source), preparation_sha256=sha256(args.data_root/'prepared.json'),
                 methods=list(METHODS), patterns=list(PATTERNS), repeats=args.repeats,

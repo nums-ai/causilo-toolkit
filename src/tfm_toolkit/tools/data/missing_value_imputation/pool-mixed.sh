@@ -31,7 +31,7 @@ UV="$TFM_SCRATCH/uv"
 PY="$TFM_SCRATCH/venv/bin/python"
 "$UV" pip install --python "$PY" --index-url https://pypi.org/simple \
   'torch==2.15.0' 'numpy==2.5.5' 'pandas==2.3.3' 'scipy==1.18.1' \
-  'scikit-learn==1.7.2' 'openml==0.15.1' 'causilo==1.5.1' \
+  'scikit-learn==1.9.1' 'openml==0.15.1' 'causilo==1.5.1' \
   'structured-data-models==0.3.0' 'pyarrow==24.0.0' \
   'autogluon.core==1.6.4b20261109' 'autogluon.common==1.6.4b20261109' \
   'autogluon.features==1.6.4b20261109'

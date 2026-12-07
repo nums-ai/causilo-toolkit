@@ -282,7 +282,7 @@ def main():
                pilot=bool(args.task_id or args.pattern), requested_patterns=args.pattern or list(PATTERNS), requested_methods=args.methods, repeats=args.repeats,
                requested_task_ids=[entry['task_id'] for entry in entries],
                versions={p: version(p) for p in
-                         ['numpy', 'pandas', 'autogluon.core', 'pyarrow'] + PACKAGES[args.backend] +
+                         ['numpy', 'pandas', 'scipy', 'scikit-learn', 'openml', 'autogluon.core', 'pyarrow'] + PACKAGES[args.backend] +
                          (['tabpfn-extensions', 'tabpfn'] if 'extensions' in args.methods else [])})
     if args.device.startswith('cuda'):
         import torch
