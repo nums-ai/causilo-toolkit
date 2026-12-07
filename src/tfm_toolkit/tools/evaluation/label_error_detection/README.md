@@ -469,3 +469,14 @@ Fraud model result. COMPAS permission, TabPFN access and the independent human
 audit remain pending. NUMS Pool metadata-only probe job 3324 was submitted from
 `d244541` and was last observed pending; no Pool execution or model/data result
 is established. Full coverage and the Success Criterion remain unmet.
+
+
+Kumo's seven-class Dry Bean cell completed in Studio job4632 at `3a24b2e`
+(one H100, six CPUs, 24 GiB, 3m55s): original uniform15/seed42,
+11,569 training rows, budget116, all comparator corrections and native verified
+cold timing. V0 and matched Cleanlab each found116/116, giving zero yield gain.
+AP .9515850 versus .9812965; correction loss .3263314 versus .3258922
+(0.135% higher); pipeline12.9132s versus12.9054s. CatBoost+Cleanlab116/116,
+loss.3251807; exact SimiFeat100/116, loss.3278299, pipeline28.8918s.
+The frozen channel experiment/control also tied116/116. Strict accepted coverage
+is Causilo2/144, Kumo2/144 and TabPFN0/144;428 cells remain missing.

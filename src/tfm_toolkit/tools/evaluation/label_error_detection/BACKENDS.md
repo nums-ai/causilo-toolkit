@@ -7,7 +7,10 @@ found 198/200 versus 199/200 with verified native cold timing. Recovered Dry Bea
 quality results remain partial because original cold preparation time is missing.
 Kumo completed the same negative Car pilot on H100 (job 4586):
 17/20 candidate versus 20/20 matched Cleanlab, pipeline 5.0144s. TabPFN
-execution and all six-dataset adoption results remain unverified. These are
+execution and all six-dataset adoption results remain unverified. Kumo also
+completed seven-class Dry Bean (job4632): candidate and matched Cleanlab each
+116/116, AP .9515850 versus .9812965, with all comparator corrections and
+verified native cold timing. No review-yield gain was measured. These are
 optional provider wrappers for the OOF detector, not substitutes for the shared
 label-returning `Predictor` API. No existing adapter or configuration is changed.
 
