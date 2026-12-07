@@ -306,7 +306,9 @@ def run_bounded(command, *, cwd, env, log_path, receipt_path, timeout_seconds,
             for fd in (launch_read, launch_write):
                 if fd is not None:
                     os.close(fd)
-            result = dict(status=status, exit_code=process.returncode if process is not None else None,
+            child_code = process.returncode if process is not None else None
+            result = dict(status=status, exit_code=child_code if status != 'launch_error' else None,
+                          supervisor_child_exit_code=child_code,
                           wall_seconds=time.monotonic() - started, command=list(command),
                           limits=dict(timeout_seconds=timeout_seconds, cpu_ids=cpu_ids,
                                       memory_watchdog_mib=memory_mib, log_limit_bytes=log_limit_bytes,

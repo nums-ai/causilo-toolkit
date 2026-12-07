@@ -151,10 +151,15 @@ class LinuxLifecycle(unittest.TestCase):
         result = self.run_stage('import sys; print("fixture error"); sys.exit(7)')
         self.assertEqual((result['status'], result['exit_code']), ('nonzero_exit', 7))
 
+    def test_real_command_exit_127_is_not_a_launch_failure(self):
+        result = self.run_stage('import sys; sys.exit(127)')
+        self.assertEqual((result['status'], result['exit_code']), ('nonzero_exit', 127))
+
     def test_launch_error_always_has_receipt(self):
         result = self.run_stage(command=[str(self.root / 'missing-executable')])
         self.assertEqual(result['status'], 'launch_error')
         self.assertIsNone(result['exit_code'])
+        self.assertEqual(result['supervisor_child_exit_code'], 127)
 
     def test_log_cap_is_exact_and_terminates_writer(self):
         result = self.run_stage('import os,time; os.write(1,b"x"*100000); time.sleep(3)', log_limit_bytes=123)
