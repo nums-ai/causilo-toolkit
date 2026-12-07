@@ -83,10 +83,11 @@ def run_fixture(seed: int, correlated: bool, *, baselines: bool = False) -> dict
         raise AssertionError("Independent noise groups must have zero oracle attribution.")
     start = perf_counter()
     ranking = rank_groups(predict, X, y, groups, mse, background=donors, seed=seed)
+    elapsed = perf_counter() - start
     record = {
         "seed": seed, "fixture": "correlated" if correlated else "independent",
         "ndcg_at_5": ndcg_at_5(ranking.scores, oracle),
-        "oracle": oracle, "scores": ranking.scores, "toolkit_seconds": perf_counter() - start,
+        "oracle": oracle, "scores": ranking.scores, "toolkit_seconds": elapsed,
         "paths": ranking.paths, "coalitions": ranking.coalitions, "scored_rows": ranking.scored_rows,
         "predictor_calls": ranking.predictor_calls,
     }
@@ -99,11 +100,42 @@ def run_fixture(seed: int, correlated: bool, *, baselines: bool = False) -> dict
         ):
             start = perf_counter()
             scores = rank(predict, X, y, groups, mse, seed=seed, **options)
+            elapsed = perf_counter() - start
             record[name] = {
                 "scores": scores, "ndcg_at_5": ndcg_at_5(scores, oracle),
-                "seconds": perf_counter() - start,
+                "seconds": elapsed,
             }
     return record
+
+
+def summarize_fixtures(records: list[dict], baselines: bool) -> dict:
+    """Summarize nDCG by fixture family with seed-paired bootstrap intervals."""
+    summary = {}
+    for name in ("independent", "correlated"):
+        fixtures = [item for item in records if item["fixture"] == name]
+        toolkit = np.array([item["ndcg_at_5"] for item in fixtures])
+        draws = np.random.default_rng(20261208).integers(
+            0, len(fixtures), size=(2_000, len(fixtures))
+        )
+
+        def interval(values):
+            return np.quantile(values[draws].mean(axis=1), [0.025, 0.975]).tolist()
+
+        summary[name] = {
+            "cases": len(fixtures),
+            "toolkit_mean_ndcg_at_5": float(toolkit.mean()),
+            "toolkit_minimum_ndcg_at_5": float(toolkit.min()),
+            "toolkit_mean_95pct_interval": interval(toolkit),
+        }
+        if baselines:
+            for comparator in ("permutation", "sage"):
+                scores = np.array([item[comparator]["ndcg_at_5"] for item in fixtures])
+                summary[name][comparator] = {
+                    "mean_ndcg_at_5": float(scores.mean()),
+                    "toolkit_mean_paired_difference": float((toolkit - scores).mean()),
+                    "toolkit_difference_95pct_interval": interval(toolkit - scores),
+                }
+    return summary
 
 
 def main() -> None:
@@ -132,6 +164,8 @@ def main() -> None:
             name: float(np.mean([item["ndcg_at_5"] for item in results if item["fixture"] == name]))
             for name in ("independent", "correlated")
         },
+        "paired_bootstrap": {"seed": 20261208, "resamples": 2000},
+        "fixture_summary": summarize_fixtures(results, args.baselines),
         "results": results,
     }, indent=2))
 
