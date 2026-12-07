@@ -1,7 +1,7 @@
 # Original-source acquisition and evidence receipts
 
-Status: seventeen tiny mocked source-acquisition contracts pass (101 small tests
-across the tool). Allocated Studio CPU job 4627 completed official anonymous
+Status: seventeen tiny mocked source-acquisition contracts pass (118 small cases
+across the tool; Linux lifecycle cases run in allocated CPU validation). Allocated Studio CPU job 4627 completed official anonymous
 Credit Fraud version-3 acquisition and validated all 284,807 original CSV rows.
 The reviewed CSV fingerprint is now pinned in the canonical source lock. No
 Credit Fraud model benchmark has run. Acquisition and license evidence permit

@@ -102,3 +102,38 @@ establish their measured results only. Preserve negative and ceiling results,
 missing coverage, downstream guards and the unchanged full Success Criterion;
 neither Pool execution nor a five-source sweep certifies adoption or real-error
 claims.
+
+
+## Implemented stage supervision
+
+[_bounded_process.py](_bounded_process.py) provides `run_bounded` for the planned
+matrix coordinator. The caller still verifies actual allocated-worker authority
+before invoking it. The helper sets child CPU affinity within the observed parent
+set, caps retained logs, watches sampled aggregate descendant RSS, owns the child
+process group and writes exclusive private receipts without overwriting retries.
+It restores the child's original signal mask and keeps the original leader
+unreaped while cleaning its group, avoiding reused-PID ownership. Threaded callers
+route cancellation through `cancel_event`; they install no global signal handlers.
+
+A receipt's `exit_code` describes the requested command and is null for a failed
+launch; `supervisor_child_exit_code` retains the bootstrap outcome separately.
+Callers must require a complete JSON receipt, successful stage status and
+`cleanup_complete=true` before continuing. A receipt path existing is not proof
+of completion. Failed cleanup requires stopping the allocation, not starting more
+stages beside potentially live children. Commands must not daemonize or escape
+supervision; credentials do not belong in argv or logs. No environment values are
+serialized by the helper.
+
+RSS sampling is a watchdog, **not a kernel-hard memory limit**: it can miss spikes
+or escaping processes, double-counts shared pages and excludes GPU memory. Keep
+the authoritative allocation as the outer hard bound. This helper does not make
+an unverified eight-GPU worker context acceptable and does not implement the
+matrix coordinator or certify benchmark coverage.
+
+CPU job4638 exposed an exit-reporting mismatch for missing executables. Corrected
+source `b41ce05` passed all17 stdlib supervisor contracts in allocated CPU job4639
+(two CPUs/4 GiB/19s, no models or datasets). The local full suite has118 cases:
+107 passed and11 Linux lifecycle cases skipped; those11 ran successfully inside
+the17-case Linux suite. Source/test hashes match the retained job receipt. The
+failed first receipt remains retained. This is process correctness evidence,
+separate from Pool runtime observations and detector adoption evidence.

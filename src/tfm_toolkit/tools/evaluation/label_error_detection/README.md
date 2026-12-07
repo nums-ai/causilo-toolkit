@@ -237,7 +237,8 @@ must be isolated from the required 2.9.0 comparison environment.
 
 Draft implementation: [PR #8](https://github.com/nums-ai/tfm-toolkit/pull/8),
 branch `codex/label-error-detection-tool`, starting at backbone commit
-`7298e17a1b3a0b32458431c3c008e7572b51177f`. One hundred one small tests pass,
+`7298e17a1b3a0b32458431c3c008e7572b51177f`. The suite contains 118 small tests: 107 pass locally and 11 Linux lifecycle
+cases run in the allocated 17-case CPU supervisor suite (job4639),
 covering row/class alignment, corruption recipes, cache identity, comparator
 contracts, correction budgets and aggregate rejection. They do not establish
 model quality.
