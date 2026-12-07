@@ -20,12 +20,28 @@ def worker_context(cpus, *, request_id=None, memory_mib=None):
     if re.fullmatch(r'\d+(?:_\d+)?', job):
         worker, nodes = os.environ.get('SLURMD_NODENAME'), os.environ.get('SLURM_JOB_NODELIST')
         allocated = os.environ.get('SLURM_CPUS_PER_TASK', '')
-        if not worker or not nodes:
+        if not nodes:
             raise RuntimeError('Require a Slurm worker context, not a submission shell.')
+        evidence = {}
+        if not worker:
+            # Managed Studio strips SLURMD_NODENAME but exposes the actual
+            # batch-step cgroup, node list, affinity and protected job scratch.
+            group_file = Path('/proc/self/cgroup')
+            group = group_file.read_text().strip() if group_file.is_file() else ''
+            scratch = os.environ.get('TMPDIR', '')
+            results = os.environ.get('NUMS_RESULT_DIR', '')
+            scratch_pattern = r'/var/tmp/nums-studio/jobs/' + str(os.getuid()) + r'/[0-9a-f]{32}/tmp'
+            affinity = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else 0
+            if ('/studiojobs.slice/slurmstepd.scope/' not in group or '/step_batch/' not in group or
+                    not re.fullmatch(scratch_pattern, scratch) or not Path(scratch).is_dir() or
+                    results != '/results/output' or not Path(results).is_dir() or not 1 <= affinity <= cpus):
+                raise RuntimeError('Managed batch worker cgroup, protected scratch and CPU affinity evidence is missing.')
+            evidence = {'worker_verification': 'observed managed Slurm batch cgroup and protected job scratch',
+                        'observed_cgroup': group, 'observed_cpu_affinity': affinity}
         if not allocated.isdigit() or int(allocated) != cpus:
             raise RuntimeError('Explicit CPUs must equal allocated SLURM_CPUS_PER_TASK.')
         return {'scheduler_kind': 'slurm', 'job_id': job, 'cpus_per_task': cpus,
-                'host': platform.node(), 'slurmd_node': worker, 'job_node_list': nodes, 'system': 'Linux'}
+                'host': platform.node(), 'slurmd_node': worker, 'job_node_list': nodes, 'system': 'Linux', **evidence}
     names = ('NUMS_NODE_COUNT', 'NUMS_NODE_RANK', 'NUMS_GPUS_PER_NODE')
     values = [os.environ.get(name, '') for name in names]
     if not all(value.isdigit() for value in values):

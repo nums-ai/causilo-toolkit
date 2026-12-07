@@ -5,6 +5,7 @@ its exact pinned external execution; missing evidence keeps this cell partial.
 """
 import argparse
 import hashlib
+import inspect
 from importlib.metadata import version
 import json
 import os
@@ -66,7 +67,7 @@ def validate_noise(data, artifact):
     return pd.Series(observed, index=data.X_train.index, name=data.y_train.name)
 
 
-def _cached_oof(data, observed, folds, factory, identity, path):
+def _cached_oof(data, observed, folds, factory, identity, path, execution_metadata):
     if path.exists():
         payload = json.loads(path.read_text())
         if payload.get('metadata', {}).get('cache_identity') != identity:
@@ -90,7 +91,7 @@ def _cached_oof(data, observed, folds, factory, identity, path):
                'fold_ids': list(folds), 'observed_labels': observed.tolist(),
                'original_labels': data.y_train.tolist(), 'probabilities': oof.probabilities.tolist(),
                'metadata': {'cache_identity': identity, 'oof_seconds': seconds,
-                            'model_provenance': provenance,
+                            'model_provenance': provenance, 'inference_environment': execution_metadata,
                             'inference_job_id': os.environ.get('SLURM_JOB_ID'),
                             'inference_request_id': os.environ.get('TFM_EXECUTION_REQUEST_ID'),
                             'inference_commit': source_commit()}}
@@ -112,28 +113,45 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
     directory = Path(output_directory)
     observed = validate_noise(data, artifact)
     noise = artifact['noise_manifest']
+    fold_start = time.perf_counter()
     folds = grouped_oof_folds(data.X_train, observed, n_splits=5, seed=noise['seed'])
+    fold_seconds = time.perf_counter() - fold_start
     test_before = _digest({'features': data.X_test.to_json(orient='split'), 'labels': data.y_test.tolist()})
     source_identity = {k: data.manifest[k] for k in IDENTITY_FIELDS}
-    semantic_model = {k: v for k, v in model_metadata.items() if k in ('backend', 'model_version', 'execution_mode')}
-    identity = {'data': source_identity, 'noise': _digest(artifact), 'folds': list(folds),
+    semantic_model = {k: v for k, v in model_metadata.items() if k in ('backend', 'model_version', 'execution_mode', 'checkpoint_identity', 'runtime_versions')}
+    probe = estimator_factory()
+    estimator_source = inspect.getsourcefile(type(probe))
+    implementation = {'estimator_class': type(probe).__module__ + '.' + type(probe).__qualname__,
+                      'estimator_source_sha256': source_file_sha256(estimator_source) if estimator_source else None,
+                      'collector_source_sha256': hashlib.sha256(inspect.getsource(collect_oof).encode()).hexdigest()}
+    del probe
+    identity = {'data': source_identity, 'observed_labels_sha256': _digest(observed.tolist()), 'folds': list(folds),
+                'inference_implementation': implementation,
                 'features_sha256': hashlib.sha256(data.X_train.to_csv(index=False).encode()).hexdigest(),
                 'model': semantic_model,
                 'versions': {p: version(p) for p in ('numpy', 'pandas', 'scikit-learn')}}
     cache_path = directory / 'backend-oof.json'
     cache_reused = cache_path.exists()
-    payload = _cached_oof(data, observed, folds, estimator_factory, identity, cache_path)
+    payload = _cached_oof(data, observed, folds, estimator_factory, identity, cache_path, model_metadata)
     result = evaluate_cache(cache_path, include_full_rankings=True)
     for arm in result['arms'].values():
-        arm['pipeline_seconds'] = preparation_seconds + payload['metadata']['oof_seconds'] + arm['ranking_seconds']
+        arm['pipeline_seconds'] = preparation_seconds + fold_seconds + payload['metadata']['oof_seconds'] + arm['ranking_seconds']
     baseline_identity = dict(identity, model={'backend': 'catboost', 'version': '1.2.8',
                                              'seed': noise['seed'], 'iterations': 300,
                                              'depth': 6, 'learning_rate': .05, 'device': 'cpu'})
     baseline_path = directory / 'catboost-oof.json'
-    baseline = _cached_oof(data, observed, folds, baseline_factory, baseline_identity, baseline_path)
+    baseline_probe = baseline_factory()
+    baseline_file = inspect.getsourcefile(type(baseline_probe))
+    baseline_identity['inference_implementation'] = dict(implementation,
+        estimator_class=type(baseline_probe).__module__ + '.' + type(baseline_probe).__qualname__,
+        estimator_source_sha256=source_file_sha256(baseline_file) if baseline_file else None)
+    del baseline_probe
+    baseline = _cached_oof(data, observed, folds, baseline_factory, baseline_identity, baseline_path,
+                           {'backend': 'catboost', 'device': 'cpu', 'cpus': model_metadata.get('cpus'),
+                            'job_id': model_metadata.get('job_id'), 'request_id': model_metadata.get('request_id')})
     comparison = evaluate_cache(baseline_path, include_full_rankings=True)
     independent = comparison['arms']['cleanlab_confident_learning_self_confidence']
-    independent['pipeline_seconds'] = preparation_seconds + baseline['metadata']['oof_seconds'] + independent['ranking_seconds']
+    independent['pipeline_seconds'] = preparation_seconds + fold_seconds + baseline['metadata']['oof_seconds'] + independent['ranking_seconds']
     result['arms']['catboost_cleanlab'] = independent
     missing = ['AQuA SimiFeat']
     if simifeat_artifact is not None:
@@ -184,6 +202,8 @@ def execute_cell(data, artifact, *, output_directory, estimator_factory,
                                 source_receipt_sha256=_digest(source_receipt) if source_receipt else None,
                                 git_commit=source_commit(), evaluation_source_sha256=source_file_sha256(__file__),
                                 inference_provenance=payload['metadata'], oof_cache_reused=cache_reused),
+                  fold_preparation_seconds=fold_seconds,
+                  pipeline_timing_definition='source preparation + fold preparation + original OOF generation + ranking; environment setup, serialization and evaluator AP excluded',
                   complete_cell_wall_seconds=time.perf_counter() - start)
     _write(directory / 'result.json', result)
     return result
@@ -219,6 +239,10 @@ def main():
                        'kumo_tabular': (KumoProbabilityEstimator, '0.3.0'),
                        'tabpfn': (TabPFNProbabilityEstimator, '10.3.0')}
     cls, package_version = implementations[args.backend]
+    from tfm_toolkit.backends import probabilities as pins
+    checkpoints = {'causilo': {'repository': 'nums-ai/causilo-1.5', 'revision': pins.CAUSILO_REVISION},
+                   'kumo_tabular': {'revision': pins.KUMO_REVISION, 'sha256': pins.KUMO_SHA256, 'config_sha256': pins.KUMO_CONFIG_SHA256},
+                   'tabpfn': {'revision': pins.TABPFN_REVISION, 'sha256': pins.TABPFN_SHA256}}
     if args.backend == 'tabpfn':
         if args.checkpoint_path is None:
             parser.error('TabPFN requires its prepared approved checkpoint path.')
@@ -228,7 +252,7 @@ def main():
     metadata = {'backend': args.backend, 'model_version': package_version,
                 'execution_mode': dict(options, checkpoint_path=str(args.checkpoint_path)) if args.checkpoint_path else options,
                 'device': args.device, 'hardware_device': (torch.cuda.get_device_name(0) if args.device == 'cuda:0' else 'cpu'),
-                'runtime_versions': {'torch': version('torch')},
+                'runtime_versions': {'torch': version('torch')}, 'checkpoint_identity': checkpoints[args.backend],
                 'cpus': args.cpus, 'job_id': context['job_id'],
                 'request_id': context.get('request_id'), 'execution_context': context}
     result = execute_cell(data, artifact, output_directory=args.output_directory,

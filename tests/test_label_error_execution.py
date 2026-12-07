@@ -21,6 +21,19 @@ class WorkerContracts(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     worker_context(10)
 
+    def test_observed_managed_batch_without_slurmd_name_is_accepted(self):
+        env = {'SLURM_JOB_ID': '4570', 'SLURM_JOB_NODELIST': 'studio-worker-03',
+               'SLURM_CPUS_PER_TASK': '2', 'NUMS_RESULT_DIR': '/results/output',
+               'TMPDIR': '/var/tmp/nums-studio/jobs/1003/' + 'a' * 32 + '/tmp'}
+        with patch('platform.system', return_value='Linux'), patch.dict('os.environ', env, clear=True), \
+             patch('os.getuid', return_value=1003), patch('os.sched_getaffinity', return_value={0, 1}, create=True), \
+             patch.object(Path, 'is_file', return_value=True), patch.object(Path, 'is_dir', return_value=True), \
+             patch.object(Path, 'read_text', return_value='0::/studiojobs.slice/slurmstepd.scope/opaque/step_batch/user/task_0'):
+            context = worker_context(2)
+            self.assertEqual(context['job_id'], '4570')
+            self.assertIsNone(context['slurmd_node'])
+            self.assertEqual(context['observed_cpu_affinity'], 2)
+
     def test_submission_allocation_without_worker_fields_stays_rejected(self):
         with patch('platform.system', return_value='Linux'), patch.dict('os.environ', {'SLURM_JOB_ID': '99', 'SLURM_CPUS_PER_TASK': '6'}, clear=True):
             with self.assertRaisesRegex(RuntimeError, 'worker context'):
