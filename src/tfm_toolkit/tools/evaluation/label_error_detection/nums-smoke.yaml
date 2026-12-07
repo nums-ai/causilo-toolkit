@@ -1,0 +1,10 @@
+version: 2
+workspace: /workspace
+results: /results
+environment: tabular-eval-runtime:v1
+command:
+  - timeout
+  - --signal=TERM
+  - 900
+  - bash
+  - src/tfm_toolkit/tools/evaluation/label_error_detection/managed_smoke.sh
