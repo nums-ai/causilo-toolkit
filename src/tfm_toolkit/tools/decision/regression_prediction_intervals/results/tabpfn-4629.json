@@ -1830,7 +1830,8 @@
     "comparator": "same-backend symmetric MAPIE CQR",
     "native_scaled_cqr_score_improvement_fraction": 6.763133632570195e-06,
     "native_scaled_cqr_width_improvement_fraction": 0.0007559738989415532,
-    "matched_comparator_available": false
+    "fixed_target90_grid_comparator_available": false,
+    "nominal_coverage_difference": 0.0
   },
   "serving_failed_cells": {
     "native_scaled_cqr/batch128": 0.1326015052759062
