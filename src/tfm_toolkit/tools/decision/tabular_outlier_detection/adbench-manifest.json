@@ -1,0 +1,1313 @@
+{
+  "repository": "https://github.com/Minqi824/ADBench",
+  "revision": "3dac8221081e190f157d78e93bfa8867f90d0965",
+  "source_count": 57,
+  "file_count": 121,
+  "run_count": 215,
+  "files": [
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/CIFAR10_0.npz",
+      "source": "CIFAR10",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "fb6639f4023a70fecc67299a4cb73d07b40ea292",
+      "size_bytes": 4113896
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/CIFAR10_1.npz",
+      "source": "CIFAR10",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "992b7319ff3a4ccaced828b5179100aa3690e279",
+      "size_bytes": 4621176
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/CIFAR10_2.npz",
+      "source": "CIFAR10",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "abe66442810e63c54d7fd3882916ec1ff6877d44",
+      "size_bytes": 4277600
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/CIFAR10_3.npz",
+      "source": "CIFAR10",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "1892b6a452abe8ecc1436828bbc52f486c7586d1",
+      "size_bytes": 4498477
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/CIFAR10_4.npz",
+      "source": "CIFAR10",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "624aa5ea74de8d09e91489d8009e75f130be3e57",
+      "size_bytes": 4007971
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/CIFAR10_5.npz",
+      "source": "CIFAR10",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "e0de9de381e6775adfeca43384763d8d8eb9c4d5",
+      "size_bytes": 4634509
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/CIFAR10_6.npz",
+      "source": "CIFAR10",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "37a2787d3e2fac7a1c5fcf20ee9f1fcdfaa8cc44",
+      "size_bytes": 4192576
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/CIFAR10_7.npz",
+      "source": "CIFAR10",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "e53e5f8ae6fc51671ca95e06d5974dcec7160a18",
+      "size_bytes": 4409675
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/CIFAR10_8.npz",
+      "source": "CIFAR10",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "1d86cfb0dd3ce3c61a75f9a1ca4604583a9ea203",
+      "size_bytes": 4208313
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/CIFAR10_9.npz",
+      "source": "CIFAR10",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "a7d2e37a095d4572f63e5e54400ca4954322b682",
+      "size_bytes": 4390576
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/FashionMNIST_0.npz",
+      "source": "FashionMNIST",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "97aab90082bd2d512df1c24bae0ed26ab3e60960",
+      "size_bytes": 5479289
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/FashionMNIST_1.npz",
+      "source": "FashionMNIST",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "7341288ba3fc173104040dd8bda1116c9db4fb1b",
+      "size_bytes": 5468745
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/FashionMNIST_2.npz",
+      "source": "FashionMNIST",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "53906e4aab0699314dbf7bce6398064450539dbc",
+      "size_bytes": 6059337
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/FashionMNIST_3.npz",
+      "source": "FashionMNIST",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "2ca294274b90ad78f04c612596504ddb3bf74abc",
+      "size_bytes": 5259990
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/FashionMNIST_4.npz",
+      "source": "FashionMNIST",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "6344e0f3ccee34f30ebf68a5a22a74f6f51a489d",
+      "size_bytes": 6059771
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/FashionMNIST_5.npz",
+      "source": "FashionMNIST",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "3b529b7b0898dfc4d9eb5c2954bf573aaa8b23e7",
+      "size_bytes": 4823789
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/FashionMNIST_6.npz",
+      "source": "FashionMNIST",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "fad3d05c5ecd73fbe1adbe8b1bc588270d365e27",
+      "size_bytes": 5749037
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/FashionMNIST_7.npz",
+      "source": "FashionMNIST",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "b734ca888ba15d46a8a8af3204534b236c458b2f",
+      "size_bytes": 4626029
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/FashionMNIST_8.npz",
+      "source": "FashionMNIST",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "00fc51d9259c584164b77e2bc258cec83bb18bd0",
+      "size_bytes": 5391909
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/FashionMNIST_9.npz",
+      "source": "FashionMNIST",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "9923361e3dca357e9543699d321b3f7b9e4b2ec5",
+      "size_bytes": 4974821
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_brightness.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "4fc8955ab9ab69c64b3a50bc92d00a19c9ce498a",
+      "size_bytes": 8487701
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_canny_edges.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "67a960903bf4cbb43af7cd7782df34d8007e97ae",
+      "size_bytes": 8516747
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_dotted_line.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "f6262e8478ae9725dba72034d8dd57ca53253c45",
+      "size_bytes": 8497114
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_fog.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "2402a5e7090600cec68cc26c1a81ef6f8d91824c",
+      "size_bytes": 8460441
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_glass_blur.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "33aa3bcf8117ae969cd492b15716638c6b99f7ff",
+      "size_bytes": 8487434
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_identity.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "447e33640e1020dbe9733f6e3624b9e9120d2507",
+      "size_bytes": 8496759
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_impulse_noise.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "cf16ba5a4078994172e2347f0761b2989ce0d7c3",
+      "size_bytes": 8444052
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_motion_blur.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "3c96d71ece2f3e14ff1d9c8059af84271727fe33",
+      "size_bytes": 8508102
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_rotate.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "33ef6d5e72c293337533d8de6ed1868a16872581",
+      "size_bytes": 8501171
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_scale.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "d8b5a43006381f84fb24316db298f05f065bc780",
+      "size_bytes": 8472198
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_shear.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "d8dcf0659f6585062242f8e4f84777cadcbdbcf8",
+      "size_bytes": 8503548
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_shot_noise.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "26e7b81970a8d476f182f637d052bab657e8af01",
+      "size_bytes": 8489035
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_spatter.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "1477ed78e2e93af4dda5bdff46ef986fc1b37af4",
+      "size_bytes": 8503510
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_stripe.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "7991251fbb4928c5ecdbb189f7959ddaf6f832bb",
+      "size_bytes": 8514262
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_translate.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "c7ed50ea45f0bca7cb375aca48191bc9f615d134",
+      "size_bytes": 8491410
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MNIST-C_zigzag.npz",
+      "source": "MNIST-C",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "d1e4097cf911727a006e2bf60b75e12da83a0b0f",
+      "size_bytes": 8503849
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_bottle.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "0293993cf81d6be9263fa2da853a109352260765",
+      "size_bytes": 339780
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_cable.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "2f5169b0472e5d11eaac69eb9fb9de8660a0984f",
+      "size_bytes": 420232
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_capsule.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "2bb5f2a9000b6fcc9d418e3f973ab8aca4ea0973",
+      "size_bytes": 288707
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_carpet.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "5fa880402191a8d7bda714a955f81ecbbcf67572",
+      "size_bytes": 193671
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_grid.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "ffd5e0d46b831c7fa77b9799f00d000c16fa6e63",
+      "size_bytes": 196739
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_hazelnut.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "a43476380153caf0c017f5c2eed9e89675c1dc32",
+      "size_bytes": 427193
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_leather.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "cee6178e36481c5594248b8b1eed5768bcd3dbe9",
+      "size_bytes": 163102
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_metal_nut.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "192d868686d6213c99ab89eb32e9e3a80958d61b",
+      "size_bytes": 299802
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_pill.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "a7ded0530f3e3f84e51f0baaeb3962df4c1710d3",
+      "size_bytes": 401491
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_screw.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "41326c83a54426c3ab4e531c235b75926a12b40a",
+      "size_bytes": 307305
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_tile.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "b1617dfb243b3cc822b73cb53fd5db3122993720",
+      "size_bytes": 193732
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_toothbrush.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "ead404c29c531ea91284c45f02a3c9919ddb178a",
+      "size_bytes": 106500
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_transistor.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "06d2c123a4da947d7de0ae7602469cc71d42137b",
+      "size_bytes": 224017
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_wood.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "1acd81b7597dc8d4271e10ca34b91a4f4671e516",
+      "size_bytes": 178108
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/MVTec-AD_zipper.npz",
+      "source": "MVTec-AD",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "f81d91fa681c637c8c6e6dfae9aadd5a476422c3",
+      "size_bytes": 265421
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/SVHN_0.npz",
+      "source": "SVHN",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "009ae617a497345b1567e2812c05dae2b2061764",
+      "size_bytes": 4042839
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/SVHN_1.npz",
+      "source": "SVHN",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "6d31001989d4fcfdc35e140f24aecac7f1cf669e",
+      "size_bytes": 7374188
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/SVHN_2.npz",
+      "source": "SVHN",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "8a2c41974bc573e92f049d74e07c8c878d7e7bef",
+      "size_bytes": 7488380
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/SVHN_3.npz",
+      "source": "SVHN",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "503651d1e6ee2e02cc0fe2e8d69f197c62821e38",
+      "size_bytes": 6729631
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/SVHN_4.npz",
+      "source": "SVHN",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "7de44cea58a2f7bab30f12253adaeb326371dcb6",
+      "size_bytes": 5659092
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/SVHN_5.npz",
+      "source": "SVHN",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "e7596c228add79fd960e078a37d82bf6f09c3f2e",
+      "size_bytes": 5491739
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/SVHN_6.npz",
+      "source": "SVHN",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "b73eae9697995e1369f014e889d1ab4717843f50",
+      "size_bytes": 4694372
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/SVHN_7.npz",
+      "source": "SVHN",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "fc5f5c7d0f63d8874dc673ac84d995d689316961",
+      "size_bytes": 4240013
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/SVHN_8.npz",
+      "source": "SVHN",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "a6ba5cc727936fccbf447671c87172f1bf4034db",
+      "size_bytes": 4071792
+    },
+    {
+      "path": "adbench/datasets/CV_by_ResNet18/SVHN_9.npz",
+      "source": "SVHN",
+      "suite": "image",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "4b7eba2c74f33e17700321a2cce16e1f83003497",
+      "size_bytes": 3829092
+    },
+    {
+      "path": "adbench/datasets/Classical/10_cover.npz",
+      "source": "10_cover",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "478003ba7bfab18a0012fa4fa8c5c47522630315",
+      "size_bytes": 2537258
+    },
+    {
+      "path": "adbench/datasets/Classical/11_donors.npz",
+      "source": "11_donors",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "85057706d6f834a8bda268f3521151ca262f5c9b",
+      "size_bytes": 2938691
+    },
+    {
+      "path": "adbench/datasets/Classical/12_fault.npz",
+      "source": "12_fault",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "4a6e7bf6fd753f4719dad820732a2e131a7ac9cf",
+      "size_bytes": 192040
+    },
+    {
+      "path": "adbench/datasets/Classical/13_fraud.npz",
+      "source": "13_fraud",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "143e1103134efa628e9996385620bb8a995b7914",
+      "size_bytes": 45902776
+    },
+    {
+      "path": "adbench/datasets/Classical/14_glass.npz",
+      "source": "14_glass",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "06728933b15381d0f325575be4f766bfcd53ed9d",
+      "size_bytes": 10755
+    },
+    {
+      "path": "adbench/datasets/Classical/15_Hepatitis.npz",
+      "source": "15_Hepatitis",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "9a7b470d407c0dd7676d12c82aa7dcf657908482",
+      "size_bytes": 1644
+    },
+    {
+      "path": "adbench/datasets/Classical/16_http.npz",
+      "source": "16_http",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "b4f500242fea22052ad10d1f1bb99b84f17be897",
+      "size_bytes": 2179269
+    },
+    {
+      "path": "adbench/datasets/Classical/17_InternetAds.npz",
+      "source": "17_InternetAds",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "68794e573dacebc3c532d2c7ac25d20de3f614dd",
+      "size_bytes": 78157
+    },
+    {
+      "path": "adbench/datasets/Classical/18_Ionosphere.npz",
+      "source": "18_Ionosphere",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "56b8a9c4cf0273c16bbf73640d7c78fe5b79a8d3",
+      "size_bytes": 42913
+    },
+    {
+      "path": "adbench/datasets/Classical/19_landsat.npz",
+      "source": "19_landsat",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "6ea2033dc529e6a770b2391eda78d702dc296ec5",
+      "size_bytes": 223827
+    },
+    {
+      "path": "adbench/datasets/Classical/1_ALOI.npz",
+      "source": "1_ALOI",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "1bfa7aba7b338c8b854572ff86c1b402102e3dc7",
+      "size_bytes": 2904730
+    },
+    {
+      "path": "adbench/datasets/Classical/20_letter.npz",
+      "source": "20_letter",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "2e65f8354dd379bcd7ea72c6d36e16fec3119870",
+      "size_bytes": 23946
+    },
+    {
+      "path": "adbench/datasets/Classical/21_Lymphography.npz",
+      "source": "21_Lymphography",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "eaab3363b01470da6cf92f102e1a6398b757a5af",
+      "size_bytes": 1895
+    },
+    {
+      "path": "adbench/datasets/Classical/22_magic.gamma.npz",
+      "source": "22_magic.gamma",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "9ad81750da92ac69578b994c3d40ed0349e021f8",
+      "size_bytes": 1296704
+    },
+    {
+      "path": "adbench/datasets/Classical/23_mammography.npz",
+      "source": "23_mammography",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "d2d4ab6275617e8583613607b5099b8d1c4f1e53",
+      "size_bytes": 166764
+    },
+    {
+      "path": "adbench/datasets/Classical/24_mnist.npz",
+      "source": "24_mnist",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "0789fd94518864ed04bcd5da0af2b2e98d049f76",
+      "size_bytes": 455359
+    },
+    {
+      "path": "adbench/datasets/Classical/25_musk.npz",
+      "source": "25_musk",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "85d60287b921f3cb79050373e1cd54acf51dad0e",
+      "size_bytes": 736255
+    },
+    {
+      "path": "adbench/datasets/Classical/26_optdigits.npz",
+      "source": "26_optdigits",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "aa8d646047fe185406fcf039b54ff8c85c02732c",
+      "size_bytes": 197633
+    },
+    {
+      "path": "adbench/datasets/Classical/27_PageBlocks.npz",
+      "source": "27_PageBlocks",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "83fba845f67ba43c88c81b108323e0c9723d93f1",
+      "size_bytes": 102998
+    },
+    {
+      "path": "adbench/datasets/Classical/28_pendigits.npz",
+      "source": "28_pendigits",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "df9446304fd3bcc39244b2ea4ebc69804626432f",
+      "size_bytes": 653509
+    },
+    {
+      "path": "adbench/datasets/Classical/29_Pima.npz",
+      "source": "29_Pima",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "ffb0774c3b6a02c769b0102cc674c2f248625810",
+      "size_bytes": 11023
+    },
+    {
+      "path": "adbench/datasets/Classical/2_annthyroid.npz",
+      "source": "2_annthyroid",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "56a1893bd25852ce6ae6f7a69f71eac4ad0b7cc4",
+      "size_bytes": 66547
+    },
+    {
+      "path": "adbench/datasets/Classical/30_satellite.npz",
+      "source": "30_satellite",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "cdb252e0dcfefc7354e4dae8a279ae431c1786cb",
+      "size_bytes": 129874
+    },
+    {
+      "path": "adbench/datasets/Classical/31_satimage-2.npz",
+      "source": "31_satimage-2",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "2b45ae3ccf00d67d0f0360405a25240b2220cfd6",
+      "size_bytes": 181405
+    },
+    {
+      "path": "adbench/datasets/Classical/32_shuttle.npz",
+      "source": "32_shuttle",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "d36c90e857b321b9da659ba35620ea8d73e371a9",
+      "size_bytes": 332929
+    },
+    {
+      "path": "adbench/datasets/Classical/33_skin.npz",
+      "source": "33_skin",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "110a118c2e1d0211875b33adf506ac3d8a93c1f2",
+      "size_bytes": 618680
+    },
+    {
+      "path": "adbench/datasets/Classical/34_smtp.npz",
+      "source": "34_smtp",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "b71adf3279a0bef20672f84a7e67a7b8c1b0f9c3",
+      "size_bytes": 496392
+    },
+    {
+      "path": "adbench/datasets/Classical/35_SpamBase.npz",
+      "source": "35_SpamBase",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "2d51e888cc8e024fffb0405031b6ac6108d3d5c7",
+      "size_bytes": 152038
+    },
+    {
+      "path": "adbench/datasets/Classical/36_speech.npz",
+      "source": "36_speech",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "fc359ca4c5066c35a0330867a92f0b8511292f07",
+      "size_bytes": 6432210
+    },
+    {
+      "path": "adbench/datasets/Classical/37_Stamps.npz",
+      "source": "37_Stamps",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "622fd1deaff2a6ff08a8e01de59a4feb14bf4c66",
+      "size_bytes": 20569
+    },
+    {
+      "path": "adbench/datasets/Classical/38_thyroid.npz",
+      "source": "38_thyroid",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "bbd5bae673019978903eb044402e5bbc64a0194d",
+      "size_bytes": 39882
+    },
+    {
+      "path": "adbench/datasets/Classical/39_vertebral.npz",
+      "source": "39_vertebral",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "10be320bfe9d23d96ac58f1a1c2c7922098d5d27",
+      "size_bytes": 4868
+    },
+    {
+      "path": "adbench/datasets/Classical/3_backdoor.npz",
+      "source": "3_backdoor",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "37a78da210e0adad9dc31a55ab741e11a3892a1d",
+      "size_bytes": 5022158
+    },
+    {
+      "path": "adbench/datasets/Classical/40_vowels.npz",
+      "source": "40_vowels",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "a44f4140b53752f62ed1e8a4e6284f699e8f9ba1",
+      "size_bytes": 134268
+    },
+    {
+      "path": "adbench/datasets/Classical/41_Waveform.npz",
+      "source": "41_Waveform",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "1f30da71f0e427b603cb600889e3125f08718acc",
+      "size_bytes": 145028
+    },
+    {
+      "path": "adbench/datasets/Classical/42_WBC.npz",
+      "source": "42_WBC",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "351ef3e6c0cc86105e3a1cc6095de44235adf8a4",
+      "size_bytes": 1444
+    },
+    {
+      "path": "adbench/datasets/Classical/43_WDBC.npz",
+      "source": "43_WDBC",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "3d15d48cfb386646bcd7c2449868aa1a5222840a",
+      "size_bytes": 46770
+    },
+    {
+      "path": "adbench/datasets/Classical/44_Wilt.npz",
+      "source": "44_Wilt",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "e1353a1658dca23ba1d4f27403818b34207f8edf",
+      "size_bytes": 134531
+    },
+    {
+      "path": "adbench/datasets/Classical/45_wine.npz",
+      "source": "45_wine",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "78a2a5cb7e0e0a1d274ddeb3e4278f874f85cfc1",
+      "size_bytes": 4072
+    },
+    {
+      "path": "adbench/datasets/Classical/46_WPBC.npz",
+      "source": "46_WPBC",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "589b3a5b3e4ed8b521e55d0a430b0716fc21c7d4",
+      "size_bytes": 44367
+    },
+    {
+      "path": "adbench/datasets/Classical/47_yeast.npz",
+      "source": "47_yeast",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "2e41ff3a2d32c2760cd4917b08456b4e28fc9db9",
+      "size_bytes": 14707
+    },
+    {
+      "path": "adbench/datasets/Classical/4_breastw.npz",
+      "source": "4_breastw",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "86c03336d103c5de6d7c51869e46abe3e4cb359a",
+      "size_bytes": 3023
+    },
+    {
+      "path": "adbench/datasets/Classical/5_campaign.npz",
+      "source": "5_campaign",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "85b2116c39a8faaa171edd325619b3d4645ab762",
+      "size_bytes": 728999
+    },
+    {
+      "path": "adbench/datasets/Classical/6_cardio.npz",
+      "source": "6_cardio",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "30f9e14ea169b1a97146e1d86863280b1191de36",
+      "size_bytes": 68471
+    },
+    {
+      "path": "adbench/datasets/Classical/7_Cardiotocography.npz",
+      "source": "7_Cardiotocography",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "01e4975721a6fcf52f4d969020da65ab9bd6b850",
+      "size_bytes": 37911
+    },
+    {
+      "path": "adbench/datasets/Classical/8_celeba.npz",
+      "source": "8_celeba",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "12f4400453c1941fbd39c4bbd493ce04dcc9a5b1",
+      "size_bytes": 1700937
+    },
+    {
+      "path": "adbench/datasets/Classical/9_census.npz",
+      "source": "9_census",
+      "suite": "classical",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "git_blob_sha1": "8707b01b13fda641a7b5a17b2168254757f16980",
+      "size_bytes": 8761866
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/20news_0.npz",
+      "source": "20news",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "c9f0dba7548a775b6a647511c1e06dc019d512ae",
+      "size_bytes": 8589789
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/20news_1.npz",
+      "source": "20news",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "07ea0d5f913918d2c314f1349b96b6b137194f4b",
+      "size_bytes": 6989525
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/20news_2.npz",
+      "source": "20news",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "19ab17f9c63193378425aaa06080eebee8fea4cd",
+      "size_bytes": 6953137
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/20news_3.npz",
+      "source": "20news",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "6d7e656e437b274b6721d7ef437cf1c5fb970768",
+      "size_bytes": 1713762
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/20news_4.npz",
+      "source": "20news",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "281f4471f7fea13ba85887fad0f5d9cfdbbbbfd3",
+      "size_bytes": 4621010
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/20news_5.npz",
+      "source": "20news",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "60a78c9dd4e44c59b7346e1055704c68d56f8243",
+      "size_bytes": 4264749
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/agnews_0.npz",
+      "source": "agnews",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "1356808e5d269b5d7e3e430d97b7e0d82122d111",
+      "size_bytes": 27920661
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/agnews_1.npz",
+      "source": "agnews",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "b3c71e93183d256765928238468619711c1ff33b",
+      "size_bytes": 28012956
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/agnews_2.npz",
+      "source": "agnews",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "4724642c90d62bf5e6bf00cbb8afe16b2af56245",
+      "size_bytes": 27892588
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/agnews_3.npz",
+      "source": "agnews",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "e78ed152957724ce958ba069e619c8304e7e1e3a",
+      "size_bytes": 27919201
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/amazon.npz",
+      "source": "amazon",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "e580cc012666862764164c86d6ec0015d5aa6a78",
+      "size_bytes": 27944955
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/imdb.npz",
+      "source": "imdb",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "3a15814f134601e61af99a21464fe81377e1982d",
+      "size_bytes": 28033303
+    },
+    {
+      "path": "adbench/datasets/NLP_by_BERT/yelp.npz",
+      "source": "yelp",
+      "suite": "text",
+      "seeds": [
+        1
+      ],
+      "git_blob_sha1": "834c7d689ee6145738e9bfe004607e53bf2059a4",
+      "size_bytes": 28061869
+    }
+  ]
+}
