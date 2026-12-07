@@ -19,7 +19,7 @@ from gluonts.dataset.common import ListDataset
 from gluonts.dataset.split import split
 
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests import (
-    ForecastContextAdapter, ForecastSpec, QuantileBackendForecast,
+    ForecastContextAdapter, ForecastSpec, SynchronousQuantileBackendForecast,
 )
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.fev_workflow import WindowCoverage, iter_fev_windows
 from tfm_toolkit.tools.evaluation.rolling_forecast_backtests.official import windows_from_test_data
@@ -71,9 +71,9 @@ def configured(rows):
     builder = builder_module.ForecastContextBuilder(
         lags=(0, 1, 2, 7), max_rows_per_horizon=rows, reuse=False, pad_initial_lags=True)
     adapter = ForecastContextAdapter(builder, period_frequency="D", missing="ffill_zero")
-    forecast = QuantileBackendForecast(
-        lambda: providers.CausiloBackend(str(weights[0]), device="cuda", seed=seed), adapter, levels)
-    settings = dict(seed=seed, rows_per_horizon=rows, lags=[0,1,2,7], reuse=False,
+    forecast = SynchronousQuantileBackendForecast(
+        providers.CausiloBackend(str(weights[0]), device="cuda", seed=seed, reuse_weights=True), adapter, levels)
+    settings = dict(resident_weights=True, context_refit_per_window=True, seed=seed, rows_per_horizon=rows, lags=[0,1,2,7], reuse=False,
         pad_initial_lags=True, missing="ffill_zero", quantiles=levels, point_statistic="median",
         frequency="D", device="cuda", runtime=runtime,
         dependency_hashes={name: record["source_sha256"] for name, record in dependencies.items()})

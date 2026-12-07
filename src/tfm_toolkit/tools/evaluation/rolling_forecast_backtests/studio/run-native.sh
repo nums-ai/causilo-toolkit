@@ -14,7 +14,7 @@ PY=/opt/ts-eval/runtime/venv/bin/python
 # It is never merged into this tool's source tree.
 dependency_root="${TMPDIR}/forecast-context-dependency"
 git init "$dependency_root"
-git -C "$dependency_root" fetch --depth=1 https://github.com/nums-ai/tfm-toolkit.git b25e6e945d7c390f945d3f4b5e6aa1005097a1dd
+git -C "$dependency_root" fetch --depth=1 https://github.com/nums-ai/tfm-toolkit.git 9ba50b65c4944f2a02cf2d4fa835d3a495e9b1d1
 git -C "$dependency_root" checkout --detach FETCH_HEAD
 studio=src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/studio
 "$PY" -c 'import json,sys; p=json.load(open(sys.argv[1])); p["toolkit_commit"]=sys.argv[3]; json.dump(p,open(sys.argv[2],"w"))' "$studio/native-dependencies.json" "${TMPDIR}/native-dependencies.json" "$source_revision"
