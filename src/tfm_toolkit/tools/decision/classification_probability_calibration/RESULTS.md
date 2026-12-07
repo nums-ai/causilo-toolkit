@@ -365,3 +365,23 @@ registered dataset cache remains required. Two targeted checkpoint-mode
 fixtures pass. This does not recover or mutate the earlier unbound requests,
 does not establish cache count as the cause, and leaves Pool 3323's frozen
 mounted-checkpoint execution unchanged.
+
+## Additional backend pilots
+
+TabPFN job **4644** completed `0:0` in 108 seconds. Its retained result listing
+contains the capture index, all evaluation reports and an empty failures file.
+Aggregate report retrieval encountered the service rate limit; no quantitative
+TabPFN calibration claim is made before auditing those reports. The pinned
+TABPFN-3.5 license permits noncommercial research and limits subsequent output
+uses; predictions remain private and are not distributed with this tool.
+
+Causilo's bounded private-download alternative passed the dry run and was
+accepted as Studio job **4646**, request `4c3f106679d04e6aace79071dec33283`,
+source `c9146c0163d05f2f49a52366d86508fbbe48214d`. It uses the same approved
+classifier hash, one GPU, the registered dataset cache and the existing
+885-second timeout plus 15-second kill allowance. It is pending; no model
+measurement is claimed yet. Prior unbound requests remain preserved.
+
+Full Pool job **3323** remains pending for its round-robin user turn, with
+zero allocated GPUs and zero GPU-hours at the latest check. The full success
+criterion remains unverified.
