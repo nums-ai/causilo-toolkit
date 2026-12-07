@@ -73,6 +73,41 @@ def kumo_checkpoint():
     return _verify_sha256(path, KUMO_CHECKPOINT_SHA256)
 
 
+class CausiloBackend:
+    """Local Causilo 1.5 regression with the vendor's native quantiles."""
+
+    def __init__(self, checkpoint, *, device, seed):
+        self.checkpoint = checkpoint
+        self.device = device
+        self.seed = seed
+
+    def _fit(self, X_context, y_context):
+        from causilo import CausiloRegressor
+
+        return CausiloRegressor(
+            model_version="1.5", checkpoint_path=self.checkpoint,
+            device=self.device, random_state=self.seed,
+        ).fit(X_context, y_context)
+
+    def prepare(self, X_context, y_context):
+        model = self._fit(X_context, y_context)
+
+        def predict(X_query):
+            return pd.Series(model.predict(X_query, output_type="median"), index=X_query.index)
+
+        return predict
+
+    def prepare_quantiles(self, X_context, y_context, quantiles):
+        model = self._fit(X_context, y_context)
+
+        def predict(X_query):
+            return np.asarray(model.predict(
+                X_query, output_type="quantiles", quantiles=list(quantiles),
+            )).T
+
+        return predict
+
+
 class TabPFNBackend:
     """Local TabPFN v3.5 regression for the shared reduction."""
 

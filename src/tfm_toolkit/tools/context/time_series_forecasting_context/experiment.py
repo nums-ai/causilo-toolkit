@@ -13,8 +13,6 @@ from urllib.parse import unquote, urlparse
 
 import numpy as np
 
-from tfm_toolkit.backends import Causilo
-
 from . import provider_arms
 from .benchmark import Reduction, QUANTILES, timing_summary
 
@@ -60,7 +58,7 @@ def arm_factory(args):
                 digest.update(chunk)
         if digest.hexdigest() != CAUSILO_SHA256:
             raise RuntimeError("Unexpected Causilo regression checkpoint SHA-256")
-        make_backend = lambda: Causilo("regression", device=args.device, random_state=args.seed)
+        make_backend = lambda: provider_arms.CausiloBackend(weights, device=args.device, seed=args.seed)
         identity = {
             "package_version": CAUSILO_VERSION, "code_revision": code_revision,
             "revision": CAUSILO_REVISION, "sha256": CAUSILO_SHA256,
