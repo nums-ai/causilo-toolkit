@@ -261,3 +261,16 @@ benchmark and retains its actual backend report. Combined certification requires
 all three full coverage/method/source/partition gates and original criterion
 statuses. Incomplete evidence remains unverified. Forty targeted Pool tests pass;
 the replacement has not yet been submitted.
+
+The actual 40-row capture → source verification → benchmark → CPU collector
+fixture exposed sklearn 1.9.1's implicit five-fold validation of frozen
+estimators. This rejected the declared three/four-label class support and
+caused five applicable methods to fail. An explicit prefit partition (empty
+base-fit side, all calibration rows on the validation side) preserves the
+no-base-refit guard and the original minimum support policy. The fixture now
+scores all seven applicable methods with zero failures and remains correctly
+unverified for the full criterion. Seventeen calibrator contracts and eleven
+CPU replay contracts pass. Six larger-pool method/class cases match the earlier
+adapter within `1e-12`. These are synthetic correctness deltas, not model quality
+evidence. Metadata CSV handles are also closed explicitly; the integration
+fixture passes with ResourceWarning treated as an error.

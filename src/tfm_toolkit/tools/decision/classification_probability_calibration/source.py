@@ -65,13 +65,14 @@ def load_metadata(path, expected_hash):
     if file_hash(path) != expected_hash:
         raise ValueError("Metadata CSV checksum differs from the frozen protocol.")
     by_name = {}
-    for row in csv.DictReader(Path(path).open()):
-        name = row["dataset_name"]
-        # Repeated split-level metadata must agree on partition semantics.
-        semantics = ("tabarena_task_name", "target_name", "task_type", "group_on", "time_on")
-        if name in by_name and any(by_name[name].get(k) != row.get(k) for k in semantics):
-            raise ValueError(f"Inconsistent partition semantics for {name}.")
-        by_name[name] = row
+    with Path(path).open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream):
+            name = row["dataset_name"]
+            # Repeated split-level metadata must agree on partition semantics.
+            semantics = ("tabarena_task_name", "target_name", "task_type", "group_on", "time_on")
+            if name in by_name and any(by_name[name].get(k) != row.get(k) for k in semantics):
+                raise ValueError(f"Inconsistent partition semantics for {name}.")
+            by_name[name] = row
     return by_name
 
 
