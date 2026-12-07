@@ -92,6 +92,8 @@ def main():
                         'reference_v0_result_sha256': source_file_sha256(args.cell_directory / 'result.json'),
                         'arms': arms, 'diagnostics': ranked.diagnostics,
                         'pipeline_timing': 'original common OOF/preparation time plus separately measured experimental/control ranking',
+                        'cold_pipeline_timing_verified': v0.get('cold_pipeline_timing_verified') is True,
+                        'parent_pipeline_timing_definition': v0['pipeline_timing_definition'],
                         'goal_complete': False})
     print(json.dumps({'experimental_output': str(args.output), 'dataset': noise['dataset'],
                       'errors_per_100': {k: v['errors_per_100_reviews'] for k, v in arms.items()}}))

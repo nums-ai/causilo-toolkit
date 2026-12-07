@@ -234,7 +234,7 @@ must be isolated from the required 2.9.0 comparison environment.
 
 Draft implementation: [PR #8](https://github.com/nums-ai/tfm-toolkit/pull/8),
 branch `codex/label-error-detection-tool`, starting at backbone commit
-`7298e17a1b3a0b32458431c3c008e7572b51177f`. Sixty-nine small tests pass,
+`7298e17a1b3a0b32458431c3c008e7572b51177f`. Seventy-three small tests pass,
 covering row/class alignment, corruption recipes, cache identity, comparator
 contracts, correction budgets and aggregate rejection. They do not establish
 model quality.
@@ -408,3 +408,39 @@ with AP1.0. Experimental loss .1533360 (0.785% above matched SC), control
 loss .1521415. There is no review-yield gain at this cell's ceiling.
 The remote wheel build and public imports/protocol assets passed in this job.
 Full six-table/mechanism/rate/seed coverage remains unmeasured.
+
+Dry Bean job 4605 retained complete Causilo/CatBoost OOF caches but stopped
+at reference preprocessing verification before downstream results. CPU diagnostic
+4610 (two CPUs, 4 GB, 33s) established that transformed float32 feature bytes
+are identical across the source/evaluation environments; one scaler-fit statistic
+differs by at most 2.8422e-14. Validation now permits only 64 float64 eps of
+fit-statistic roundoff while keeping feature hashes and all other preparation
+fields exact. SimiFeat validation runs before any model fitting.
+
+`replay_cell --allow-incomplete-cold-timing` can recover quality and correction
+results from failed-run OOF caches without regenerating predictions. When an
+original cold-run result is absent, the output is explicitly partial and the
+aggregate gate rejects its incomplete cold timing. New OOF caches retain common
+preparation timing early, before later stages can fail. `studio_pilot` supports
+the same recovery flag and all four exact noise mechanisms.
+
+Cached execution now requires recorded original preparation components for a
+verified pipeline time. A missing flag also fails aggregation. Repeated replay
+cannot promote partial timing; only an explicitly verified retained result can
+restore original preparation/OOF components, while ranking is measured anew.
+SimiFeat keeps its own validated artifact time and source job. Historical pilot
+records require declared review annotations backed by their original cold-run
+outputs; their raw retained producer records stay unchanged. Cache-only replay
+raises if a cache disappears and cannot fall back to inference.
+
+CPU replay4617 (two CPUs/8 GB/2m43s) recovered the Dry Bean/uniform15/seed42
+quality and correction results from original job4605 caches. V0 and matched SC
+each found116/116 errors; AP .9584338 versus .9829052. V0 loss .3273066
+versus SC .3265957 (+0.218%). CatBoost+Cleanlab116/116, AP .9730548,
+loss .3251807. SimiFeat100/116 (86.2069 per100), AP .4324324, loss .3278299.
+The channel experiment found115/116 (99.1379 per100), AP .9561776,
+loss .3254604; raw disagreement116/116, AP .9619078, loss .3250085.
+There is no yield gain. The recovered record remains partial because original
+cold preparation timing was not retained. Retry4615 failed before evaluation
+when its private input relay expired;4617 verified the same retained inputs and
+ran without model inference.
