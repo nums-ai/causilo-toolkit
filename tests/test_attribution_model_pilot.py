@@ -64,12 +64,13 @@ class ModelPilotTests(unittest.TestCase):
         context = pd.DataFrame({"x": np.linspace(0., 1., 32)})
         query = pd.DataFrame({"x": [2.]})
         prepared = PreparedAttributionBackend("regression", context.columns, lambda frame: frame.x)
-        case = {"dataset": "fixture_regression", "task": "regression"}
+        case = {"dataset": "fixture_regression", "task": "regression", "backend": "kumo"}
         output = {"queries": [], "records": [], "method_failures": []}
         checkpoints = []
 
         def fake_method(scalar, background, query, method, budget, batch_size, seed, *,
                         expected_prediction=None):
+            self.assertEqual(batch_size, 1)
             if method == "shapiq":
                 raise ImportError("deliberately unavailable baseline")
             scalar(query)
@@ -77,11 +78,12 @@ class ModelPilotTests(unittest.TestCase):
 
         with patch.object(pilot, "run_method", side_effect=fake_method):
             pilot.audit_case(prepared, context, query, case, output,
-                             checkpoint=lambda: checkpoints.append(len(output["records"])))
+                             checkpoint=lambda: checkpoints.append(len(output["records"])), batch_size=1)
         self.assertEqual(len(output["queries"]), 1)
         np.testing.assert_allclose(output["queries"][0]["coalition_values"], [.5, 2.])
         np.testing.assert_allclose(output["queries"][0]["oracle_values"], [1.5])
         self.assertEqual(len(output["records"]), 3 * 5)
+        self.assertEqual({record["backend"] for record in output["records"]}, {"kumo"})
         self.assertEqual(case["game_parity"]["samples"], 16)
         self.assertEqual(case["status"], "completed_with_method_failures")
         self.assertEqual(len(output["method_failures"]), 1)
@@ -93,6 +95,102 @@ class ModelPilotTests(unittest.TestCase):
             pilot._save(path, output)
             self.assertEqual(len(json.loads(path.read_text())["records"]), 15)
             self.assertFalse(path.with_suffix(".json.tmp").exists())
+
+
+class GenericPilotTests(unittest.TestCase):
+    def test_profiles_merge_without_mutating_defaults_and_reject_reserved_options(self):
+        self.assertEqual(pilot._backend_options("kumo", "{}"),
+                         {"size": "small", "num_estimators": 1, "regression_output": "q500"})
+        options = pilot._backend_options("tabpfn", '{"n_estimators": 2}')
+        self.assertEqual(options["n_estimators"], 2)
+        self.assertEqual(pilot.BACKEND_PROFILES["tabpfn"]["n_estimators"], 1)
+        self.assertEqual(options["fit_mode"], "fit_with_cache")
+        for bad in ('[]', '{"native_batch_rows": 32}', '{"device": "cpu"}',
+                    '{"random_state": 99}'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                pilot._backend_options("tabpfn", bad)
+
+    def test_tabpfn_resolution_downloads_only_immutable_approved_default(self):
+        download = unittest.mock.Mock(return_value="/cache/approved.safetensors")
+        with patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(hf_hub_download=download)}):
+            options = pilot._tabpfn_options({"n_estimators": 1})
+            download.assert_called_once_with(repo_id="Prior-Labs/tabpfn_3_5",
+                filename=pilot.TABPFN_FILENAME, revision=pilot.TABPFN_REVISION)
+            self.assertEqual(options["checkpoint_revision"], pilot.TABPFN_REVISION)
+            download.reset_mock()
+            local = pilot._tabpfn_options({"model_path": "/approved/local", "checkpoint_revision": "a" * 40})
+            self.assertEqual(local["model_path"], "/approved/local")
+            download.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "approved base revision"):
+                pilot._tabpfn_options({"checkpoint_revision": "a" * 40})
+            download.assert_not_called()
+
+    def run_main_stub(self, directory, backend, *, cuda=True, wrong_version=False, fixed=4):
+        output = Path(directory) / (backend + "-" + str(cuda) + str(wrong_version) + str(fixed) + ".json")
+        versions = {"causilo": "1.5.1", "tabpfn": "10.3.0", "structured-data-models": "0.3.0",
+                    "torch": "2.15.0+cu132", "numpy": "2.5.5", "pandas": "2.3.3",
+                    "shap": "0.54.1", "shapiq": "1.9.0"}
+        if wrong_version:
+            versions["tabpfn"] = "wrong"
+        torch = SimpleNamespace(__version__="2.15.0+cu132", version=SimpleNamespace(cuda="13.2"),
+            cuda=SimpleNamespace(is_available=lambda: cuda, device_count=lambda: 1,
+                get_device_name=lambda i: "stub CUDA", reset_peak_memory_stats=lambda: None,
+                max_memory_allocated=lambda: 0, empty_cache=lambda: None))
+        argv = ["pilot", "--backend", backend, "--batch-size", "1", "--commit", "a" * 40,
+                "--output", str(output)]
+        if fixed is not None:
+            argv += ["--native-batch-rows", str(fixed)]
+        def audit(prepared, background, query, case, payload, checkpoint, *, batch_size):
+            self.assertEqual(batch_size, 1)
+            self.assertEqual(case["backend"], backend)
+            self.assertTrue(case["dataset"].startswith(backend + "_synthetic_"))
+            case["status"] = "completed"
+            checkpoint()
+        with patch.dict(sys.modules, {"torch": torch}), patch.object(sys, "argv", argv), \
+             patch.object(pilot, "version", side_effect=lambda package: versions[package]), \
+             patch.object(pilot, "verify_source", return_value={"commit": "a" * 40}), \
+             patch.object(pilot, "execution_identity", return_value={"job_id": "stub"}), \
+             patch.object(pilot, "prepare_attribution_backend", return_value=SimpleNamespace(provenance={})) as factory, \
+             patch.object(pilot, "Causilo") as shared, patch.object(pilot, "Predictor"), \
+             patch.object(pilot, "_verify_causilo", return_value={}), \
+             patch.object(pilot, "_tabpfn_options", side_effect=lambda opts: {
+                 **opts, "model_path": "/stub/approved", "checkpoint_revision": pilot.TABPFN_REVISION}) as resolve, \
+             patch.object(pilot, "audit_case", side_effect=audit):
+            if not cuda or wrong_version:
+                with self.assertRaises(RuntimeError):
+                    pilot.main()
+                resolve.assert_not_called()
+                factory.assert_not_called()
+            else:
+                pilot.main()
+                self.assertEqual(factory.call_count, 1 if backend == "causilo" and fixed is None else 2)
+                for call in factory.call_args_list:
+                    self.assertEqual(call.args[0], backend)
+                    self.assertEqual(call.kwargs["native_batch_rows"], fixed)
+                self.assertEqual(shared.call_count, int(backend == "causilo" and fixed is None))
+                self.assertEqual(resolve.call_count, int(backend == "tabpfn"))
+        return json.loads(output.read_text())
+
+    def test_main_selects_dynamic_backend_versions_profiles_and_both_tasks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for backend in ("causilo", "kumo", "tabpfn"):
+                output = self.run_main_stub(directory, backend)
+                self.assertEqual(output["status"], "completed")
+                self.assertEqual(output["backend"], backend)
+                self.assertIn(backend, output["scope"])
+                self.assertEqual(output["batch_size"], 1)
+                self.assertEqual(len(output["cases"]), 2)
+                package = pilot.BACKEND_PACKAGES[backend][0]
+                self.assertIn(package, output["versions"])
+            self.run_main_stub(directory, "causilo", fixed=None)
+
+    def test_tabpfn_checkpoint_resolution_occurs_only_after_runtime_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for cuda, wrong_version in ((False, False), (True, True)):
+                output = self.run_main_stub(directory, "tabpfn", cuda=cuda, wrong_version=wrong_version)
+                self.assertEqual(output["status"], "setup_failed")
+                self.assertEqual(output["cases"], [])
+
 
 
 if __name__ == "__main__":

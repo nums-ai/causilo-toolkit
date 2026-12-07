@@ -1,4 +1,4 @@
-"""Two-task Causilo CUDA pilot for the existing 900-second Studio allocation.
+"""Two-task optional-backend CUDA pilot for the existing 900-second Studio allocation.
 
 One query and five repeats per task provide model/game evidence, not full
 TabArena acceptance or a p95/30-percent speed claim. Saved coalition values
@@ -30,6 +30,46 @@ SEED, BUDGET, BATCH_SIZE, REPEATS = 42, 32, 256, 5
 METHODS = ("permutation", "no_reuse", "shap", "shapiq")
 MODEL_OPTIONS = {"n_estimators": 1, "model_version": "1.5",
                  "use_kv_cache": True, "retain_preprocessing": True}
+BACKEND_PROFILES = {
+    "causilo": MODEL_OPTIONS,
+    "kumo": {"size": "small", "num_estimators": 1, "regression_output": "q500"},
+    "tabpfn": {"n_estimators": 1, "auto_scale_n_estimators": False,
+               "fit_mode": "fit_with_cache", "inference_precision": "auto",
+               "enable_torch_compile": False, "n_preprocessing_jobs": 1},
+}
+BACKEND_PACKAGES = {"causilo": ("causilo", "1.5.1"),
+                    "kumo": ("structured-data-models", "0.3.0"),
+                    "tabpfn": ("tabpfn", "10.3.0")}
+TABPFN_REVISION = "06bf2ba35c80a92a3b9abb436b99cf49e7a0365e"
+TABPFN_FILENAME = "tabpfn-v3.5-20260909.safetensors"
+
+
+def _backend_options(backend, raw):
+    supplied = json.loads(raw)
+    if not isinstance(supplied, dict):
+        raise ValueError("backend-options must be a JSON object")
+    if set(supplied) & {"task", "device", "seed", "native_batch_rows"}:
+        raise ValueError("task/device/seed/native_batch_rows use the explicit pilot controls")
+    options = {**BACKEND_PROFILES[backend], **supplied}
+    if backend in ("causilo", "tabpfn") and options.get("random_state", SEED) != SEED:
+        raise ValueError("random_state must match the pilot seed")
+    if backend == "causilo" and options.get("model_version") != "1.5":
+        raise ValueError("Causilo pilot requires model_version='1.5'")
+    return options
+
+
+def _tabpfn_options(options):
+    """Resolve only the approved default; call after CUDA/receipt/version checks."""
+    options = dict(options)
+    options.setdefault("checkpoint_revision", TABPFN_REVISION)
+    if options.get("model_path") is None:
+        if options["checkpoint_revision"] != TABPFN_REVISION:
+            raise ValueError("Automatic TabPFN download requires the approved base revision.")
+        from huggingface_hub import hf_hub_download
+        options["model_path"] = hf_hub_download(
+            repo_id="Prior-Labs/tabpfn_3_5", filename=TABPFN_FILENAME,
+            revision=TABPFN_REVISION)
+    return options
 
 
 def fixtures():
@@ -67,7 +107,7 @@ class _SharedRegression:
 
 
 def _request(prepared, background, query, original_scalar, method, seed, *,
-             expected_prediction=None):
+             expected_prediction=None, batch_size=BATCH_SIZE):
     initial_requests, initial_rows = prepared.requests, prepared.scored_rows
     start = perf_counter()
     scalar = prepared.scalar_for(query)
@@ -78,7 +118,7 @@ def _request(prepared, background, query, original_scalar, method, seed, *,
     binding_requests = prepared.requests - initial_requests
     binding_rows = prepared.scored_rows - initial_rows
     values, baseline, requests, rows, elapsed = run_method(
-        scalar, background, query, method, BUDGET, BATCH_SIZE, seed,
+        scalar, background, query, method, BUDGET, batch_size, seed,
         expected_prediction=expected_prediction)
     total_ms = (perf_counter() - start) * 1000
     values = np.asarray(values, dtype=float)
@@ -92,7 +132,8 @@ def _request(prepared, background, query, original_scalar, method, seed, *,
             "binding_ms": binding_ms, "attribution_ms": elapsed * 1000, "elapsed_ms": total_ms}
 
 
-def audit_case(prepared, background, query, case, output, checkpoint=lambda: None):
+def audit_case(prepared, background, query, case, output, checkpoint=lambda: None, *,
+               batch_size=BATCH_SIZE):
     """Exercise actual game contracts; run_method imports optional baselines lazily."""
     dataset = case["dataset"]
     case["stage"] = "original_prediction_and_mixed_mask_contract"
@@ -107,7 +148,7 @@ def audit_case(prepared, background, query, case, output, checkpoint=lambda: Non
         raise ValueError("Original prediction must be finite.")
     parity_requests, parity_rows = prepared.requests, prepared.scored_rows
     parity = validate_batch_game(scalar, background, query,
-                                 samples=16, batch_size=BATCH_SIZE, seed=SEED)
+                                 samples=16, batch_size=batch_size, seed=SEED)
     parity.update(native_requests=prepared.requests - parity_requests,
                   native_scored_rows=prepared.scored_rows - parity_rows)
     case["game_parity"] = parity
@@ -116,12 +157,13 @@ def audit_case(prepared, background, query, case, output, checkpoint=lambda: Non
     case["stage"] = "exact_enumeration"
     start = perf_counter()
     oracle_requests, oracle_rows = prepared.requests, prepared.scored_rows
-    exact = ExactShapley(scalar, background, batch_size=BATCH_SIZE).explain(query, expected_prediction=prediction)
+    exact = ExactShapley(scalar, background, batch_size=batch_size).explain(query, expected_prediction=prediction)
     if not np.isclose(exact.prediction, prediction, rtol=1e-5, atol=1e-6):
         raise ValueError("Full-coalition game differs from the original prediction.")
     if not np.isclose(exact.residual, 0., rtol=0., atol=1e-6 + 1e-5 * abs(prediction)):
         raise ValueError("Exact Shapley reconstruction residual exceeds numerical tolerance.")
-    output["queries"].append({"dataset": dataset, "query": 0, "task": case["task"],
+    output["queries"].append({"dataset": dataset, "backend": case.get("backend", "causilo"),
+        "query": 0, "task": case["task"],
         "class_index": scalar.class_index, "class_label": scalar.class_label,
         "prediction": prediction, "binding_seconds": binding_seconds,
         "initial_prediction_cost": initial_cost,
@@ -137,13 +179,13 @@ def audit_case(prepared, background, query, case, output, checkpoint=lambda: Non
     for method in METHODS:
         try:
             warmup = _request(prepared, background, query, scalar, method, SEED,
-                              expected_prediction=prediction)
+                              expected_prediction=prediction, batch_size=batch_size)
             case.setdefault("warmup_costs", []).append({k: warmup[k] for k in
                 ("method", "requests", "scored_rows", "elapsed_ms")})
             for repeat in range(REPEATS):
                 record = _request(prepared, background, query, scalar, method, SEED + repeat,
-                                  expected_prediction=prediction)
-                record.update(dataset=dataset, backend="causilo", task=case["task"],
+                                  expected_prediction=prediction, batch_size=batch_size)
+                record.update(dataset=dataset, backend=case.get("backend", "causilo"), task=case["task"],
                               query=0, repeat=repeat, audit="exact", prediction=prediction,
                               class_index=scalar.class_index, class_label=scalar.class_label,
                               **metrics(record["values"], exact.values, prediction, record["baseline"]))
@@ -169,21 +211,32 @@ def _save(path, payload):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--backend", choices=tuple(BACKEND_PROFILES), default="causilo")
+    parser.add_argument("--backend-options", default="{}", help="JSON overriding the selected smoke profile")
+    parser.add_argument("--batch-size", type=int, default=BATCH_SIZE,
+                        help="Maximum requested rows per game call; use 1 for initial singleton audits")
     parser.add_argument("--commit")
     parser.add_argument("--source-sha256")
     parser.add_argument("--execution-id")
     parser.add_argument("--native-batch-rows", type=int,
                         help="Explicit fixed-shape padded execution mode, including original class/prediction binding")
     args = parser.parse_args()
+    try:
+        options = _backend_options(args.backend, args.backend_options)
+    except (ValueError, TypeError) as error:
+        parser.error(str(error))
+    if args.batch_size < 1:
+        parser.error("batch-size must be positive")
     if args.native_batch_rows is not None and args.native_batch_rows < 1:
         parser.error("native-batch-rows must be positive")
     path = Path(args.output)
     if path.exists():
         parser.error("Output exists; choose a new pilot path.")
     path.parent.mkdir(parents=True, exist_ok=True)
-    output = {"scope": "Causilo two-task synthetic pilot: one query and five repeats per task",
+    output = {"scope": f"{args.backend} two-task synthetic pilot: one query and five repeats per task",
+              "backend": args.backend,
               "acceptance": "not_assessed_no_full_scope_or_30_percent_claim", "seed": SEED,
-              "budget": BUDGET, "repeats": REPEATS, "batch_size": BATCH_SIZE,
+              "budget": BUDGET, "repeats": REPEATS, "batch_size": args.batch_size,
               "config": vars(args), "cases": [], "queries": [], "records": [], "method_failures": []}
     try:
         output["phase"] = "source_verification"
@@ -205,13 +258,21 @@ def main():
             raise RuntimeError("Pilot requires exactly one accessible allocated CUDA device.")
         output["device"] = torch.cuda.get_device_name(0)
         output["phase"] = "dependency_contract"
-        output["versions"] = {p: version(p) for p in ("causilo", "torch", "numpy", "pandas", "shap", "shapiq")}
-        for package, expected in (("causilo", "1.5.1"), ("shap", "0.54.1"), ("shapiq", "1.9.0")):
+        backend_package, backend_version = BACKEND_PACKAGES[args.backend]
+        output["versions"] = {p: version(p) for p in (backend_package, "torch", "numpy", "pandas", "shap", "shapiq")}
+        for package, expected in ((backend_package, backend_version), ("shap", "0.54.1"), ("shapiq", "1.9.0")):
             if output["versions"][package] != expected:
                 raise RuntimeError(f"Pilot requires {package}=={expected}.")
+        if args.backend == "tabpfn":
+            output["phase"] = "checkpoint_resolution"
+            start = perf_counter()
+            options = _tabpfn_options(options)
+            output["checkpoint_resolution_seconds"] = perf_counter() - start
+        output["resolved_backend_options"] = options
         for task, context, labels, query in fixtures():
             output["phase"] = f"{task}_case"
-            case = {"dataset": f"causilo_synthetic_{task}", "task": task, "status": "started",
+            case = {"dataset": f"{args.backend}_synthetic_{task}", "backend": args.backend,
+                    "task": task, "status": "started",
                     "stage": "model_setup", "context_rows": 64, "background_rows": 32,
                     "original_columns": list(context.columns),
                     "original_dtypes": [str(t) for t in context.dtypes],
@@ -222,21 +283,26 @@ def main():
             prepared = predictor = None
             try:
                 start = perf_counter()
-                if task == "regression" and args.native_batch_rows is None:
-                    backend = Causilo(task, device="cuda", random_state=SEED, **MODEL_OPTIONS)
+                if args.backend == "causilo" and task == "regression" and args.native_batch_rows is None:
+                    sdk_options = dict(options)
+                    checkpoint_revision = sdk_options.pop("checkpoint_revision", None)
+                    sdk_options.setdefault("random_state", SEED)
+                    backend = Causilo(task, device="cuda", **sdk_options)
                     predictor = Predictor(backend=backend).fit(context, labels)
+                    checkpoint = _verify_causilo(task, sdk_options.get("checkpoint_path"),
+                        **({"revision": checkpoint_revision} if checkpoint_revision is not None else {}))
                     provenance = {"backend": "causilo", "package_version": version("causilo"),
                                   "task": task, "device": "cuda", "seed": SEED,
-                                  "effective_options": {"device": "cuda", "random_state": SEED, **MODEL_OPTIONS},
-                                  "route": "shared Predictor/Causilo.prepare", **_verify_causilo(task)}
+                                  "effective_options": {"device": "cuda", **sdk_options},
+                                  "route": "shared Predictor/Causilo.prepare", **checkpoint}
                     prepared = _SharedRegression(predictor, provenance)
                 else:
-                    prepared = prepare_attribution_backend("causilo", task, context, labels,
-                        device="cuda", seed=SEED, native_batch_rows=args.native_batch_rows, **MODEL_OPTIONS)
+                    prepared = prepare_attribution_backend(args.backend, task, context, labels,
+                        device="cuda", seed=SEED, native_batch_rows=args.native_batch_rows, **options)
                 case["model_setup_seconds"] = perf_counter() - start
                 case["model"] = prepared.provenance
                 audit_case(prepared, context.iloc[:32], query, case, output,
-                           checkpoint=lambda: _save(path, output))
+                           checkpoint=lambda: _save(path, output), batch_size=args.batch_size)
             except Exception as error:
                 case.update(status="failed", reason=f"{type(error).__name__}: {error}",
                             traceback=traceback.format_exc())
