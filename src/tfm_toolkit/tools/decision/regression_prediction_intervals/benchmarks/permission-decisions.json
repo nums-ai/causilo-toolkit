@@ -18,7 +18,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C5VW2C",
       "evidence_url": "https://archive.ics.uci.edu/dataset/291/airfoil+self+noise",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5VW2C. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "allstate_claims_severity": {
@@ -38,7 +38,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C54G67",
       "evidence_url": "https://archive.ics.uci.edu/dataset/60/liver+disorders",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C54G67. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "body_density_prediction": {
@@ -98,7 +98,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C5PK67",
       "evidence_url": "https://archive.ics.uci.edu/dataset/165/concrete+compressive+strength",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5PK67. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "cooking_time_1m": {
@@ -178,7 +178,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C5D88D",
       "evidence_url": "https://archive.ics.uci.edu/dataset/162/forest+fires",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5D88D. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "garments_worker_productivity": {
@@ -188,7 +188,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C51S6D",
       "evidence_url": "https://archive.ics.uci.edu/dataset/597/productivity+prediction+of+garment+employees",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C51S6D. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "healthcare_insurance_expenses": {
@@ -278,7 +278,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C5H31Z",
       "evidence_url": "https://archive.ics.uci.edu/dataset/544/estimation+of+obesity+levels+based+on+eating+habits+and+physical+condition",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5H31Z. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "physiochemical_protein": {
@@ -288,7 +288,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C5QW3H",
       "evidence_url": "https://archive.ics.uci.edu/dataset/265/physicochemical+properties+of+protein+tertiary+structure",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5QW3H. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "qsar_aquatic_toxicity": {
@@ -298,7 +298,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C5SG7H",
       "evidence_url": "https://archive.ics.uci.edu/dataset/505/qsar+aquatic+toxicity",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5SG7H. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "qsar_fish_toxicity": {
@@ -308,7 +308,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C5JG7B",
       "evidence_url": "https://archive.ics.uci.edu/dataset/504/qsar+fish+toxicity",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5JG7B. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "qsar_tid_11": {
@@ -378,7 +378,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C5TG7T",
       "evidence_url": "https://archive.ics.uci.edu/dataset/320/student+performance",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5TG7T. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "superconductivity": {
@@ -388,7 +388,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C53P47",
       "evidence_url": "https://archive.ics.uci.edu/dataset/464/superconductivty+data",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C53P47. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "telemonitoring_parkinsons_biomedical_voice_measurements": {
@@ -398,7 +398,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C59C74",
       "evidence_url": "https://archive.ics.uci.edu/dataset/174/parkinsons",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C59C74. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "video_game_fps_prediction": {
@@ -418,7 +418,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C58C9K",
       "evidence_url": "https://archive.ics.uci.edu/dataset/335/online+video+characteristics+and+transcoding+time+dataset",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C58C9K. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "wine_quality": {
@@ -428,7 +428,7 @@
       "terms": "CC BY 4.0",
       "source_url": "https://doi.org/10.24432/C56S3T",
       "evidence_url": "https://archive.ics.uci.edu/dataset/186/wine+quality",
-      "basis": "",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C56S3T. Internal research and aggregate reporting only in this workflow.",
       "audit_status": "verified_with_attribution"
     },
     "wine_world_cost": {

@@ -1,0 +1,16 @@
+{
+  "scope": "failed source-audit setup; no source payloads loaded or eligibility measured",
+  "request_id": "8803fe6e2d8243c784d7495e3be72746",
+  "job_id": "4631",
+  "source_commit": "e2ad59c90f78949e995abed5253cc1c6bd01d260",
+  "state": "FAILED",
+  "exit_code": "1:0",
+  "worker_contracts_passed": 65,
+  "error": "ValueError: Approved research basis requires evidence and a recorded basis.",
+  "diagnosis": "14 already-verified CC BY4.0 UCI records had empty descriptive basis text; primary links and terms were present",
+  "fix": "populate basis from recorded license and primary citation; validate committed44dataset ledger before scheduling",
+  "approved_basis_count_unchanged": 33,
+  "pending_basis_count_unchanged": 11,
+  "retained_log_sha256": "d0b912aeb22031de7a7d6d87283e6096d4eac6678bb4af1da0ece782b67a3cd3",
+  "full_success_criterion_met": false
+}

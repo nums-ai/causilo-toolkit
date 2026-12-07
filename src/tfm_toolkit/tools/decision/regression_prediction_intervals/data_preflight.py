@@ -14,13 +14,24 @@ from .protocol import calibration_partition
 from .source_data import load_published_source
 
 
+def validate_decisions(inventory, decisions):
+    """Validate the entire permission ledger before scheduling source work."""
+    names={r["dataset"] for r in inventory["splits"]}
+    if set(decisions["datasets"])!=names:
+        raise ValueError("Permission decisions must cover exactly all pinned datasets.")
+    for name,decision in decisions["datasets"].items():
+        if decision["status"] not in {"approved_basis","pending_basis"}:
+            raise ValueError(f"Unknown permission-basis status: {name}.")
+        if decision["status"]=="approved_basis" and not (decision.get("basis") and decision.get("evidence_url")):
+            raise ValueError(f"Approved research basis requires evidence and a recorded basis: {name}.")
+    return names
+
+
 def preflight(inventory, decisions, data, output, *, source_commit, request_id):
     canonical=json.dumps(inventory,sort_keys=True,separators=(',',':')).encode()
     if hashlib.sha256(canonical).hexdigest()!=INVENTORY_SHA256:
         raise ValueError("Require the unchanged pinned inventory.")
-    names={r["dataset"] for r in inventory["splits"]}
-    if set(decisions["datasets"])!=names:
-        raise ValueError("Permission decisions must cover exactly all pinned datasets.")
+    names=validate_decisions(inventory,decisions)
     output.mkdir(parents=True,exist_ok=True)
     ledger={"scope":"source/calibration preflight only; no model or quality result",
         "git_commit":source_commit,"request_id":request_id,"seed":42,
@@ -28,10 +39,6 @@ def preflight(inventory, decisions, data, output, *, source_commit, request_id):
         "datasets":{},"runs":[]}
     for expected in inventory["splits"]:
         decision=decisions["datasets"][expected["dataset"]]
-        if decision["status"] not in {"approved_basis","pending_basis"}:
-            raise ValueError("Unknown permission-basis status.")
-        if decision["status"]=="approved_basis" and not (decision.get("basis") and decision.get("evidence_url")):
-            raise ValueError("Approved research basis requires evidence and a recorded basis.")
         status=expected["status"] if expected["status"]=="ineligible" else (
             "planned" if decision["status"]=="approved_basis" else "not_run_permission_basis")
         ledger["runs"].append(dict(dataset=expected["dataset"],split_id=expected["split_id"],

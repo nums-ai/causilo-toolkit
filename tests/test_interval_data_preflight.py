@@ -10,6 +10,13 @@ from tfm_toolkit.tools.decision.regression_prediction_intervals import data_pref
 
 
 class SourcePreflightTests(unittest.TestCase):
+    def test_committed_inventory_and_permission_ledger_validate_before_remote_work(self):
+        root=Path(__file__).resolve().parents[1]/"src/tfm_toolkit/tools/decision/regression_prediction_intervals/benchmarks"
+        inventory=json.loads((root/"manifest.json").read_text())
+        decisions=json.loads((root/"permission-decisions.json").read_text())
+        self.assertEqual(len(data_preflight.validate_decisions(inventory,decisions)),44)
+        self.assertEqual(sum(d["status"]=="approved_basis" for d in decisions["datasets"].values()),33)
+
     def test_predeclares_and_preserves_source_failure_without_loading_pending_basis(self):
         def split(name,status="not_run"):
             return dict(dataset=name,split_id="r0f0",regime="iid",group_on="",time_on="",
