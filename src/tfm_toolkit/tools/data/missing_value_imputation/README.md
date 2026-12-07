@@ -232,3 +232,26 @@ dependencies. Both code packages declare Apache-2.0. Model weights and outputs
 follow `kumo-weights` and `tabpfn-3.5-weights` in the shared registry separately.
 TabPFN model download requires provider authentication and accepted model terms;
 the adapter does not bypass that gate. No provider source was copied into toolkit.
+
+### Current evidence checkpoint
+
+CPU suite: 21 tests pass. This covers observed-value preservation, training-only
+labels and predictor features, deterministic masks, train-fitted categorical MAR,
+categorical round trips, cached and bounded-residency replay, NRMSE degeneracy,
+explicit failures, and offline Kumo/TabPFN adaptation. Wheel import and packaged
+manifests have been checked. A synthetic one-pair numeric runner exercise passes;
+it is not an OpenML measurement and is excluded from benchmark coverage.
+
+Actual benchmark coverage remains **0/462 MissBench pairs and 0/102 mixed masks
+per backend**. No comparative NRMSE, macro-F1, downstream-loss, or latency delta
+has been measured. Mixed downstream runner, pinned comparator execution,
+checkpoint/config hashing, paired uncertainty and model-limit checks remain open.
+
+Latest Studio handle: job **4549**, lease
+`3beb0deb15a74ba7bf14bbe13414a551`, source commit `76e621e`, one GPU, 10 managed
+CPUs, 24 GiB, 15-minute cap. Submission returned "needs reconciliation at bind".
+Slurm confirms PENDING/JobHeldUser; no model execution or output directory yet.
+Do not release a managed hold manually or submit another job from this chat while
+this handle is outstanding. Recheck this exact job through completion; reconcile
+through the normal Studio service if it remains held. Source has advanced since
+this smoke bundle; its results, if any, must be attributed to the recorded commit.
