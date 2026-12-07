@@ -12,10 +12,13 @@ esac
 configurations=()
 case "$mode" in
     studio)
-        configurations=(--configuration saugeen/D/short)
-        if [[ "$arm" == kumo ]]; then
-            configurations+=(--configuration bizitobs_application/10S/long)
+        if [[ "$#" == 0 ]]; then
+            set -- saugeen/D/short
+            if [[ "$arm" == kumo ]]; then
+                set -- "$@" bizitobs_application/10S/long
+            fi
         fi
+        for name in "$@"; do configurations+=(--configuration "$name"); done
         ;;
     pool)
         # An empty selection means the full official manifest. Explicit
@@ -119,7 +122,8 @@ fi
 for replay_arm in reuse no-reuse; do
     "$base" -m "$module.experiment" --gift-repo "$gift" --data-root "$scratch/arrow" \
         --data-revision "$data_revision" --arm "$arm" --device cuda \
-        "${configurations[@]}" --batch-size 1 --repeats 3 "--$replay_arm" --output "$output/$replay_arm"
+        "${configurations[@]}" --batch-size "${TFM_PILOT_BATCH_SIZE:-1}" --repeats 3 \
+        "--$replay_arm" --output "$output/$replay_arm"
     "$base" -m "$module.gift_eval" --gift-repo "$gift" --data-root "$scratch/arrow" \
         --run "$output/$replay_arm" >"$output/$replay_arm.json"
 done
