@@ -273,6 +273,8 @@ def build_report(runs, manifest_path=None):
                                               "max_process_peak_rss_kib": max(rss, default=None)},
                              "operating_points": [p for p in points if p["backend"] == backend]}
     return {"schema_version": 1, "coverage": list(cells.values()), "backends": backends,
+            "primary_aggregation": {"normalized_l1": "median of dataset medians",
+                                    "top3_ndcg": "mean of dataset means"},
             "full_scope_computed_gate": all(r["full_scope_computed_gate"] for r in backends.values()),
             "acceptance": "not_claimed_manual_audit_required", "goal_completion_assessed": False,
             "manual_audit_required": ["runtime and execution-mode receipts", "actual checkpoint provenance",

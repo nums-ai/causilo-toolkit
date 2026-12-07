@@ -66,7 +66,7 @@ that batched inference preserves the prediction used for attribution.
 from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution import ExactShapley
 
 # predictor is fitted. Its callable returns a finite pandas Series aligned to X.
-explainer = ExactShapley(predictor.predict, X_background, batch_size=1024)
+explainer = ExactShapley(predictor.predict, X_background)
 explanation = explainer.explain(X_query.iloc[[0]])
 print(explanation.values, explanation.baseline, explanation.residual)
 ```
@@ -84,7 +84,10 @@ requires a caller-bound probability callable for the class predicted on the
 unmodified query, with that class fixed across every mask. The current shared
 classification adapter returns labels and does not satisfy this contract.
 Batching is valid only for a deterministic, row-independent scalar callable;
-verify singleton/batch parity for each backend and execution mode.
+verify singleton/batch parity for each backend and execution mode. The default
+`batch_size=1` preserves native singleton scoring. Explicit larger batches need
+validation. Pass `expected_prediction=received_scalar` to `explain` to reject a
+different received prediction or a changed full-coalition score.
 
 ```sh
 python -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.example
@@ -103,7 +106,8 @@ the same original-column donor game. The predeclared
 budget grid is 32, 128, 500 (SHAP default), 2048; shapiq has no default budget.
 Normalized L1 uses a 1e-8 floor; near-zero vectors also retain absolute L1.
 Top-3 nDCG uses absolute oracle contributions as linear relevance and stable
-feature-order tie breaking. Direction agreement uses material values >1e-8.
+feature-order tie breaking. Primary nDCG is the mean of dataset means;
+normalized L1 is the median of dataset medians. Direction agreement uses material values >1e-8.
 Each timed call includes construction, masking, prediction and attribution,
 following one untimed warmup. The live workload rebinds the class for each
 warm request and measures that cost, reporting `binding_ms`, `attribution_ms`
@@ -288,3 +292,28 @@ and retained preprocessing, audits one exact game per task, then records five
 fresh requests for each method at budget 32. These are explicitly pilot results,
 not default-ensemble or full-dataset adoption claims. Partial games/results are
 saved if a later case or method fails.
+
+## Measured CUDA parity and bounded diagnosis
+
+Managed Studio job 4574 (source `8b628323d0654810826936fbbac6e3a0ce4267b9`)
+passed all 64 remote tests, fitted both Causilo 1.5.1 task models on CUDA, then
+failed the unchanged mixed-mask parity guard. Maximum absolute differences
+from native singleton predictions were 0.0055164523 (regression) and
+0.0006820560 (classification), at rtol=1e-5 and atol=1e-6. Both used one
+estimator, KV caching and retained preprocessing. No exact explanations or
+latency comparisons were produced. These are prediction differences, not
+attribution errors.
+
+The launcher accepts a fourth argument `precision` for a bounded diagnostic:
+12 fresh, sequential subprocess configurations cross both tasks, cache on/off,
+and native/public strict-GEMM/public math-SDPA controls. Each has a 65-second
+limit; the internal total is 780 seconds under the external 900-second cap.
+Effective public precision flags are saved before and after fit/predict.
+Causilo's own FP16/BF16 policy is not patched. Negative parity is a completed
+experiment, never a compatibility or speed pass.
+
+Native/cache-on configurations additionally audit fixed native shapes 32 and
+256, comparing mixed/reversed padded dispatches with repeated-row canonical
+predictions. This is an explicitly different dispatch game; its differences
+from native singleton predictions and all padding costs are retained. Passing
+this diagnostic alone does not authorize a fidelity or latency claim.

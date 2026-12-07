@@ -60,6 +60,14 @@ class EvaluationTest(unittest.TestCase):
         full = [("a", 0, 0), ("a", 1, 0)]
         self.assertFalse(compare(points, "demo", required_coverage=full)["passed"])
 
+    def test_ndcg_gate_uses_dataset_balanced_mean_not_only_median(self):
+        rows = [record("a", "shap", repeat=i) for i in range(3)]
+        rows[0]["top3_ndcg"] = 0.
+        point = operating_points(rows)[0]
+        self.assertEqual(point["median_top3_ndcg"], 1.)
+        self.assertAlmostEqual(point["mean_top3_ndcg"], 2 / 3)
+        self.assertFalse(point["qualifying"])
+
 
 if __name__ == "__main__":
     unittest.main()

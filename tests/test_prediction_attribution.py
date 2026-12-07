@@ -120,6 +120,33 @@ class AttributionTest(unittest.TestCase):
         self.assertEqual(result["scored_rows"], 16)
         self.assertEqual(result["requests"], 9)
 
+    def test_full_width_game_handles_numpy_masks_beyond_machine_word_width(self):
+        columns = [f"x{j}" for j in range(68)]
+        background = pd.DataFrame(np.zeros((2, 68)), columns=columns)
+        query = pd.DataFrame(np.ones((1, 68)), columns=columns)
+        game = ReplacementGame(lambda frame: frame.sum(axis=1), background, query)
+        np.testing.assert_allclose(game([np.int64(0), np.int64(1), 1 << 67]), [0., 1., 1.])
+
+    def test_default_explains_singleton_prediction_without_batch_separability(self):
+        def batch_dependent(frame):
+            return pd.Series(frame.a.mean(), index=frame.index)
+        result = ExactShapley(batch_dependent, self.background).explain(self.query)
+        self.assertEqual(result.prediction, 3.)
+        self.assertEqual(result.baseline, 1.)
+        np.testing.assert_allclose(result.values, [2., 0., 0.])
+
+    def test_received_prediction_must_match_callable_and_full_mask(self):
+        def batch_dependent(frame):
+            return pd.Series(frame.a.mean(), index=frame.index)
+        for constructor in (ExactShapley, PermutationShapley):
+            with self.assertRaisesRegex(ValueError, "received prediction"):
+                constructor(batch_dependent, self.background).explain(self.query, expected_prediction=2.)
+            with self.assertRaisesRegex(ValueError, "full coalition"):
+                constructor(batch_dependent, self.background, batch_size=1024).explain(self.query, expected_prediction=3.)
+            result = constructor(batch_dependent, self.background).explain(self.query, expected_prediction=3.)
+            self.assertEqual(result.prediction, 3.)
+            self.assertAlmostEqual(result.residual, 0.)
+
 
 if __name__ == "__main__":
     unittest.main()

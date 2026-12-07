@@ -25,6 +25,24 @@ def _exact_values(values, n):
     return phi
 
 
+def _check_received_prediction(game, query, expected):
+    if expected is None:
+        return None
+    expected = float(expected)
+    if not np.isfinite(expected):
+        raise ValueError("The received prediction must be finite.")
+    observed = float(game._score(query)[0])
+    if not np.isclose(observed, expected, rtol=1e-5, atol=1e-6):
+        raise ValueError("The scalar callable does not reproduce the received prediction; preserve its original batch context and precision.")
+    return expected
+
+
+def _reported_prediction(game_value, expected):
+    if expected is not None and not np.isclose(game_value, expected, rtol=1e-5, atol=1e-6):
+        raise ValueError("The masking game's full coalition differs from the received prediction.")
+    return float(game_value) if expected is None else expected
+
+
 @dataclass(frozen=True)
 class Explanation:
     """One signed contribution per original column, on the prediction scale."""
@@ -48,7 +66,7 @@ class ReplacementGame:
     """
 
     def __init__(self, predict: ScalarPredict, background: pd.DataFrame,
-                 query: pd.DataFrame, *, batch_size: int = 1024):
+                 query: pd.DataFrame, *, batch_size: int = 1):
         if (not isinstance(background, pd.DataFrame) or not isinstance(query, pd.DataFrame)
                 or background.empty or not background.columns.is_unique
                 or len(query) != 1 or not query.columns.equals(background.columns)):
@@ -101,6 +119,7 @@ class ReplacementGame:
         """Construct one coalition's original-column donor rows without scoring."""
         if not isinstance(mask, (int, np.integer)) or not 0 <= mask < 2**self.n_features:
             raise ValueError("Coalition must be an integer bitmask in feature range.")
+        mask = int(mask)
         block = self.background.copy(deep=True)
         for j, column in enumerate(block.columns):
             if mask & (1 << j):
@@ -134,6 +153,7 @@ def validate_batch_game(predict: ScalarPredict, background: pd.DataFrame,
     return {"passed": bool(np.allclose(batched, singleton, rtol=rtol, atol=atol)),
             "max_absolute_error": float(discrepancy.max()), "rtol": rtol, "atol": atol,
             "samples": samples, "seed": seed, "masks_hex": [hex(m) for m in masks],
+            "batch_values": batched.tolist(), "singleton_values": singleton.tolist(),
             "donor_positions": donors.tolist(), "batch_size": batch_size,
             "requests": batch.requests + single.requests,
             "scored_rows": batch.scored_rows + single.scored_rows}
@@ -143,19 +163,20 @@ class ExactShapley:
     """Enumerate every subset. Exponential cost is explicitly limited by default."""
 
     def __init__(self, predict: ScalarPredict, background: pd.DataFrame, *,
-                 max_features: int = 10, batch_size: int = 1024):
+                 max_features: int = 10, batch_size: int = 1):
         if max_features < 1 or len(background.columns) > max_features:
             raise ValueError("Exact enumeration exceeds max_features.")
         self.predict = predict
         self.background = background.copy(deep=True)
         self.batch_size = batch_size
 
-    def explain(self, query: pd.DataFrame) -> Explanation:
+    def explain(self, query: pd.DataFrame, *, expected_prediction: float | None = None) -> Explanation:
         game = ReplacementGame(self.predict, self.background, query, batch_size=self.batch_size)
+        expected = _check_received_prediction(game, query, expected_prediction)
         n = game.n_features
         values = game(range(2**n))
         phi = _exact_values(values, n)
-        prediction = float(values[-1])
+        prediction = _reported_prediction(values[-1], expected)
         baseline = float(values[0])
         return Explanation(pd.Series(phi, index=self.background.columns, name="attribution"),
                            baseline, prediction, prediction - baseline - float(phi.sum()),
@@ -171,7 +192,7 @@ class PermutationShapley:
     """
 
     def __init__(self, predict: ScalarPredict, background: pd.DataFrame, *,
-                 permutations: int = 32, seed: int = 42, batch_size: int = 1024,
+                 permutations: int = 32, seed: int = 42, batch_size: int = 1,
                  reuse: bool = True):
         if not isinstance(permutations, int) or permutations < 1:
             raise ValueError("permutations must be a positive integer.")
@@ -182,8 +203,9 @@ class PermutationShapley:
         self.batch_size = batch_size
         self.reuse = reuse
 
-    def explain(self, query: pd.DataFrame) -> Explanation:
+    def explain(self, query: pd.DataFrame, *, expected_prediction: float | None = None) -> Explanation:
         game = ReplacementGame(self.predict, self.background, query, batch_size=self.batch_size)
+        expected = _check_received_prediction(game, query, expected_prediction)
         n = game.n_features
         rng = np.random.default_rng(self.seed)
         paths = []
@@ -216,7 +238,7 @@ class PermutationShapley:
         if n <= 10 and len(scored) == 2**n:
             phi = _exact_values(scored, n)
         baseline = float(path_values[0, 0])
-        prediction = float(path_values[0, -1])
+        prediction = _reported_prediction(path_values[0, -1], expected)
         return Explanation(pd.Series(phi, index=self.background.columns, name="attribution"),
                            baseline, prediction, prediction - baseline - float(phi.sum()),
                            game.requests, game.scored_rows, coalitions)

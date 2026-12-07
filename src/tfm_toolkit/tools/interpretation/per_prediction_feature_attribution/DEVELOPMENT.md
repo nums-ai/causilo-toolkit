@@ -102,3 +102,24 @@ outputs remain a pilot. Local focused checks now total 55, including four
 lightweight pilot contracts. The next retry must use the new full commit,
 Python source fingerprint and exact new NUMS request ID. Monitor it from
 this chat's output progress file; do not restart an accepted live request.
+
+## Current integration after job 4574
+
+Draft PR: https://github.com/nums-ai/tfm-toolkit/pull/11 (base PR3 branch; do not merge).
+Job 4574 / request 4dc496c848f24ea1afd8ca2de7f00a57 is terminal FAILED.
+All 64 remote contracts passed without skips; actual CUDA models fitted.
+Mixed-mask versus singleton maximum differences: regression 0.00551645232469411,
+classification 0.0006820559501647949. Both stopped before attribution/timing.
+The dependency overlay and managed execution receipt fixes worked.
+
+Core defaults now score singleton rows; optional expected_prediction checks
+protect the received scalar and full coalition. Native backend factories stay
+unchanged. Primary nDCG aggregation is mean of dataset means. Focused current
+checks: core 14, evaluation 7, report 9, precision diagnostic 8 passed locally;
+complete current suite and actual diagnostic require remote execution.
+Next submit the committed precision mode with new source fingerprint/request.
+Audit all 12 sequential configurations and native/cache-on fixed-shape probes.
+Never relax tolerance or infer conformance from a new dispatch mode's agreement
+without recording its own original prediction and native-singleton deltas.
+All 51 x 3 backend acceptance, exact and full-width references, and matched
+latency remain outstanding. Goal stays active.

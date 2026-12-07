@@ -26,7 +26,13 @@ output = Path(os.environ.get('NUMS_RESULT_DIR') or os.environ.get('RESULT_DIR') 
 (output / 'environment-versions.json').write_text(json.dumps(versions, indent=2, sort_keys=True))
 PY
 "$PY" -m unittest discover -s tests
-"$PY" -m tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.model_smoke \
+ATTRIBUTION_RUN_MODE="${4:-pilot}"
+case "$ATTRIBUTION_RUN_MODE" in
+  pilot) ATTRIBUTION_ENTRY=model_smoke ;;
+  precision) ATTRIBUTION_ENTRY=precision_diagnostic ;;
+  *) echo "Mode must be pilot or precision" >&2; exit 2 ;;
+esac
+"$PY" -m "tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.$ATTRIBUTION_ENTRY" \
   --commit "${1:?Pass the full committed source revision}" \
   --source-sha256 "${2:?Pass the committed Python source fingerprint}" \
   --execution-id "${3:?Pass the NUMS request ID}" --output "$OUTPUT_DIR/model-smoke.json"
