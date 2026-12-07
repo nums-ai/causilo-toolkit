@@ -53,8 +53,10 @@ Each training fold must contain every class; unsupported folds fail explicitly.
 Preprocessing must be fitted inside each estimator's fold, never on all labels.
 The factory owns model preparation and execution. The starting shared Predictor
 returns labels only; this tool introduces no breaking Predictor or adapter change.
-Causilo local classification has a GPU smoke recipe; Kumo Tabular and TabPFN
-remain unverified until their actual pinned probability modes are exercised.
+The optional [pinned probability estimators](BACKENDS.md) provide Causilo, Kumo
+Tabular and TabPFN factories without changing the shared Predictor. They have
+mocked contracts; actual pinned backend execution remains unverified until
+measured. Causilo local classification has a queued GPU smoke recipe.
 Probability compatibility alone is not evidence of model integration.
 
 ## TFM mechanism
@@ -249,7 +251,7 @@ those read-only previews. The working route is managed `studio submit`.
 
 Continue by monitoring 4547 through terminal state, evaluating its saved OOF
 cache on CPU, then running actual approved AQuA tables. Freeze source hashes,
-class-dependent rate matrices, instance-noise feature model, SimiFeat tie
+the recorded class-dependent rate matrix, instance-noise feature model, SimiFeat tie
 policy, and each backend execution mode before comparing quality. Implement
 and measure the remaining exact noise/comparator paths; do not substitute a
 proxy or treat the aggregate checker as evidence that runs occurred. Complete
@@ -281,3 +283,31 @@ feature model and training-only data through the Python API. The preparation CLI
 does not substitute a proxy for that missing recipe. Original test labels and
 features never enter the injector. Preserve source files, hashes, realized flip
 rates, matrices, seeds, and the preparation commit with every noise artifact.
+
+
+### Backend and independent-baseline integration checkpoint
+
+Optional probability estimators now live in `tfm_toolkit.backends.probabilities`;
+see [BACKENDS.md](BACKENDS.md) for exact package/model revisions, mode and access
+requirements. Their six mocked contracts exercise class-column reordering,
+duplicate query indices, explicit devices, cache/checkpoint mismatches, and
+propagation of provider auth errors. No provider package or weights were
+installed by these tests, and they do not prove GPU execution or data coverage.
+Kumo config and small-classifier bytes both require their pinned SHA256 values.
+
+`baselines.CatBoostProbabilityEstimator(seed=..., cpus=...)` fixes the independent
+CPU baseline at CatBoost 1.2.8, 300 iterations, depth 6 and learning rate .05.
+Categorical schema comes from training features only; unseen query categories
+remain native categories, numeric missing values remain missing, and file writes
+are disabled. The same fresh estimator configuration is intended for every
+review arm's downstream correction fit. This call contract is mocked; measured
+CatBoost OOF/downstream results are still pending. CatBoost is an external
+[Apache-2.0 benchmark dependency](https://pypi.org/project/catboost/1.2.8/),
+not copied source; see its [classifier API](https://catboost.ai/docs/en/concepts/python-reference_catboostclassifier).
+
+The saved-cache evaluator can return complete positional permutations through
+`evaluate_cache(path, include_full_rankings=True)` for equal-budget downstream
+correction. Ranking timings include score ordering; quality/AP calculation is
+an evaluator metric, separate from ranking. The complete per-cell execution
+runner and exact SimiFeat/instance-feature paths are still required before full
+benchmark reporting. Thirty-nine small tests pass at this checkpoint.

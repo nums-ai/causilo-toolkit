@@ -18,11 +18,12 @@ class BenchmarkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'cache.json'
             path.write_text(json.dumps(payload))
-            result = evaluate_cache(path)
+            result = evaluate_cache(path, include_full_rankings=True)
         self.assertEqual(result['adoption_gate'], 'not_evaluated')
         self.assertEqual(result['rows'], 4)
         self.assertEqual(result['realized_flip_rate'], .25)
         for arm in result['arms'].values():
             self.assertEqual(arm['review_positions'][0], 1)
+            self.assertEqual(set(arm['ranking_positions']), set(range(4)))
             self.assertEqual(arm['injected_error_ap'], 1)
             self.assertEqual(arm['errors_per_100_reviews'], 25)

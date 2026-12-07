@@ -155,7 +155,7 @@ class ProbabilityContracts(unittest.TestCase):
                 with patch.dict('os.environ', {'HF_HUB_OFFLINE': '1'}):
                     with self.assertRaisesRegex(RuntimeError, 'SHA256'):
                         estimator.fit(self.X, self.y)
-                    with patch.object(p, 'KUMO_SHA256', hashlib.sha256(weight.read_bytes()).hexdigest()):
+                    with patch.object(p, 'KUMO_SHA256', hashlib.sha256(weight.read_bytes()).hexdigest()), patch.object(p, 'KUMO_CONFIG_SHA256', hashlib.sha256(b'{}').hexdigest()):
                         estimator.fit(self.X, self.y)
                         self.assert_alignment(estimator)
                         self.assertEqual(estimator._model.options['size'], 'small')

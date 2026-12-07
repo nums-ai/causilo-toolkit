@@ -17,7 +17,7 @@ import pandas as pd
 from . import OOFProbabilities, rank_label_errors, review_budget
 
 
-def evaluate_cache(path: str | Path) -> dict:
+def evaluate_cache(path: str | Path, *, include_full_rankings: bool = False) -> dict:
     from cleanlab.rank import get_label_quality_scores
     from sklearn.metrics import average_precision_score
 
@@ -45,20 +45,19 @@ def evaluate_cache(path: str | Path) -> dict:
     candidate_scores[queue.position] = queue.review_score
     arms = {}
     for name, scores, seconds in [("candidate", candidate_scores, candidate_seconds)]:
-        arms[name] = _metrics(planted, scores, budget, seconds, average_precision_score)
+        arms[name] = _metrics(planted, scores, budget, seconds, average_precision_score, include_full_rankings)
     for method in ("self_confidence", "normalized_margin"):
         start = time.perf_counter()
         quality = get_label_quality_scores(labels=encoded, pred_probs=oof.probabilities,
                                           method=method)
         seconds = time.perf_counter() - start
         arms["cleanlab_" + method] = _metrics(planted, -quality, budget, seconds,
-                                             average_precision_score)
+                                             average_precision_score, include_full_rankings)
     # Report both the all-row queue and Cleanlab's confident-learning filter.
     from cleanlab.filter import find_label_issues
     start = time.perf_counter()
     issues = find_label_issues(labels=encoded, pred_probs=oof.probabilities,
                               return_indices_ranked_by="self_confidence", n_jobs=1)
-    filter_seconds = time.perf_counter() - start
     quality = get_label_quality_scores(labels=encoded, pred_probs=oof.probabilities,
                                       method="self_confidence")
     flagged = np.zeros(len(y), dtype=bool)
@@ -66,8 +65,9 @@ def evaluate_cache(path: str | Path) -> dict:
     # Complete the filter's queue without silently changing review coverage.
     # All flagged rows precede unflagged rows; self-confidence orders each part.
     filtered_scores = np.where(flagged, 1 - quality, -1 - quality)
+    filter_seconds = time.perf_counter() - start
     arms["cleanlab_confident_learning_self_confidence"] = _metrics(
-        planted, filtered_scores, budget, filter_seconds, average_precision_score)
+        planted, filtered_scores, budget, filter_seconds, average_precision_score, include_full_rankings)
     arms["cleanlab_confident_learning_self_confidence"]["flagged_count"] = len(issues)
     try:
         git_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -88,15 +88,20 @@ def evaluate_cache(path: str | Path) -> dict:
                         "independent real-error audit"]}
 
 
-def _metrics(planted, scores, budget, seconds, ap):
+def _metrics(planted, scores, budget, seconds, ap, include_full_rankings=False):
+    start = time.perf_counter()
     order = np.argsort(-scores, kind="stable")
+    ranking_seconds = seconds + time.perf_counter() - start
     found = int(planted[order[:budget]].sum())
-    return {"errors_per_100_reviews": 100 * found / budget,
+    result = {"errors_per_100_reviews": 100 * found / budget,
             "injected_error_ap": float(ap(planted, scores)),
             "review_coverage": budget / len(planted),
             "planted_error_recall": found / int(planted.sum()),
-            "ranking_seconds": seconds,
+            "ranking_seconds": ranking_seconds,
             "review_positions": order[:budget].tolist()}
+    if include_full_rankings:
+        result["ranking_positions"] = order.tolist()
+    return result
 
 
 def main():

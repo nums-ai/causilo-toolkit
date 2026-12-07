@@ -67,7 +67,8 @@ Hugging Face or SDM. The adapter never changes global environment settings. Its
 fit checks active hub offline mode and the actual `HF_HUB_CACHE` root:
 
 - `models--nvidia--Kumo-Tabular/refs/v1.0.1` must contain the pinned revision.
-- `snapshots/<revision>/config.json` must exist.
+- `snapshots/<revision>/config.json` must match SHA256
+  `de7d618ec4019293e976e37371612ff9b8e71c22336c463a7225b0f130e78318`.
 - `snapshots/<revision>/small/classifier.pt` must match the exact SHA256.
 
 A missing or mismatched cache fails before importing SDM or constructing the

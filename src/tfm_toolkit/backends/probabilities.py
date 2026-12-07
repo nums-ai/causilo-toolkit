@@ -16,6 +16,7 @@ import pandas as pd
 
 CAUSILO_REVISION = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
 KUMO_REVISION = "3c3e10bbdb590ace29e7026847f92db3c603096d"
+KUMO_CONFIG_SHA256 = "de7d618ec4019293e976e37371612ff9b8e71c22336c463a7225b0f130e78318"
 KUMO_SHA256 = "1ff91f484e19021aaf7d9eff6cc07e6d95a60b4aaad473e83e2ab2c3bfd2b617"
 TABPFN_REVISION = "06bf2ba35c80a92a3b9abb436b99cf49e7a0365e"
 TABPFN_SHA256 = "ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3"
@@ -141,7 +142,9 @@ class KumoProbabilityEstimator(_ProbabilityEstimator):
             raise RuntimeError("Prepared Kumo v1.0.1 cache reference does not match the pinned revision.")
         snapshot = root / "snapshots" / KUMO_REVISION
         weight = snapshot / "small" / "classifier.pt"
-        if not (snapshot / "config.json").is_file() or not weight.is_file() or _hash(weight) != KUMO_SHA256:
+        if (not (snapshot / "config.json").is_file() or
+                _hash(snapshot / "config.json") != KUMO_CONFIG_SHA256 or
+                not weight.is_file() or _hash(weight) != KUMO_SHA256):
             raise RuntimeError("Prepared Kumo checkpoint/config missing or checkpoint SHA256 mismatch.")
         return weight
 
@@ -153,7 +156,8 @@ class KumoProbabilityEstimator(_ProbabilityEstimator):
         model = sdm.models.KumoTabular(task="classification", size="small", device=self.device)
         self._X, self._y = X, y
         self.provenance_ = {"package": "structured-data-models", "version": "0.3.0", "size": "small",
-                            "revision": KUMO_REVISION, "sha256": KUMO_SHA256, "path": str(checkpoint)}
+                            "revision": KUMO_REVISION, "sha256": KUMO_SHA256,
+                            "config_sha256": KUMO_CONFIG_SHA256, "path": str(checkpoint)}
         return self._finish(model)
 
     def predict_proba(self, X):

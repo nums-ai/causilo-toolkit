@@ -75,6 +75,13 @@ class LabelErrorTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rank_label_errors(self.y, oof, row_ids=oof.row_ids)
 
+    def test_accept_float32_normalization_roundoff(self):
+        y = pd.Series([0, 1, 2])
+        probabilities = np.tile(np.array([.10000002, .20000004, .7000001], dtype=np.float32), (3, 1))
+        oof = OOFProbabilities(tuple("abc"), (0, 1, 2), probabilities, (0, 1, 2))
+        queue = rank_label_errors(y, oof, row_ids=oof.row_ids)
+        self.assertEqual(len(queue), 3)
+
     def test_budget_boundaries(self):
         self.assertEqual([review_budget(n) for n in [1, 19, 100, 2101, 100000]],
                          [1, 19, 20, 22, 200])

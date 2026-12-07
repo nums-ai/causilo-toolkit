@@ -19,7 +19,7 @@ def _probabilities(values: Any, n: int, k: int) -> np.ndarray:
     p = np.array(values, dtype=float, copy=True)
     if p.shape != (n, k) or not np.isfinite(p).all():
         raise ValueError("Probabilities must be a finite n_rows by n_classes matrix.")
-    if (p < 0).any() or (p > 1).any() or not np.allclose(p.sum(axis=1), 1, atol=1e-7, rtol=0):
+    if (p < 0).any() or (p > 1).any() or not np.allclose(p.sum(axis=1), 1, atol=1e-6, rtol=0):
         raise ValueError("Probability rows must be nonnegative and sum to one.")
     return p
 
