@@ -2,7 +2,7 @@
 import os
 import re
 
-RUN_IDENTITY_FIELDS = frozenset(("job_id", "request_id", "job_identity_source"))
+RUN_IDENTITY_FIELDS = frozenset(("job_id", "request_id", "scheduler_job_id", "job_identity_source"))
 
 
 def job_identity(request_id=None, environ=None):
@@ -20,6 +20,7 @@ def job_identity(request_id=None, environ=None):
         raise RuntimeError("Supply --request-id when the managed job omits scheduler identity.")
     return {"job_id": scheduler_id or f"request:{request_id}",
             "request_id": request_id,
+            "scheduler_job_id": scheduler_id,
             "job_identity_source": "SLURM_JOB_ID" if scheduler_id else "Studio request ID"}
 
 

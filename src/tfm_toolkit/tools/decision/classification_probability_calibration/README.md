@@ -253,6 +253,18 @@ The SDK wheel is installed in a temporary directory with a fixed SHA256, without
 replacing the registered runtime's inference stack. Host-global Python is not
 the registered runtime and need not contain pip or the provider SDK.
 
+The additive [Kumo smoke manifest](kumo_studio_smoke.yaml) uses the same official
+split and canonical calibration budgets. Substitute `kumo_studio_smoke.yaml` and
+`kumo_studio_smoke.sh` in the submission above and keep the matching source and
+request arguments. Its command bounds the full run to 15 minutes including
+forced termination. It installs hash-pinned SDM 0.3.0 into private scratch,
+downloads only the approved v1.0.1 small classifier, and loads the separately
+owned provider at `c7e13d1` as a hash-verified external source dependency.
+No common adapter file is copied into this implementation branch. The generic
+capture retains that source hash and replay verifies the official source plan.
+This prepared workflow has CPU contracts; its calibration model execution is
+unverified while native Studio admission is blocked.
+
 [partition.py](partition.py) freezes train-only reservation and nested budgets:
 
 - IID reserves `ceil(0.25 * official_train_rows)`, capped to leave at least one

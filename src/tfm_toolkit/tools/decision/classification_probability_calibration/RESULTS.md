@@ -189,3 +189,10 @@ Capture resume now freezes model/data/runtime settings separately from compute
 identity. New records retain the current NUMS/Slurm identity; existing records
 and hashes remain immutable. A two-request partial-capture integration fixture
 passes, alongside nine identity fixtures and eight source/capture contracts.
+
+The additive Kumo official-split smoke is prepared, not submitted. Five targeted
+contracts and shell syntax checks pass. It verifies the standalone provider at
+`c7e13d1` (SHA256 `0e0e41c27776f64086590cec2c9579d53b0684ad3b1da23ac388bd12dd070fa0`),
+SDM 0.3.0 wheel and small classifier before private runtime use, then captures
+the same canonical churn split and replays every feasible budget. It does not
+claim a calibration result from the backend owner's generated model smoke.

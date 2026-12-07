@@ -18,6 +18,7 @@ class StudioIdentityTest(unittest.TestCase):
         request = "b" * 32
         identity = job_identity(request, {"SLURM_JOB_ID": "4587", "NUMS_REQUEST_ID": request})
         self.assertEqual(identity["job_id"], "4587")
+        self.assertEqual(identity["scheduler_job_id"], "4587")
         self.assertEqual(identity["request_id"], request)
 
     def test_inherited_request_identity(self):
@@ -39,7 +40,7 @@ class StudioIdentityTest(unittest.TestCase):
     def test_new_request_does_not_change_frozen_model_configuration(self):
         old = {"model_version": "pinned", "checkpoint_sha256": "sha", "seed": 19,
                **job_identity("a" * 32, {})}
-        new = {**old, **job_identity("b" * 32, {})}
+        new = {**old, **job_identity("b" * 32, {"SLURM_JOB_ID": "4599"})}
         self.assertEqual(stable_provenance(old), stable_provenance(new))
         self.assertNotEqual(stable_provenance(old), stable_provenance({**new, "seed": 20}))
         self.assertNotEqual(stable_provenance(old), stable_provenance({**new, "checkpoint_sha256": "other"}))
@@ -49,6 +50,7 @@ class StudioIdentityTest(unittest.TestCase):
         current = runtime_provenance(original, {"NUMS_REQUEST_ID": "b" * 32})
         self.assertEqual(current["job_id"], "request:" + "b" * 32)
         self.assertEqual(current["request_id"], "b" * 32)
+        self.assertIsNone(current["scheduler_job_id"])
         self.assertEqual(original["request_id"], "a" * 32)
 
     def test_explicit_identity_is_retained_when_managed_environment_is_empty(self):
