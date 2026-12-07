@@ -171,3 +171,19 @@ class NumericComparatorContracts(unittest.TestCase):
         local['pairs'].append(local['pairs'][0])
         with self.assertRaisesRegex(ValueError,'Duplicate'):
             pairing_differences(local,canonical)
+
+    def test_pinned_empty_mean_zero_does_not_drop_completed_predictions(self):
+        import json,tempfile
+        from pathlib import Path
+        from tfm_toolkit.tools.data.missing_value_imputation.numeric_report import load_run
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            (root/'run.json').write_text(json.dumps(dict(repeats=1,backend='demo')))
+            rows=[dict(pair='EgyptianSkulls/MCAR',repeat=r,phase='warm' if r else 'cold_sweep',
+                status='ok',scorable=False,nrmse=0.,seconds=1.,observed_preserved=True,all_supported_filled=True)
+                for r in range(2)]
+            (root/'records.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
+            loaded=load_run(root)
+            self.assertEqual(loaded['complete'],{'EgyptianSkulls/MCAR'})
+            self.assertEqual(loaded['scores']['EgyptianSkulls/MCAR'],0.)
+            self.assertEqual(loaded['warm_p95'],1.)

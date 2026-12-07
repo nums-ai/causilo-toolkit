@@ -236,19 +236,35 @@ the adapter does not bypass that gate. No provider source was copied into toolki
 
 ### Current evidence checkpoint
 
-CPU suite: 50 tests pass, including preservation, training-only context, masks,
+CPU suite: 50 tests passed in bounded Studio job 4630 at `b2f0711`, including preservation, training-only context, masks,
 categorical round trips, model sessions, official scoring and data/split integrity.
 A synthetic runner fixture and installed-wheel imports/manifests were also checked.
 
-Numeric saved-prediction pilot coverage is **1/462 for Causilo, original
-TabImpute and MatrixFormer+**, and zero for Kumo/TabPFN. Causilo has **1/102 mixed masks**
-(task 363612, MCAR10); Kumo also has 1/102; TabPFN has zero. Studio job 4575 completed at
-`c0c4c21`. CPU reevaluation of saved predictions independently reproduced
-categorical macro-F1 0.824444 versus median/mode 0.018182 and official downstream
-RMSE 2.444367 versus native-missing 2.378362. Observed values are preserved and
-supported masked cells are filled. The 2.78% relative downstream loss increase
-exceeds the 1% guard on this pilot. Strongest pinned mixed comparators have not
-run. No full quality or comparative latency gate has been verified.
+Numeric saved-prediction pilot coverage is **1/462 for Causilo, Kumo, original
+TabImpute, MatrixFormer+ and the cold CPU HyperImpute reference**; TabPFN has zero.
+Causilo and Kumo each have **3/102 mixed masks**, all three patterns on task
+363612, independently reevaluated from saved predictions after Studio job 4620.
+All observed values are preserved and supported cells filled. The MAR30 downstream
+loss increase exceeds the 1% guard for both backends (Causilo +8.50%, Kumo +5.84%);
+Kumo's mean normalized loss change across these three masks is +0.0662%.
+The reporter exposes both aggregate and individual-mask interpretations.
+Strongest pinned mixed comparators have not run. All 34 eligible input tasks
+were prepared and verified in CPU Studio job 4614; this is data coverage, not model coverage.
+
+In matched H100 job 4630, Kumo FP32 warm p95 was 0.3830 s and AMP FP16 0.4988 s,
+versus 0.02849 s for the fastest quality-qualified comparator, MatrixFormer+.
+Both Kumo operating points were within the diagnostic 2% quality bar on this
+single pair, but neither meets the latency target. FP32 remains the default.
+All 21 saved batches per route passed independent CPU reevaluation. The payload
+reported exit 0 while Slurm reported FAILED/1; that outer-workflow discrepancy
+remains unresolved and is not described as a successful batch.
+
+NUMS Pool job 3320 (request `13bbaeec529e4af1a5d9731f3590689a`, source `e09a25f`)
+is queued for the complete numeric sweep. No full quality or latency gate is verified.
+The numeric reporter preserves the pinned empty-mean-zero metric convention,
+counts completed predictions independently of metric scorability, and lists fallback
+cases separately. Ten targeted numeric contracts pass after this reporting fix;
+the additional regression test has not yet received a full remote-suite run.
 
 Jobs 4549, 4575, 4580 and 4585 completed; failed setup attempts 4560 and 4563 are terminal.
 None of those jobs remains outstanding. TabPFN real-model preflight,

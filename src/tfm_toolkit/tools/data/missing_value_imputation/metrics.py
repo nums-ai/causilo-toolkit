@@ -8,7 +8,7 @@ def columnwise_nrmse(truth, prediction, missing):
     Normalize each column by the population std of its masked true entries.
     Columns with std and RMSE both below 1e-3 contribute zero. Columns with
     std < 1e-3 but larger error are skipped. The upstream empty mean is 0;
-    scorable=False exposes that case so coverage cannot treat it as a pass.
+    scorable=False exposes that case separately from prediction completion.
     """
     truth = np.asarray(truth)
     prediction = np.asarray(prediction)

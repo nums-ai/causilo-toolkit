@@ -151,14 +151,15 @@ def main():
                     record.update(error_type=type(error).__name__, error=str(error))
                 stream.write(json.dumps(record) + '\n')
                 stream.flush()
-    complete = {k:v for k,v in completed.items() if len(v) == args.repeats + 1
-                and all(r['scorable'] for r in v)}
+    complete = {k:v for k,v in completed.items() if len(v) == args.repeats + 1}
     warm = [r['seconds'] for rows in complete.values() for r in rows if r['phase'] == 'warm']
     try:
         validation = factory.validate_provenance() if factory is not None else comparator.validate_provenance()
     except Exception as error:
         validation = dict(status='failed', error=str(error))
     report = dict(completed_pairs=len(complete), expected_pairs=462,
+                  metric_scorable_pairs=sum(all(r['scorable'] for r in rows) for rows in complete.values()),
+                  pairs_with_empty_mean_fallback=sorted(k for k,rows in complete.items() if any(not r['scorable'] for r in rows)),
                   provenance_validation=validation,
                   model_session=factory.statistics() if factory is not None else None,
                   full_coverage=len(complete) == 462 and args.pilot_pairs is None,

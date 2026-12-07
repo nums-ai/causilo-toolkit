@@ -126,6 +126,7 @@ def main():
         source=Path(hyperimpute.__file__).parent
         hashes=[(p.relative_to(source).as_posix(),sha256(p)) for p in sorted(source.rglob('*.py'))]
         record.update(status='ok',seconds=elapsed,raw_observed_preserved=raw_preserved,
+            peak_process_rss_bytes=int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)*1024,
             observed_preserved=True,all_supported_filled=True,
             source_tree_sha256=hashlib.sha256(json.dumps(hashes,separators=(',',':')).encode()).hexdigest(),
             empty_prior_columns=np.flatnonzero(empty_columns).tolist(),prefilled_empty_rows=int(empty_rows.sum()),**score)

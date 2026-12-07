@@ -20,7 +20,7 @@ def _load_single(root):
                                      or not np.isfinite(row['nrmse']) or row['nrmse'] < 0):
             raise ValueError('Nonfinite or invalid numeric metric/timing')
     good = {key: row for key, row in zip(keys, rows) if row['status'] == 'ok'
-            and row.get('scorable') and row.get('observed_preserved') and row.get('all_supported_filled')}
+            and row.get('observed_preserved') and row.get('all_supported_filled')}
     pairs = {key[0] for key in good}
     complete = {pair for pair in pairs if all((pair, r) in good for r in range(run['repeats'] + 1))}
     scores = {pair: float(np.mean([good[pair, r]['nrmse'] for r in range(run['repeats'] + 1)]))
@@ -100,18 +100,32 @@ def compare(toolkit, comparators, *, resamples=2000):
     enough_warm = all(r['run']['repeats'] >= 20 for r in runs)
     results = {}
     for item in runs:
+        cold_first = {}
+        for row in item['rows']:
+            if row.get('phase')=='cold_sweep' and row.get('status')=='ok' and row.get('seconds') is not None:
+                device=row.get('hardware_uuid') or item['run'].get('hardware',{}).get('uuid') or item['run'].get('device','unknown')
+                cold_first.setdefault(device,row['seconds'])
+        peaks=[row['peak_cuda_allocated_bytes'] for row in item['rows'] if row.get('peak_cuda_allocated_bytes') is not None]
         means = dataset_means(item['scores'], common)
         by_pattern = {}
         for pair in sorted(common):
             by_pattern.setdefault(pair.split('/')[1], []).append(item['scores'][pair])
         results[item['run']['backend']] = dict(
             operating_point=item['run'].get('model_options'),
+            cold_first_call_seconds_by_device=cold_first,
+            peak_cuda_allocated_bytes=max(peaks) if peaks else None,
+            matrix_dimensions={row['pair']:row['shape'] for row in item['rows'] if row.get('shape') is not None},
             completed_pairs=len(item['complete']), matched_pairs=len(common),
+            metric_scorable_pairs=sum(all(item['good'][pair,r].get('scorable',False)
+                for r in range(item['run']['repeats']+1)) for pair in item['complete']),
+            pairs_with_empty_mean_fallback=sorted(pair for pair in item['complete'] if any(
+                not item['good'][pair,r].get('scorable',False) for r in range(item['run']['repeats']+1))),
             dataset_mean_nrmse=float(np.mean(list(means.values()))) if means else None,
             by_dataset=means,
             by_pattern={k:float(np.mean(v)) for k,v in by_pattern.items()},
             warm_p95_seconds=item['warm_p95'],
-            failed_or_unscorable_records=len(item['rows'])-len(item['good']))
+            failed_records=len(item['rows'])-len(item['good']),
+            unscorable_records=sum(row.get('status')=='ok' and not row.get('scorable',False) for row in item['rows']))
     available = [c for c in comparators if results[c['run']['backend']]['dataset_mean_nrmse'] is not None]
     quality_delta = latency_delta = strongest = fastest = None
     confidence = None
@@ -146,7 +160,7 @@ def compare(toolkit, comparators, *, resamples=2000):
                 verified_quality_target=verified_quality, verified_latency_target=verified_latency,
                 numeric_gate_passed=verified_quality and verified_latency,
                 full_success_criterion_verified=False,
-                note='Numeric gate only. All-backend and mixed-type criteria require separate evidence. Partial deltas are diagnostic.')
+                note='Numeric gate only. Uses the pinned empty-mean-zero convention and reports unscorable columns separately without dropping completed pairs. All-backend and mixed-type criteria require separate evidence. Partial deltas are diagnostic.')
 
 
 def main():
