@@ -1,5 +1,8 @@
 """Tiny source-selection, lifecycle and certification tests; no model workloads."""
 import hashlib
+import csv
+from contextlib import redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -245,6 +248,126 @@ class PoolCPUReplayContracts(unittest.TestCase):
             for line in log.read_text().splitlines():
                 with self.assertRaises(ProcessLookupError):
                     os.kill(int(line), 0)
+
+    def test_actual_capture_to_source_verified_benchmark_artifacts_stays_unverified(self):
+        """Real 40-row producer/consumer path; only official inventory is synthetic."""
+        import numpy as np
+        import pandas as pd
+        from tfm_toolkit.tools.decision.classification_probability_calibration import benchmark
+        from tfm_toolkit.tools.decision.classification_probability_calibration.capture import capture, row_hash
+        from tfm_toolkit.tools.decision.classification_probability_calibration.core2k import (
+            freeze_config, record_entry, write_record_index,
+        )
+        from tfm_toolkit.tools.decision.classification_probability_calibration.source import (
+            load_metadata, prepare_plan,
+        )
+
+        train, test = list(range(32)), list(range(32, 40))
+        hashes = {("d", "d/r0f0"): (row_hash(train), row_hash(test))}
+        frame = pd.DataFrame({"x": range(40)})
+        labels = pd.Series([7, 2]*20)
+        assets = self.root/"approved-fixture"
+        key = hashlib.sha256(json.dumps("d", separators=(",", ":")).encode()).hexdigest()
+        published = assets/"published-sources"/"beyondarena"/key
+        published.mkdir(parents=True)
+        frame.to_pickle(published/"X.pkl")
+        labels.to_pickle(published/"y.pkl")
+        (published/"splits.json").write_text(json.dumps([
+            {"repeat": 0, "fold": 0, "train": train, "test": test}]))
+        source_receipt = {"dataset": "d", "files": {name: file_hash(published/name)
+                          for name in ("X.pkl", "y.pkl", "splits.json")}}
+        (published/"receipt.json").write_text(json.dumps(source_receipt))
+        metadata_path = self.root/"actual-metadata.csv"
+        fields = ("dataset_name", "tabarena_task_name", "target_name", "task_type", "group_on", "time_on")
+        with metadata_path.open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=fields)
+            writer.writeheader()
+            writer.writerow(dict(zip(fields, ("d", "d", "target", "random", "", ""))))
+        metadata_hash = file_hash(metadata_path)
+        metadata = load_metadata(metadata_path, metadata_hash)
+        prepared, plan, target = prepare_plan("d", "d/r0f0", metadata["d"], frame, labels,
+            {(0, 0): (train, test)}, 19, hashes[("d", "d/r0f0")])
+        plan["backend"] = "causilo"
+        self.assertEqual(len(plan["calibration_ids"]), 8)
+        self.assertEqual(set(plan["budgets"]), {"full"})
+        fits = []
+        class ConstantFixture:
+            classes_ = [7, 2]  # Deliberately not sklearn's sorted class order.
+            def fit(self, X, y):
+                fits.append(X.index.tolist())
+                return self
+            def predict_proba(self, X):
+                return np.full((len(X), 2), .5)
+        provenance = {"model_version": "constant-fixture", "execution_mode": "offline",
+                      "device": "cpu", "job_id": "tiny-fixture", "git_commit": COMMIT,
+                      "seed": 19, "dataset_receipt": source_receipt}
+        record = capture(prepared, target, plan, ConstantFixture, {}, provenance)
+        self.assertEqual(fits, [plan["model_fit_ids"]])
+        self.assertEqual(record["classes"], [7, 2])
+        directory = self.sweep/"capture/causilo/d/attempt-0001"
+        (directory/"records").mkdir(parents=True)
+        frozen = {"backend": "causilo", "factory": "fixture:ConstantFixture", "model_options": {},
+                  "provenance": provenance, "seed": 19, "pool_fraction": .25, "cpus": 4,
+                  "git_commit": COMMIT, "metadata_revision": "fixture-revision",
+                  "metadata_sha256": metadata_hash, "official_revision": "fixture-revision"}
+        freeze_config(directory/"capture-config.json", frozen)
+        saved = directory/"records/fixture.json"
+        saved.write_text(json.dumps(record, allow_nan=False))
+        write_record_index(directory, frozen, [record_entry(directory, saved, record)])
+        receipts = self.sweep/"receipts"
+        receipts.mkdir()
+        (receipts/"causilo--d.json").write_text(json.dumps({
+            "task": {"backend": "causilo", "dataset": "d", "splits": ["d/r0f0"]},
+            "state": "attempted", "capture_path": "capture/causilo/d/attempt-0001",
+            "coverage": {"index_sha256": file_hash(directory/"record-index.json")}}))
+        official = self.root/"actual-official-fixture.csv"
+        with official.open("w", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(("dataset", "split_id", "task_type", "train_row_sha256", "test_row_sha256"))
+            writer.writerow(("d", "d/r0f0", "binary", *hashes[("d", "d/r0f0")]))
+        config = {**self.config, "asset_root": str(assets), "official_splits": str(official),
+                  "metadata": str(metadata_path), "metadata_sha256": metadata_hash,
+                  "metadata_revision": "fixture-revision"}
+        output = self.root/"actual-request/causilo"
+        output.mkdir(parents=True)
+        def execute(command):
+            previous = sys.argv
+            try:
+                sys.argv = [command[3], *command[4:], "--bootstrap", "2"]
+                benchmark.main()  # Real calibrators, source verification and output writer.
+            finally:
+                sys.argv = previous
+            return 0
+        # The only scientific substitutions are the fixture's inventory and
+        # ordered partition hashes; real source bytes/labels/receipts are checked.
+        with patch(MODULE+".read_official_manifest", return_value=self.expected), \
+             patch.object(benchmark, "read_official_manifest", return_value=self.expected), \
+             patch.object(benchmark, "read_official_partition_hashes", return_value=hashes), \
+             patch("tfm_toolkit.tools.decision.classification_probability_calibration.source.resolve_source_commit",
+                   return_value=COMMIT), redirect_stdout(io.StringIO()):
+            code = backend_worker(config, self.sweep, output, "causilo", COMMIT, execute=execute)
+        self.assertEqual(code, 0)
+        actual = collect_backend(output, "causilo", exit_code=code)
+        self.assertEqual(actual["state"], "completed")
+        self.assertEqual(actual["error_count"], 0)
+        self.assertEqual(actual["report"]["attempted_splits"], 1)
+        self.assertEqual(actual["report"]["successful_splits_by_budget"]["full"], 1,
+                         (output/"benchmark/failures.json").read_text())
+        self.assertTrue(actual["report"]["all_methods_completed"])
+        self.assertTrue(actual["report"]["official_partitions_verified"])
+        self.assertTrue(actual["report"]["source_regimes_and_calibration_boundaries_verified"])
+        self.assertEqual(actual["report"]["criterion_status"], "unverified")
+        self.assertFalse(actual["full_certification_gates"])
+        reproduction = json.loads((output/"benchmark/reproduction.json").read_text())
+        self.assertEqual(reproduction["index_sha256"], file_hash(output/"merged-index.json"))
+        scores = json.loads((output/"benchmark/scores.json").read_text())
+        self.assertEqual(len(scores), 7)
+        self.assertTrue(all(score["n_calibration_labels"] == 8 for score in scores))
+        for score in scores:
+            if score["method"] in ("raw", "blend"):
+                self.assertAlmostEqual(score["log_loss"], float(np.log(2)))
+                self.assertAlmostEqual(score["brier"], .5)
+        self.assertTrue((output/"benchmark/reliability.json").exists())
 
 
 if __name__ == "__main__":

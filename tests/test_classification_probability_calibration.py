@@ -116,6 +116,66 @@ class CalibrationContracts(unittest.TestCase):
         np.testing.assert_allclose(out.sum(axis=1), 1, rtol=0, atol=1e-15)
         np.testing.assert_allclose(out.to_numpy(), p.to_numpy(), rtol=0, atol=3e-8)
 
+    def test_prefit_baselines_support_three_and_four_labels_per_class(self):
+        # Frozen SavedProbabilities.fit raises in production. Successful fits
+        # here also prove that the empty prefit training side never refits it.
+        rng = np.random.default_rng(29)
+        for classes in ([7, 2], [9, 2, 7]):
+            for per_class in (3, 4):
+                rows = len(classes)*per_class
+                p = pd.DataFrame(rng.dirichlet(np.ones(len(classes)), rows), columns=classes,
+                                 index=range(100, 100+rows))
+                y = pd.Series(classes*per_class, index=p.index)
+                for method in ("sigmoid", "isotonic", "temperature"):
+                    with self.subTest(classes=classes, support=per_class, method=method):
+                        fitted = self.fit(method, p, y)
+                        self.assertIsNone(fitted.fallback_reason_)
+                        out = fitted.transform(p.loc[:, list(reversed(classes))])
+                        self.assertEqual(list(out.columns), classes)
+                        self.assertEqual(fitted.class_support_.tolist(), [per_class]*len(classes))
+                        self.assertTrue(np.isfinite(out.to_numpy()).all())
+                        np.testing.assert_allclose(out.sum(axis=1), 1)
+                # Do not change the public minimum-support policy to bypass CV.
+                small = p.iloc[:2*len(classes)]
+                fallback = self.fit("temperature", small, y.loc[small.index])
+                self.assertEqual(fallback.fallback_reason_, "insufficient_class_support")
+                np.testing.assert_allclose(fallback.transform(small), small)
+
+    def test_explicit_prefit_partition_matches_prior_default_cv_on_large_pool(self):
+        from sklearn.base import BaseEstimator, ClassifierMixin
+        from sklearn.calibration import CalibratedClassifierCV
+        from sklearn.frozen import FrozenEstimator
+        from tfm_toolkit.tools.decision.classification_probability_calibration.calibration import probabilities, safe
+
+        class SavedLegacyProbabilities(ClassifierMixin, BaseEstimator):
+            def __init__(self, n_classes):
+                self.n_classes = n_classes
+                self.classes_ = np.arange(n_classes)
+            def fit(self, X, y):
+                raise AssertionError("A frozen probability source must never be refit.")
+            def predict_proba(self, X):
+                return X
+            def predict(self, X):
+                return np.argmax(X, axis=1)
+            def __sklearn_is_fitted__(self):
+                return True
+
+        rng = np.random.default_rng(31)
+        for classes in ([7, 2], [9, 2, 7]):
+            p = pd.DataFrame(rng.dirichlet(np.ones(len(classes)), 20*len(classes)),
+                             columns=classes, index=range(100, 100+20*len(classes)))
+            y = pd.Series(classes*20, index=p.index)
+            q = pd.DataFrame(rng.dirichlet(np.ones(len(classes)), 7), columns=classes)
+            encoded = p.columns.get_indexer(y)
+            for method in ("sigmoid", "isotonic", "temperature"):
+                with self.subTest(classes=classes, method=method):
+                    old = CalibratedClassifierCV(FrozenEstimator(SavedLegacyProbabilities(len(classes))),
+                                                 method=method, cv=None, n_jobs=1)
+                    old.fit(safe(probabilities(p)), encoded)
+                    expected = safe(old.predict_proba(safe(probabilities(q))))
+                    actual = self.fit(method, p, y).transform(q).to_numpy()
+                    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12)
+
 
 if __name__ == "__main__":
     unittest.main()

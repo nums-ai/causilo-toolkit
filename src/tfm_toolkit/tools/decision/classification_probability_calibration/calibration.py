@@ -72,8 +72,13 @@ def _fit_mapping(method, p, y):
             def __sklearn_is_fitted__(self):
                 return True
 
+        # sklearn 1.9.1 still routes FrozenEstimator through cross_val_predict.
+        # Its default five-fold splitter would reject supported small classes.
+        # One explicit prefit partition scores every calibration row, while the
+        # empty training side and FrozenEstimator prohibit any base-model fit.
+        prefit = [(np.empty(0, dtype=int), np.arange(len(y)))]
         estimator = CalibratedClassifierCV(
-            FrozenEstimator(SavedProbabilities(k)), method=method, n_jobs=1)
+            FrozenEstimator(SavedProbabilities(k)), method=method, cv=prefit, n_jobs=1)
         estimator.fit(safe(p), y)
         return lambda q: safe(estimator.predict_proba(safe(q)))
     if method == "beta":
