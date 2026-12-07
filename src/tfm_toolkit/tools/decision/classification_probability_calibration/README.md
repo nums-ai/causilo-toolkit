@@ -273,6 +273,15 @@ checkpoint/provider, and requires all 21 method/budget score rows plus source
 proof. Its 885-second timeout and 15-second kill allowance bound the full pilot.
 The approved noncommercial research mode and private-output restrictions apply.
 
+For Causilo, [the private-download manifest](causilo_download_studio_smoke.yaml)
+uses only the dataset cache and `studio_smoke.sh --download-checkpoint`. It fetches
+the identical approved classifier from the immutable public snapshot into
+private scratch, verifies SHA256 `b378d856…99bf2`, and preserves its filename.
+This is an alternative input path, not a diagnosis of the intermittent Studio
+admission failure. Keep the explicit source/request arguments and the same
+885-second timeout plus 15-second kill allowance. The full Pool benchmark keeps
+its original mounted checkpoint mode.
+
 [partition.py](partition.py) freezes train-only reservation and nested budgets:
 
 - IID reserves `ceil(0.25 * official_train_rows)`, capped to leave at least one

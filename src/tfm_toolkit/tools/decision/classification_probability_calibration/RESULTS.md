@@ -352,3 +352,16 @@ self-service same-ID recovery/cancel. It is preserved without a duplicate.
 Both registered caches were ready; cache count is not a proven cause. The
 separate one-cache TabPFN official pilot is now prepared with four passing tiny
 contracts; actual model execution remains pending.
+
+TabPFN pilot job **4644**, request `64b8cea9c8ce4ed1be22d6fa65916385`, source
+`fcd3c698e1b8a75c23d769fdec762c92c6e51c45`, is accepted and running. The exact
+GNU timeout prefix was executed successfully on the submission host before
+submission. No other native Studio calibration job is outstanding.
+
+A Causilo one-cache alternative is prepared, not submitted: explicit
+`--download-checkpoint` retrieves the same approved immutable classifier bytes
+into private scratch with SHA256 verification and a bounded download. The
+registered dataset cache remains required. Two targeted checkpoint-mode
+fixtures pass. This does not recover or mutate the earlier unbound requests,
+does not establish cache count as the cause, and leaves Pool 3323's frozen
+mounted-checkpoint execution unchanged.
