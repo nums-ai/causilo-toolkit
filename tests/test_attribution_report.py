@@ -1,0 +1,152 @@
+"""Small offline evidence fixtures; no datasets, backends or jobs are run."""
+
+from copy import deepcopy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.report import build_report, main
+from tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.evaluation import REFERENCE_SEEDS
+
+
+ROWS = [{"dataset_name": f"dataset_{i}", "task_id_str": str(i + 1),
+         "num_features": "1" if i < 18 else "11"} for i in range(51)]
+
+
+def shard(index=0, *, backend="causilo", converged=True):
+    name = ROWS[index]["dataset_name"]
+    width = int(ROWS[index]["num_features"])
+    values = [1.] + [0.] * (width - 1)
+    query = {"dataset": name, "query": 0, "prediction": 1.,
+             "oracle_values": values, "reference_converged": True}
+    if width <= 10:
+        query["coalition_values"] = [0., 1.]
+    else:
+        vectors = [list(values), list(values), list(values)]
+        if not converged:
+            vectors = [values, [0., 1.] + [0.] * 9, [0., 0., 1.] + [0.] * 8]
+            query["oracle_values"] = None
+        query["reference_history"] = [{"budget": 4096, "seeds": list(REFERENCE_SEEDS),
+                                        "vectors": vectors, "converged": True}]
+    records = [{"dataset": name, "backend": backend, "query": 0, "repeat": 0,
+                "audit": "exact" if width <= 10 else "full_width", "method": method,
+                "budget": 128, "values": values, "baseline": 0., "prediction": 1.,
+                "elapsed_ms": elapsed, "requests": 1, "scored_rows": 32,
+                # Deliberately untrusted cached score fields.
+                "normalized_l1": 999., "top3_ndcg": 0., "residual": 999.}
+               for method, elapsed in (("shap", 10.), ("shapiq", 9.), ("permutation", 5.))]
+    return {"config": {"backend": backend, "dataset": [name], "queries": 1, "repeats": 1},
+            "scope": "pilot", "commit": "unverified-source", "job_id": "fixture",
+            "coverage": [{"dataset": row["dataset_name"], "backend": backend,
+                          "status": "completed" if row["dataset_name"] == name else "not_selected",
+                          "queries_completed": 1 if row["dataset_name"] == name else 0,
+                          "model_setup_seconds": .2, "peak_cuda_bytes": 1024}
+                         for row in ROWS], "queries": [query], "records": records,
+            "method_failures": []}
+
+
+class AttributionReportTests(unittest.TestCase):
+    def build(self, *runs):
+        with patch("tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.report.manifest",
+                   return_value=deepcopy(ROWS)):
+            return build_report(list(runs), "mocked-pinned-manifest.csv")
+
+    def test_passing_pilot_retains_all_153_cells_and_cannot_pass_full_scope(self):
+        result = self.build(shard())
+        self.assertEqual(len(result["coverage"]), 153)
+        backend = result["backends"]["causilo"]
+        self.assertTrue(backend["exact"]["operating_point_comparison"]["passed"])
+        self.assertFalse(backend["exact"]["full_required_comparison"]["passed"])
+        self.assertEqual(backend["exact"]["required_timed_tuples"], 18 * 32 * 20)
+        self.assertFalse(result["full_scope_computed_gate"])
+        self.assertFalse(result["goal_completion_assessed"])
+        self.assertEqual(result["backends"]["kumo"]["finite_candidate_queries"], 0)
+        self.assertEqual(sum(c["status"] == "absent" for c in result["coverage"]), 152)
+
+    def test_cached_scores_are_recomputed_and_tampered_cached_oracle_is_rejected(self):
+        run = shard()
+        result = self.build(run)
+        points = result["backends"]["causilo"]["operating_points"]
+        self.assertTrue(all(p["median_normalized_l1"] == 0 for p in points))
+        self.assertTrue(all(p["max_abs_residual"] == 0 for p in points))
+        run["queries"][0]["oracle_values"] = [2.]
+        with self.assertRaisesRegex(ValueError, "Cached oracle disagrees"):
+            self.build(run)
+
+    def test_duplicate_active_shards_are_rejected_even_with_other_run_id(self):
+        first = shard()
+        second = deepcopy(first)
+        second["job_id"] = "another-model-fit"
+        with self.assertRaisesRegex(ValueError, "Duplicate active backend/dataset"):
+            self.build(first, second)
+
+    def test_nonconverged_reference_remains_visible_and_cannot_qualify(self):
+        result = self.build(shard(18, converged=False))
+        backend = result["backends"]["causilo"]
+        self.assertEqual(backend["full_width"]["reference_queries_attempted"], 1)
+        self.assertEqual(backend["full_width"]["reference_queries_converged"], 0)
+        self.assertEqual(backend["finite_candidate_queries"], 1)
+        self.assertFalse(backend["full_width"]["operating_point_comparison"]["passed"])
+        self.assertTrue(all(not p["qualifying"] for p in backend["operating_points"]))
+        self.assertFalse(backend["computed_gates"]["converged_reference_on_all_33x32_queries"])
+
+    def test_exact_and_full_width_are_reported_separately(self):
+        result = self.build(shard(), shard(18))
+        points = result["backends"]["causilo"]["operating_points"]
+        self.assertEqual({p["audit"] for p in points}, {"exact", "full_width"})
+        for point in points:
+            self.assertEqual(len(point["datasets"]), 1)
+        self.assertEqual(result["backends"]["causilo"]["full_width"]["reference_queries_converged"], 1)
+
+    def test_reference_seed_mismatch_or_forged_cached_mean_is_rejected(self):
+        run = shard(18)
+        run["queries"][0]["reference_history"][0]["seeds"] = [42, 43, 44]
+        with self.assertRaisesRegex(ValueError, "independent seeds"):
+            self.build(run)
+        run = shard(18)
+        run["queries"][0]["oracle_values"][0] = 9.
+        with self.assertRaisesRegex(ValueError, "Cached oracle disagrees"):
+            self.build(run)
+
+    def test_nonfinite_candidate_and_wrong_baseline_cannot_count_as_valid_coverage(self):
+        for field, value in (("values", [float("nan")]), ("baseline", 10.)):
+            run = shard()
+            candidate = next(r for r in run["records"] if r["method"] == "permutation")
+            candidate[field] = value
+            result = self.build(run)
+            cell = next(c for c in result["coverage"] if c["backend"] == "causilo"
+                        and c["dataset"] == "dataset_0")
+            self.assertEqual(cell["finite_query_count"], 0)
+            self.assertEqual(len(cell["invalid_records"]), 1)
+            self.assertFalse(result["backends"]["causilo"]["computed_gates"]["no_invalid_saved_records"])
+
+    def test_failed_and_unsupported_cells_keep_their_reasons(self):
+        first, second = shard(), shard(1, backend="kumo")
+        first["coverage"][0].update(status="failed", reason="checkpoint missing")
+        second["coverage"][1].update(status="unsupported", reason="backend input limit")
+        result = self.build(first, second)
+        cells = {(c["backend"], c["dataset"]): c for c in result["coverage"]}
+        self.assertEqual(cells["causilo", "dataset_0"]["reason"], "checkpoint missing")
+        self.assertEqual(cells["kumo", "dataset_1"]["status"], "unsupported")
+        self.assertFalse(result["full_scope_computed_gate"])
+
+    def test_cli_writes_reproducible_input_hash_and_explicit_manual_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / "run.json", Path(directory) / "report.json"
+            source.write_text(json.dumps(shard()))
+            with patch("sys.argv", ["report", "--input", str(source), "--manifest", "pinned.csv",
+                                     "--output", str(output)]), \
+                    patch("tfm_toolkit.tools.interpretation.per_prediction_feature_attribution.report.manifest",
+                          return_value=deepcopy(ROWS)):
+                main()
+            saved = json.loads(output.read_text())
+            self.assertEqual(len(saved["source_files"][0]["sha256"]), 64)
+            self.assertEqual(saved["source_files"][0]["path"], str(source.resolve()))
+            self.assertEqual(saved["acceptance"], "not_claimed_manual_audit_required")
+            self.assertEqual(len(saved["coverage"]), 153)
+
+
+if __name__ == "__main__":
+    unittest.main()
