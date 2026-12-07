@@ -16,6 +16,22 @@ in `TabularDataset.manifest`. Save this manifest with benchmark results.
 | `compas` | `propublica_data_for_fairml.csv` | `Two_yr_Recidivism` | [fairml processed CSV](https://github.com/adebayoj/fairml/blob/bb04b103ddb442925ca25fc79b271ea1d53bfed1/doc/example_notebooks/propublica_data_for_fairml.csv); third-party data provenance/rights require explicit review before use/publication. Fairml's software MIT license alone does not establish data rights. |
 | `car_evaluation` | `car.data` | last column | [UCI Car Evaluation #19](https://archive.ics.uci.edu/dataset/19/car+evaluation), CC BY 4.0 |
 
+Credit Fraud has an explicit allocated-worker acquisition candidate,
+`fetch_sources --dataset credit_fraud --official-credit`, using only the official
+version-3 API and its pinned HTTPS GCS object path. It checks publisher owner,
+version/Ready state, exact declared license, the 150,828,752-byte CSV size, schema
+and 284,807 records. Publication is limited to attributed aggregate research
+results; no raw or per-row redistribution. Full source acquisition remains
+unverified until the lead's allocated CPU job succeeds, and no canonical CSV
+SHA is known yet. Default user-prepared copies retain unapproved provenance
+and permission semantics. See [acquisition details](SOURCE_ACQUISITION.md).
+
+The acquisition helper requires packaged `dataset_sources.lock.json` and fails
+if it is missing or malformed. For sources with a lock entry, it
+requires canonical original-file hashes by default. Explicit expected receipts
+cannot override those locks. This loader does not download sources or certify
+unlocked bytes as canonical merely because their schema/counts match.
+
 Filename, complete column order, nonempty data, and source label vocabulary are
 checked. These checks reject schema mismatches; file hashes identify the actual
 supplied revision. They do **not** certify that arbitrary supplied bytes are the

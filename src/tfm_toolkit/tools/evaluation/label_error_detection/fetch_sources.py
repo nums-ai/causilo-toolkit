@@ -7,6 +7,8 @@ import argparse
 import csv
 from datetime import datetime, timezone
 import hashlib
+from http.client import HTTPException
+from importlib.resources import files
 import json
 import os
 from pathlib import Path
@@ -14,8 +16,9 @@ import platform
 import re
 import shutil
 import tempfile
-from urllib.parse import urlparse
-from urllib.request import urlopen
+from urllib.parse import urlparse, urlunparse
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener, urlopen
 import zipfile
 
 from ._execution import worker_context
@@ -31,6 +34,15 @@ CC_BY_URL = "https://creativecommons.org/licenses/by/4.0/"
 MAX_DOWNLOAD = 200 * 1024 * 1024
 MAX_ARCHIVE = 10 * 1024 * 1024
 MAX_XLSX = 10 * 1024 * 1024
+KAGGLE_METADATA_URL = "https://www.kaggle.com/api/v1/datasets/view/mlg-ulb/creditcardfraud"
+KAGGLE_DOWNLOAD_URL = "https://www.kaggle.com/api/v1/datasets/download/mlg-ulb/creditcardfraud?datasetVersionNumber=3"
+KAGGLE_OBJECT_PATH = "/kaggle-data-sets/310/23498/bundle/archive.zip"
+KAGGLE_LICENSE = "Database: Open Database, Contents: Database Contents"
+KAGGLE_CSV_BYTES = 150828752
+MAX_KAGGLE_ARCHIVE = 128 * 1024 * 1024
+MAX_KAGGLE_METADATA = 2 * 1024 * 1024
+ODBL_URL = "https://opendatacommons.org/licenses/odbl/1-0/"
+DBCL_URL = "https://opendatacommons.org/licenses/dbcl/1-0/"
 SOURCES = {
     "adult": {"urls": {"adult.data": UCI_BASE + "adult/adult.data", "adult.test": UCI_BASE + "adult/adult.test"},
               "rows": {"adult.data": 32561, "adult.test": 16281}, "columns": ADULT_COLUMNS,
@@ -55,6 +67,38 @@ SOURCES = {
 
 def _allocated_cpu_context(cpus):
     return worker_context(cpus)
+
+
+def _load_source_locks():
+    path = files('tfm_toolkit.tools.evaluation.label_error_detection').joinpath('dataset_sources.lock.json')
+    if not path.is_file():
+        raise ValueError('Required packaged dataset_sources.lock.json is missing; source acquisition cannot disable canonical verification.')
+    lock = json.loads(path.read_text())
+    if not isinstance(lock, dict) or lock.get('version') != 1 or not isinstance(lock.get('datasets'), dict):
+        raise ValueError('Unsupported/malformed repository source lock; do not acquire without its verification.')
+    entries = lock['datasets']
+    required = {'adult', 'mushrooms', 'car_evaluation', 'dry_bean'}
+    if not required.issubset(entries):
+        raise ValueError('Repository source lock must retain every established UCI dataset pin.')
+    for name, entry in entries.items():
+        hashes = entry.get('sha256') if isinstance(entry, dict) else None
+        if (name not in SOURCES or not isinstance(hashes, dict) or set(hashes) != set(SOURCES[name]['rows']) or
+                any(not isinstance(value, str) or re.fullmatch('[0-9a-f]{64}', value) is None for value in hashes.values()) or
+                entry.get('full_source_rows') != SOURCES[name]['rows']):
+            raise ValueError('Repository source lock contains malformed hashes or record inventories.')
+    return entries
+
+
+def _canonical_hashes(name, spec):
+    entry = _load_source_locks().get(name)
+    if entry is None:
+        return None
+    hashes = entry.get('sha256') if isinstance(entry, dict) else None
+    if (not isinstance(hashes, dict) or set(hashes) != set(spec['rows']) or
+            any(not isinstance(value, str) or re.fullmatch('[0-9a-f]{64}', value) is None for value in hashes.values()) or
+            entry.get('full_source_rows') != spec['rows']):
+        raise ValueError('Repository canonical source lock schema/record counts differ from the declared source.')
+    return hashes
 
 
 def _sha256(path):
@@ -84,6 +128,124 @@ def _download(url, path, *, limit, cpus):
         return {"requested_url": url, "resolved_url": resolved, "bytes": size,
                 "sha256": _sha256(path), "etag": response.headers.get("ETag"),
                 "last_modified": response.headers.get("Last-Modified")}
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _kaggle_open(url, *, cpus):
+    _allocated_cpu_context(cpus)
+    # No environment proxy credentials, cookie jar, auth handlers, credential
+    # files, login, clickwrap, or automatic redirect traversal. A publisher-
+    # issued signed object URL is an opaque public retrieval capability only.
+    opener = build_opener(ProxyHandler({}), _NoRedirect())
+    try:
+        return opener.open(Request(url, headers={"Accept-Encoding": "identity"}, method="GET"), timeout=60)
+    except HTTPError as error:
+        if error.code == 302:
+            return error
+        # Never expose a signed query through exception URLs/tracebacks.
+        status = error.code
+        error.close()
+        raise RuntimeError(f"Official Kaggle acquisition returned HTTP {status}.") from None
+    except (URLError, OSError, ValueError, HTTPException, UnicodeError):
+        raise RuntimeError("Official Kaggle acquisition connection failed; signed URLs are not logged.") from None
+
+
+def _stream_kaggle(response, destination, *, limit, cpus):
+    _allocated_cpu_context(cpus)
+    declared = response.headers.get("Content-Length")
+    if declared is not None and (not declared.isdigit() or int(declared) > limit):
+        raise ValueError("Official Kaggle response has invalid/oversized Content-Length.")
+    total = 0
+    try:
+        with destination.open("xb") as stream:
+            while block := response.read(1024 * 1024):
+                total += len(block)
+                if total > limit:
+                    raise ValueError("Official Kaggle response exceeds bounded download size.")
+                stream.write(block)
+    except (URLError, OSError, HTTPException):
+        raise RuntimeError("Official Kaggle streaming failed; signed URLs are not logged.") from None
+    if declared is not None and total != int(declared):
+        raise ValueError("Official Kaggle response was truncated or differs from Content-Length.")
+    return total
+
+
+def _extract_credit(archive, destination, *, cpus):
+    _allocated_cpu_context(cpus)
+    with zipfile.ZipFile(archive) as zipped:
+        matches = [item for item in zipped.infolist() if item.filename == "creditcard.csv"]
+        if (len(matches) != 1 or matches[0].is_dir() or matches[0].flag_bits & 1 or
+                matches[0].file_size != KAGGLE_CSV_BYTES or matches[0].file_size > MAX_DOWNLOAD):
+            raise ValueError("Official Kaggle archive needs exactly one unencrypted root creditcard.csv at the pinned size.")
+        total = 0
+        with zipped.open(matches[0]) as source, destination.open("xb") as target:
+            while block := source.read(1024 * 1024):
+                total += len(block)
+                if total > KAGGLE_CSV_BYTES or total > MAX_DOWNLOAD:
+                    raise ValueError("Extracted Credit Fraud CSV exceeds the pinned size.")
+                target.write(block)
+        if total != KAGGLE_CSV_BYTES:
+            raise ValueError("Extracted Credit Fraud CSV differs from the pinned byte count.")
+
+
+def _official_credit(stage, *, cpus):
+    _allocated_cpu_context(cpus)
+    metadata_path = stage / "publisher-metadata.json"
+    with _kaggle_open(KAGGLE_METADATA_URL, cpus=cpus) as response:
+        if response.status != 200 or response.geturl() != KAGGLE_METADATA_URL:
+            raise RuntimeError("Official Kaggle metadata must return HTTP200 without redirect.")
+        metadata_bytes = _stream_kaggle(response, metadata_path, limit=MAX_KAGGLE_METADATA, cpus=cpus)
+    try:
+        metadata = json.loads(metadata_path.read_bytes())
+    except (ValueError, UnicodeError):
+        raise ValueError("Official Kaggle metadata is not valid JSON.") from None
+    if (not isinstance(metadata, dict) or metadata.get("ownerRef") != "mlg-ulb" or
+            metadata.get("ref") != "mlg-ulb/creditcardfraud" or
+            type(metadata.get("currentVersionNumber")) is not int or metadata["currentVersionNumber"] != 3 or
+            type(metadata.get("totalBytes")) is not int or metadata["totalBytes"] != KAGGLE_CSV_BYTES or
+            metadata.get("licenseName") != KAGGLE_LICENSE or
+            not isinstance(metadata.get("versions"), list) or
+            not any(isinstance(item, dict) and type(item.get("versionNumber")) is int and
+                    item["versionNumber"] == 3 and item.get("status") == "Ready" for item in metadata["versions"])):
+        raise ValueError("Official Kaggle owner/version/Ready/size/license identity differs from the frozen source.")
+    with _kaggle_open(KAGGLE_DOWNLOAD_URL, cpus=cpus) as response:
+        if response.status != 302 or response.geturl() != KAGGLE_DOWNLOAD_URL:
+            raise RuntimeError("Expected the exact official version-3 API redirect; no alternate route is accepted.")
+        location = response.headers.get("Location", "")
+    try:
+        target = urlparse(location)
+        allowed = (target.scheme == "https" and target.hostname == "storage.googleapis.com" and
+                   target.port in (None, 443) and target.path == KAGGLE_OBJECT_PATH and
+                   not target.username and not target.password and not target.fragment)
+    except ValueError:
+        allowed = False
+    if not allowed:
+        raise RuntimeError("Official Kaggle redirect is outside the pinned HTTPS object authority/path.")
+    archive = stage / "archive.zip"
+    with _kaggle_open(location, cpus=cpus) as response:
+        # A second redirect is never followed, even on the allowed host.
+        if response.status != 200 or response.geturl() != location:
+            raise RuntimeError("Pinned Kaggle object must return HTTP200 without another redirect.")
+        archive_bytes = _stream_kaggle(response, archive, limit=MAX_KAGGLE_ARCHIVE, cpus=cpus)
+    _extract_credit(archive, stage / "creditcard.csv", cpus=cpus)
+    public_object_url = urlunparse(("https", "storage.googleapis.com", KAGGLE_OBJECT_PATH, "", "", ""))
+    return {
+        "retrievals": [
+            {"mode": "official_anonymous_metadata", "requested_url": KAGGLE_METADATA_URL,
+             "resolved_url": KAGGLE_METADATA_URL, "bytes": metadata_bytes, "sha256": _sha256(metadata_path)},
+            {"mode": "official_anonymous_versioned_redirect", "requested_url": KAGGLE_DOWNLOAD_URL,
+             "resolved_url": public_object_url, "bytes": archive_bytes, "sha256": _sha256(archive),
+             "redirect_query": "omitted; signed capability was never recorded"},
+        ],
+        "archive_sha256": {"archive.zip": _sha256(archive)},
+        "publisher_metadata_sha256": _sha256(metadata_path),
+        "publisher_identity": {"ownerRef": "mlg-ulb", "ref": "mlg-ulb/creditcardfraud", "version": 3,
+                               "version_status": "Ready", "totalBytes": KAGGLE_CSV_BYTES, "licenseName": KAGGLE_LICENSE},
+    }
 
 
 def _extract_bean(archive, destination, *, cpus):
@@ -141,7 +303,7 @@ def _rows(path, *, columns, header, adult_test=False, cpus):
         return count
 
 
-def acquire_source(name, output_root, *, cpus, prepared_credit=None, expected_hashes=None):
+def acquire_source(name, output_root, *, cpus, prepared_credit=None, expected_hashes=None, official_credit=False):
     """Acquire one declared source into a new directory with an immutable receipt.
 
     expected_hashes optionally pins a previous receipt's exact source_sha256.
@@ -151,8 +313,15 @@ def acquire_source(name, output_root, *, cpus, prepared_credit=None, expected_ha
     if name not in SOURCES:
         raise ValueError("Unknown declared AQuA source.")
     spec = SOURCES[name]
-    if name == "credit_fraud" and prepared_credit is None:
-        raise RuntimeError("Credit Fraud requires an explicitly user-prepared official version-3 creditcard.csv; no login/terms automation.")
+    canonical = _canonical_hashes(name, spec)
+    if canonical is not None and expected_hashes is not None and expected_hashes != canonical:
+        raise ValueError("Explicit expected_hashes cannot override the repository canonical source lock.")
+    if type(official_credit) is not bool:
+        raise ValueError("official_credit must be an explicit Boolean.")
+    if official_credit and (name != "credit_fraud" or prepared_credit is not None):
+        raise ValueError("official_credit is only for credit_fraud and cannot be combined with prepared_credit.")
+    if name == "credit_fraud" and prepared_credit is None and not official_credit:
+        raise RuntimeError("Credit Fraud requires explicit official_credit or a user-prepared original version-3 creditcard.csv; no login/terms automation.")
     if name != "credit_fraud" and prepared_credit is not None:
         raise ValueError("prepared_credit is only applicable to credit_fraud.")
     root = Path(output_root)
@@ -165,7 +334,11 @@ def acquire_source(name, output_root, *, cpus, prepared_credit=None, expected_ha
     with tempfile.TemporaryDirectory(prefix=f".{name}-", dir=root) as scratch:
         stage = Path(scratch)
         retrievals = []
-        if name == "credit_fraud":
+        official = None
+        if name == "credit_fraud" and official_credit:
+            official = _official_credit(stage, cpus=cpus)
+            retrievals.extend(official["retrievals"])
+        elif name == "credit_fraud":
             original = Path(prepared_credit)
             if original.name != "creditcard.csv" or not original.is_file():
                 raise ValueError("Supply an existing original file named creditcard.csv.")
@@ -189,6 +362,8 @@ def acquire_source(name, output_root, *, cpus, prepared_credit=None, expected_ha
             counts[filename] = _rows(path, columns=spec["columns"], header=spec.get("header", True), adult_test=filename == "adult.test", cpus=cpus)
             if counts[filename] != expected_count:
                 raise ValueError(f"{filename}: expected full {expected_count} records; observed {counts[filename]}.")
+            if canonical is not None and hashes[filename] != canonical[filename]:
+                raise ValueError(f"{filename}: canonical repository source SHA256 mismatch.")
             if expected_hashes is not None and hashes[filename] != expected_hashes[filename]:
                 raise ValueError(f"{filename}: changed from the expected immutable local source hash.")
         if name == "compas" and hashes["propublica_data_for_fairml.csv"] != COMPAS_SHA256:
@@ -196,9 +371,22 @@ def acquire_source(name, output_root, *, cpus, prepared_credit=None, expected_ha
         receipt = {"receipt_version": 1, "dataset": name,
                    "acquired_at_utc": datetime.now(timezone.utc).isoformat(), "execution": context,
                    "source_sha256": hashes, "observed_rows": counts, "expected_full_rows": spec["rows"],
+                   "canonical_source_sha256": canonical,
+                   "canonical_lock_verification": "matched reviewed repository source lock" if canonical is not None else "no repository lock entry; observed snapshot only",
                    "row_count_verification": "matched full declared record counts; not proof of source permission",
                    "retrievals": retrievals, "terms_verification": "pending",
                    "source_authority_verification": "pending", "coverage_claim": "not established by acquisition alone"}
+        if official is not None:
+            receipt.update({k: v for k, v in official.items() if k != "retrievals"})
+            receipt.update({"source_authority_verification": "official anonymous Kaggle version-3 API and exact HTTPS GCS object path observed",
+                            "terms_verification": "official publisher metadata declares database ODbL/contents DbCL; retain attribution; no raw redistribution",
+                            "permitted_use": "research_benchmark",
+                            "publication_scope": "aggregate_results_only; no raw data or per-row records redistributed",
+                            "attribution": "Machine Learning Group - ULB / Worldline; official Kaggle mlg-ulb/creditcardfraud version 3",
+                            "provenance_urls": [KAGGLE_METADATA_URL, KAGGLE_DOWNLOAD_URL],
+                            "terms_evidence": [KAGGLE_METADATA_URL, ODBL_URL, DBCL_URL],
+                            "canonical_csv_sha256_known": canonical is not None,
+                            "source_hash_status": "matched reviewed repository source lock" if canonical is not None else "observed official retrieval; first local snapshot, not independently canonical CSV hash"})
         if "uci_page" in spec:
             evidence = stage / "publisher-terms.html"
             observed_terms = _download(spec["uci_page"], evidence, limit=MAX_ARCHIVE, cpus=cpus)
@@ -230,7 +418,10 @@ def main():
     parser.add_argument("--dataset", choices=SOURCES, required=True)
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--cpus", type=int, required=True)
-    parser.add_argument("--prepared-credit", type=Path)
+    credit = parser.add_mutually_exclusive_group()
+    credit.add_argument("--prepared-credit", type=Path)
+    credit.add_argument("--official-credit", action="store_true",
+                        help="Explicit anonymous official version-3 acquisition inside the allocated worker only.")
     parser.add_argument("--expected-receipt", type=Path,
                         help="Require byte identity with this previous acquisition receipt.")
     args = parser.parse_args()
@@ -241,7 +432,8 @@ def main():
             parser.error("Expected receipt belongs to another dataset.")
         hashes = old["source_sha256"]
     receipt = acquire_source(args.dataset, args.output_root, cpus=args.cpus,
-                             prepared_credit=args.prepared_credit, expected_hashes=hashes)
+                             prepared_credit=args.prepared_credit, expected_hashes=hashes,
+                             official_credit=args.official_credit)
     print(json.dumps(receipt, indent=2))
 
 
