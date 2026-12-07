@@ -26,7 +26,7 @@ PIP_SHA256 = 'f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13'
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-commit', required=True, help='Exact commit from the committed NUMS execution plan.')
-    parser.add_argument('--request-id', required=True, help='Exact NUMS execution request ID.')
+    parser.add_argument('--request-id', required=True, help='NUMS project request ID, or a distinct execution trace ID for a raw Slurm batch.')
     parser.add_argument('--allocated-cpus', type=int, required=True)
     parser.add_argument('--allocated-memory-mib', type=int, required=True)
     args = parser.parse_args()
@@ -48,6 +48,8 @@ def main():
                OPENBLAS_NUM_THREADS=str(cpus), PIP_CACHE_DIR=str(scratch / 'pip-cache'),
                HF_HOME=str(scratch / 'huggingface'), TFM_SOURCE_COMMIT=args.source_commit, TFM_EXECUTION_REQUEST_ID=args.request_id,
                TFM_ALLOCATED_CPUS=str(cpus), TFM_ALLOCATED_MEMORY_MIB=str(args.allocated_memory_mib))
+    if context['scheduler_kind'] == 'slurm':
+        env.pop('TFM_EXECUTION_REQUEST_ID', None)
     wheel = scratch / 'pip.whl'
     body = urllib.request.urlopen(PIP_URL, timeout=60).read()
     if hashlib.sha256(body).hexdigest() != PIP_SHA256:
@@ -109,7 +111,7 @@ def main():
         freeze_env = dict(env, PYTHONPATH=str(wheel))
         with (result / (name + '-freeze.txt')).open('w') as output:
             run([python, '-m', 'pip', 'freeze'], stdout=output, check=True, env=freeze_env)
-    print(json.dumps({'job_id': context['job_id'], 'request_id': args.request_id, 'status': 'pilot_complete_not_adoption',
+    print(json.dumps({'job_id': context['job_id'], 'request_id': context.get('request_id'), 'execution_trace_id': args.request_id, 'status': 'pilot_complete_not_adoption',
                       'result': str(result / 'car-cell/result.json')}), flush=True)
 
 
