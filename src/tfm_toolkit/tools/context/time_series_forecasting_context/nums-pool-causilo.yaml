@@ -1,0 +1,15 @@
+# Single-node, eight-GPU forecast sweep. No configurations means all 97.
+# Score retained forecasts in a separate CPU allocation.
+version: 2
+environment:
+  name: ts-eval-runtime:v1
+storage:
+  workspace_gib: 128
+command:
+  - timeout
+  - 24h
+  - bash
+  - src/tfm_toolkit/tools/context/time_series_forecasting_context/nums_native_causilo.sh
+  - "{results}"
+  - causilo
+  - pool
