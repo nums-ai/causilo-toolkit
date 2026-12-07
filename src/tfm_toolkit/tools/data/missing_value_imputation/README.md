@@ -544,3 +544,27 @@ nominal storage, query-only categories and masked-only category removal.
 `studio_bundle --track mixed-data` requests a 4-CPU/32-GiB, 45-minute CPU-only job,
 prepares every eligible task and verifies every bound input/split without loading
 foundation models. It does not count as model or adoption coverage.
+
+The corrected CPU preparation job 4614 at `f0418ac` completed and verified all
+34/34 eligible tasks, with no model fitting. Task 363691's omitted SDK indicator
+was `Weekend`; declared OpenML feature metadata correctly retains it as nominal.
+Training category levels, source files, row order, all five bound input files and
+official split hashes passed verification.
+
+[Mixed reporting](mixed_report.py) reports reconstruction/downstream coverage
+separately for all 102 masks per backend, retains failure/unsupported records,
+checks common mask/split identities and reports both aggregate and per-mask
+interpretations of the guards. Median/mode never replaces a named mixed baseline.
+HyperImpute's strict held-out exclusion records inspected source/wheel identity and
+explicitly states that the runtime was not executed on held-out rows.
+
+The standalone [HyperImpute numeric pilot](hyperimpute_numeric.py) runs by file
+path in a separate older-runtime environment without installing the toolkit.
+It preserves the published default search and preprocessing, uses seed/hash seed
+0, a CPU-only device and two-core affinity, and declares its process-local
+`multiprocessing.cpu_count` cap because RF plugins otherwise choose host-wide
+joblib workers. It caps model CPU time at 600 seconds and address space at 16 GiB;
+the CPU Studio job requests 8 GiB physical memory and a 15-minute wall limit.
+It saves raw/exported predictions, model-search trace, code/input/version identity
+and exceptions. No exception-to-zero fallback is allowed. One cold pilot is an
+intermediate preflight, not complete conventional-reference coverage or p95 evidence.
