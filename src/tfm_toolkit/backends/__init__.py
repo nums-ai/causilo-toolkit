@@ -6,6 +6,8 @@ from typing import Protocol
 import pandas as pd
 
 from .causilo import Causilo
+from .kumo import KumoTabular
+from .tabpfn import TabPFN
 
 PredictBatch = Callable[[pd.DataFrame], pd.Series]
 
@@ -18,4 +20,4 @@ class Backend(Protocol):
         ...
 
 
-__all__ = ["Backend", "Causilo"]
+__all__ = ["Backend", "Causilo", "KumoTabular", "TabPFN"]

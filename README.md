@@ -78,6 +78,7 @@ expected outputs, and verified results.
 
 | Tool | Use it when | Status |
 | --- | --- | --- |
+| [Tabular Outlier Detection](src/tfm_toolkit/tools/decision/tabular_outlier_detection/README.md) | Rank held-out rows by conditional feature residuals from unlabeled context. | Implementation in progress; full benchmark pending. |
 | [Regression Prediction Intervals](src/tfm_toolkit/tools/decision/regression_prediction_intervals/README.md) | You need calibrated bounds around regression predictions. | Proposal. |
 
 ### Evaluate and monitor
