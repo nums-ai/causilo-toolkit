@@ -2,13 +2,21 @@
 
 These factories do not change Predictor's label-returning classification API.
 Importing this module does not import or download any model runtime. Package
-versions are checked when a factory is used. Callers own checkpoint approval,
-revision/hash recording and batch-versus-singleton parity checks.
+versions are checked when a factory is used. Causilo/TabPFN local bytes are
+verified against immutable Hub metadata; only small config/metadata responses
+are fetched by verification. Callers own checkpoint approval and batch parity.
+Kumo's package-pinned tag is recorded with its remaining hash-verification gap.
 """
 
 from dataclasses import dataclass
+from functools import lru_cache
+import hashlib
 from importlib import import_module, metadata
+import json
+from pathlib import Path
 from typing import Callable
+from urllib.parse import quote
+from urllib.request import urlopen
 
 import numpy as np
 import pandas as pd
@@ -17,6 +25,131 @@ import pandas as pd
 _VERSIONS = {"causilo": ("causilo", "1.5.1"),
              "tabpfn": ("tabpfn", "10.3.0"),
              "kumo": ("structured-data-models", "0.3.0")}
+_CAUSILO_REVISION = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
+
+
+def _immutable_revision(value):
+    if (not isinstance(value, str) or len(value) != 40
+            or any(c not in "0123456789abcdef" for c in value.lower())):
+        raise ValueError("checkpoint_revision must be an immutable 40-character commit.")
+    return value.lower()
+
+
+@lru_cache(maxsize=32)
+def _hub_metadata(repository, revision):
+    """Fetch metadata only, with explicit failures; never fetch model bytes."""
+    revision = _immutable_revision(revision)
+    url = f"https://huggingface.co/api/models/{repository}/revision/{revision}?blobs=true"
+    try:
+        with urlopen(url, timeout=30) as response:
+            record = json.load(response)
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"Checkpoint verification setup blocked: metadata lookup {url}: {error}") from error
+    if record.get("sha") != revision or not isinstance(record.get("siblings"), list):
+        raise ValueError("Checkpoint metadata does not resolve the requested immutable revision.")
+    return record
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    before = path.stat()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    after = path.stat()
+    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+        raise ValueError("Checkpoint changed while its SHA256 was being verified.")
+    return digest.hexdigest()
+
+
+def _lfs_hash(record):
+    value = record.get("lfs", {}).get("sha256")
+    if (not isinstance(value, str) or len(value) != 64
+            or any(c not in "0123456789abcdef" for c in value)):
+        raise ValueError("Checkpoint metadata has no usable SHA256; cannot verify model bytes.")
+    return value
+
+
+def _verify_tabpfn(paths, revision):
+    repository = "Prior-Labs/tabpfn_3_5"
+    revision = _immutable_revision(revision)
+    record = _hub_metadata(repository, revision)
+    # The 3.5 source in pinned TabPFN10.3.0 is multitask: both estimator types
+    # use these same checkpoints. Old classifier/regressor files and 3.5-Fast
+    # are distinct versions and are not accepted under a 3.5 claim.
+    eligible = [r for r in record["siblings"]
+                if r["rfilename"].startswith("tabpfn-v3.5-")
+                and not r["rfilename"].startswith("tabpfn-v3.5-fast-")
+                and r["rfilename"].endswith(".safetensors")]
+    if not eligible:
+        raise ValueError("Revision has no qualifying TabPFN3.5 multitask checkpoints.")
+    paths = paths if isinstance(paths, list) else [paths]
+    if not paths or any(not isinstance(p, (str, Path)) for p in paths):
+        raise ValueError("TabPFN model_path must be a local path or nonempty list of local paths.")
+    verified = []
+    for value in paths:
+        path = Path(value).expanduser().resolve(strict=True)
+        if not path.is_file():
+            raise ValueError("TabPFN model_path must identify a checkpoint file.")
+        candidates = [r for r in eligible if r.get("size") == path.stat().st_size]
+        observed = _sha256_file(path) if candidates else None
+        match = next((r for r in candidates if _lfs_hash(r) == observed), None)
+        if match is None:
+            raise ValueError("TabPFN checkpoint SHA256/size does not match the approved 3.5 revision.")
+        verified.append({"path": str(path), "repository_file": match["rfilename"],
+                         "sha256": observed, "bytes": path.stat().st_size})
+    return {"checkpoint_repository": repository, "checkpoint_revision": revision,
+            "model_version": "3.5", "checkpoint_files": verified,
+            "checkpoint_verification": "local_sha256_matches_immutable_hub_metadata"}
+
+
+def _verify_causilo(task, value=None, revision=_CAUSILO_REVISION):
+    repository = "nums-ai/causilo-1.5"
+    revision = _immutable_revision(revision)
+    folder = "classifier" if task == "classification" else "regressor"
+    if value is None:
+        hub = import_module("huggingface_hub")
+        value = hub.try_to_load_from_cache(repository, f"{folder}/model.safetensors", revision=revision)
+        if not isinstance(value, str):
+            raise RuntimeError("Checkpoint verification setup blocked: fitted Causilo checkpoint is absent from the pinned Hub cache.")
+        # The Hub cache path is a symlink to a blob: retain the snapshot's
+        # sibling config path until after resolving the two paths separately.
+    weights = Path(value).expanduser()
+    if weights.is_dir():
+        weights = weights / "model.safetensors"
+    config = weights.with_name("config.json")
+    weights, config = weights.resolve(strict=True), config.resolve(strict=True)
+    config_bytes = config.read_bytes()
+    config_record = json.loads(config_bytes)
+    if config_record.get("architecture") != "causilo-v1.5" or config_record.get("task") != task:
+        raise ValueError("Causilo checkpoint architecture/task must match causilo-v1.5 and the requested task.")
+    record = _hub_metadata(repository, revision)
+    indexed = {r["rfilename"]: r for r in record["siblings"]}
+    file_name = f"{folder}/model.safetensors"
+    expected = indexed.get(file_name)
+    if expected is None or expected.get("size") != weights.stat().st_size:
+        raise ValueError("Causilo checkpoint size/task does not match the approved revision.")
+    weight_hash = _sha256_file(weights)
+    if weight_hash != _lfs_hash(expected):
+        raise ValueError("Causilo checkpoint SHA256 does not match the approved revision.")
+    config_name = f"{folder}/config.json"
+    config_url = f"https://huggingface.co/{repository}/raw/{revision}/{quote(config_name, safe='/')}"
+    try:
+        with urlopen(config_url, timeout=30) as response:
+            expected_config = response.read(1024 * 1024 + 1)
+    except OSError as error:
+        raise RuntimeError(f"Checkpoint verification setup blocked: config metadata lookup {config_url}: {error}") from error
+    if len(expected_config) > 1024 * 1024:
+        raise ValueError("Checkpoint config metadata exceeds the allowed size.")
+    config_hash = hashlib.sha256(config_bytes).hexdigest()
+    if config_hash != hashlib.sha256(expected_config).hexdigest():
+        raise ValueError("Causilo config SHA256 does not match the approved revision.")
+    return {"checkpoint_repository": repository, "checkpoint_revision": revision,
+            "model_version": "1.5", "checkpoint_verification": "local_sha256_matches_immutable_hub_metadata",
+            "checkpoint_files": [{"path": str(weights), "repository_file": file_name,
+                                   "sha256": weight_hash, "bytes": weights.stat().st_size},
+                                  {"path": str(config), "repository_file": config_name,
+                                   "sha256": config_hash, "bytes": len(config_bytes)}]}
 
 
 def _version(name):
@@ -129,7 +262,11 @@ def prepare_attribution_backend(name, task, X_context, y_context, *,
     """Fit an optional scalar backend without changing shared model contracts.
 
     Supported names are ``causilo``, ``tabpfn`` and ``kumo``. TabPFN requires
-    caller-supplied ``model_path`` plus immutable ``checkpoint_revision``. Kumo
+    caller-supplied ``model_path`` plus immutable ``checkpoint_revision``;
+    local bytes must match a 3.5 multitask checkpoint at that revision. Local
+    Causilo ``checkpoint_path`` defaults to the package-pinned 1.5 revision;
+    ``checkpoint_revision`` may select another approved immutable revision.
+    Default Causilo downloads are verified from the fitted cache after fit. Kumo
     0.3.0 loads its built-in v1.0.1 checkpoints; regression explains ``q500``
     (the median), selectable with ``regression_output``. Backend constructor
     options remain explicit; Kumo additionally accepts ``num_estimators``.
@@ -161,13 +298,17 @@ def prepare_attribution_backend(name, task, X_context, y_context, *,
                 or any(c not in "0123456789abcdef" for c in revision.lower())
                 or options.get("model_path") in (None, "auto")):
             raise ValueError("TabPFN requires explicit model_path and immutable checkpoint_revision.")
-        provenance["checkpoint_revision"] = revision
+        provenance.update(_verify_tabpfn(options["model_path"], revision))
     else:
         if options.get("model_version", "1.5") != "1.5":
             raise ValueError("Causilo attribution requires model_version='1.5'.")
         options["model_version"] = "1.5"
-        provenance["checkpoint_revision"] = ("caller_supplied" if options.get("checkpoint_path")
-                                               else "4ca2275bae85014a19422e8c18fcf8f24c5c14e1")
+        revision = _immutable_revision(options.pop("checkpoint_revision", _CAUSILO_REVISION))
+        if options.get("checkpoint_path") is None and revision != _CAUSILO_REVISION:
+            raise ValueError("A nondefault Causilo revision requires explicit checkpoint_path.")
+        if options.get("checkpoint_path") is not None:
+            provenance.update(_verify_causilo(task, options["checkpoint_path"], revision))
+        provenance["checkpoint_revision"] = revision
         provenance["model_version"] = "1.5"
     options.setdefault("random_state", seed)
     if options["random_state"] != seed:
@@ -175,6 +316,14 @@ def prepare_attribution_backend(name, task, X_context, y_context, *,
     estimator = getattr(module, prefix + ("Classifier" if task == "classification" else "Regressor"))(
         device=device, **options)
     estimator.fit(features, labels)
+    if name == "causilo" and options.get("checkpoint_path") is None:
+        provenance.update(_verify_causilo(task, revision=revision))
+    provenance["effective_options"] = (estimator.get_params(deep=False)
+                                        if hasattr(estimator, "get_params")
+                                        else {"device": device, **options})
+    provenance["resolved_attributes"] = {
+        attr: getattr(estimator, attr) for attr in ("n_estimators_", "n_features_in_", "n_train_samples_")
+        if hasattr(estimator, attr)}
     predict = estimator.predict_proba if task == "classification" else estimator.predict
     return PreparedAttributionBackend(task, features.columns, predict,
                                       classes=getattr(estimator, "classes_", None),
@@ -229,6 +378,11 @@ def _prepare_kumo(task, features, labels, device, seed, options, provenance):
 
     provenance.update(checkpoint_revision="3c3e10bbdb590ace29e7026847f92db3c603096d",
                       checkpoint_tag="v1.0.1", regression_output=output,
-                      num_estimators=num_estimators)
+                      num_estimators=num_estimators,
+                      checkpoint_verification="package_pinned_tag_only_actual_file_hash_not_verified",
+                      effective_options={"task": task, "size": "large", "pretrained": True,
+                                         "device": device, **options,
+                                         "num_estimators": num_estimators,
+                                         "regression_output": output})
     return PreparedAttributionBackend(task, features.columns, predict,
                                       classes=classes, provenance=provenance)
