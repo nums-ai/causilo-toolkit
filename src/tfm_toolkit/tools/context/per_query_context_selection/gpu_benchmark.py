@@ -67,7 +67,9 @@ def run(args):
         raise ValueError("Regression labels must be finite.")
     backend = (ContextMean() if args.backend == "demo" else
                Causilo("regression", device=args.device, model_version="1.5",
-                       mode="light", random_state=args.seed, use_kv_cache=True))
+                       mode=args.model_mode, random_state=args.seed, use_kv_cache=True,
+                       checkpoint_path=args.checkpoint,
+                       reuse_model=args.reuse_model))
     policies = {"global": None, "fixed": FixedContext(args.k, seed=args.seed),
                 "numeric": NearestContext(args.k), "mixed": MixedFeatureContext(args.k)}
     output = Path(args.output)
@@ -130,6 +132,7 @@ def run(args):
               "git_dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=repository, text=True).strip()),
               "job_id": os.environ.get("SLURM_JOB_ID"), "hostname": platform.node(), "versions": versions,
               "device": device, "results": records}
+    result["checkpoint_sha256"] = digest(Path(args.checkpoint)) if args.checkpoint else None
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
 
@@ -141,6 +144,9 @@ def main():
     source.add_argument("--bundle")
     parser.add_argument("--backend", choices=("demo", "causilo"), default="causilo")
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--reuse-model", action="store_true", help="Reuse resident Causilo weights across context refits")
+    parser.add_argument("--checkpoint", help="Explicit approved regression checkpoint file; hash recorded")
+    parser.add_argument("--model-mode", choices=("light", "default"), default="light")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--k", type=int, default=64)
     parser.add_argument("--pool-rows", type=int, default=512)
