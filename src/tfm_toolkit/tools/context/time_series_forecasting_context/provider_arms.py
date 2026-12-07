@@ -153,7 +153,7 @@ class KumoTabularBackend:
         self.seed = seed
         self.model = KumoTabular(
             task="regression", size="large", pretrained=True, device=self.device,
-        )
+        ).eval()
 
     def prepare(self, X_context, y_context):
         quantile_predict = self.prepare_quantiles(X_context, y_context, (0.5,))
@@ -168,11 +168,11 @@ class KumoTabularBackend:
 
         # The vendor assigns q001 through q999 to the output columns.
         columns = [f"q{round(1000 * q):03}" for q in quantiles]
-        context = torch.as_tensor(X_context.to_numpy(dtype=np.float64), device=self.device)
-        labels = torch.as_tensor(y_context.to_numpy(dtype=np.float64)[:, None], device=self.device)
+        context = torch.as_tensor(X_context.to_numpy(dtype=np.float32), device=self.device)
+        labels = torch.as_tensor(y_context.to_numpy(dtype=np.float32)[:, None], device=self.device)
 
         def predict(X_query):
-            query = torch.as_tensor(X_query.to_numpy(dtype=np.float64), device=self.device)
+            query = torch.as_tensor(X_query.to_numpy(dtype=np.float32), device=self.device)
             generator = torch.Generator(device=self.device).manual_seed(self.seed)
             with torch.inference_mode(), torch.amp.autocast(
                 self.device.type, torch.float16, enabled=self.device.type == "cuda",
