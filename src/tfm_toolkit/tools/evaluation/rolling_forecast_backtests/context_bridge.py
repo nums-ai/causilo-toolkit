@@ -43,16 +43,18 @@ class ForecastContextAdapter:
         history = inputs.history
         if not history or history[-1].timestamp != inputs.origin:
             raise ValueError("Origin must be the last observed target timestamp.")
-        if [o.timestamp for o in history] != sorted({o.timestamp for o in history}):
+        history_times = np.fromiter((o.timestamp for o in history), dtype=np.int64, count=len(history))
+        if np.any(history_times[1:] <= history_times[:-1]):
             raise ValueError("History timestamps must be unique and increasing.")
         origin = pd.Period(ordinal=inputs.origin, freq=self.period_frequency)
-        expected_periods = tuple(origin + i for i in range(1, len(inputs.timestamps) + 1))
-        if inputs.timestamps != tuple(int(t.ordinal) for t in expected_periods):
+        expected_periods = pd.period_range(origin + 1, periods=len(inputs.timestamps), freq=origin.freq)
+        if inputs.timestamps != tuple(int(t) for t in expected_periods.asi8):
             raise ValueError("Requested timestamps must be the complete consecutive forecast horizon.")
-        periods = tuple(pd.Period(ordinal=o.timestamp, freq=self.period_frequency) for o in history)
-        if periods != tuple(periods[0] + i for i in range(len(periods))):
+        first = pd.Period(ordinal=history[0].timestamp, freq=self.period_frequency)
+        periods = pd.period_range(first, periods=len(history), freq=first.freq)
+        if not np.array_equal(history_times, periods.asi8):
             raise ValueError("Observed history must have the declared regular Period frequency.")
-        index = pd.DatetimeIndex([t.start_time for t in periods])
+        index = periods.to_timestamp()
         # Infer the Datetime offset from Period starts, rather than passing M/Q/W
         # directly: anchored period-end offsets would shift the generated keys.
         sample = pd.period_range(origin, periods=3).to_timestamp()
@@ -65,7 +67,7 @@ class ForecastContextAdapter:
         if not np.isfinite(values.to_numpy()).all():
             raise ValueError("Observed targets must be finite under the selected missing policy.")
         cutoff = origin.start_time
-        expected_dates = pd.DatetimeIndex([t.start_time for t in expected_periods])
+        expected_dates = expected_periods.to_timestamp()
         context = self.builder.build(values, cutoff=cutoff, horizon=len(expected_dates),
                                      freq=frequency, series_id=inputs.series_id)
         self._validate(context, inputs, index, cutoff, expected_dates)
