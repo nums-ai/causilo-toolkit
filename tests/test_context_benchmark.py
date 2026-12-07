@@ -4,13 +4,15 @@ from io import StringIO
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
-from tfm_toolkit.tools.context.per_query_context_selection.gpu_benchmark import run
+from tfm_toolkit.tools.context.per_query_context_selection.gpu_benchmark import code_provenance, run
 from tfm_toolkit.tools.context.per_query_context_selection.rescore_pilot import rescore
 
 
@@ -23,6 +25,21 @@ class FrequencyFixture:
 
 @unittest.skipUnless(importlib.util.find_spec("sklearn"), "Optional benchmark scikit-learn dependency")
 class BenchmarkTests(unittest.TestCase):
+    def test_packed_source_requires_explicit_revision_and_hashes_actual_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "src/tfm_toolkit/tools/context/per_query_context_selection/gpu_benchmark.py"
+            source.parent.mkdir(parents=True)
+            source.write_text("# source fixture\n")
+            with patch("tfm_toolkit.tools.context.per_query_context_selection.gpu_benchmark.__file__", str(source)):
+                with self.assertRaisesRegex(ValueError, "code-revision"):
+                    code_provenance(SimpleNamespace(code_revision=None))
+                state = code_provenance(SimpleNamespace(code_revision="a" * 40))
+                self.assertEqual(state["git_commit"], "a" * 40)
+                self.assertIsNone(state["git_dirty"])
+                source.write_text("# changed fixture\n")
+                changed = code_provenance(SimpleNamespace(code_revision="a" * 40))
+                self.assertNotEqual(state["package_source_sha256"], changed["package_source_sha256"])
+
     def test_classification_requests_replay_to_official_scores(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "binary-fixture"

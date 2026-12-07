@@ -210,6 +210,10 @@ preparation for every single-query request. Predictions are saved in
 `predictions.csv`; `result.json` records RMSE, warmed single-query p95,
 batch-32 wall times, setup, versions, Git state, device and Slurm job ID.
 These are development measurements, not the official quality gate.
+Packed NUMS source and installed wheels may omit `.git`; pass the submission's
+frozen commit via `--code-revision`. The runner requires that revision before
+inference and hashes the actual imported package source tree. A checkout also
+records tracked changes and rejects a conflicting declared revision.
 
 Use `--task binary` or `--task multiclass` for a generated classification
 smoke and an explicit classifier checkpoint with `--checkpoint`. Bundles
@@ -385,6 +389,7 @@ or deployment has been performed.
 | 4536 / `e5f980886f204edeba132b309e34cbf2` | Failed 127:0, 15 seconds | Scheduler selected node-03; node-05 host-local checkout/runtime absent there. |
 | `5a559ccbea174a138423b36733524f03` | Rejected, no job | Frozen portable preview changed; a fresh preview was reviewed before the next request. |
 | 4552 / `65fd69aadb864884adcfbdf1c94992c3` | Failed 1:0, 42 seconds | Direct script launch let the tool's `selectors.py` shadow the Python standard-library module. Probe manifest now uses isolated Python mode (`-I`); a launch regression check covers this failure. No model inference attempted. |
+| 4561 / `57f3380afa464c2281ec9fe208d214b6` | Accepted, pending | Fixed portable CPU runtime probe at `1440dab`; sole outstanding job from this chat. |
 
 The successful smoke used installed Causilo 1.5.1 from source commit
 `5caa7c834fdd9ab3ceaf51d4bdb30d50b1b769f1`, torch 2.14.1 and the offline
@@ -402,6 +407,12 @@ has run yet. Attribution: Yeh, I. (1998),
 [Concrete Compressive Strength](https://doi.org/10.24432/C5PK67), UCI Machine
 Learning Repository, CC BY 4.0. No real-data per-row predictions or weights
 are distributed in this repository.
+
+Blood Transfusion official r0/f0 also exports successfully with both ordered
+hashes matching, original classes `No/Yes` encoded as `0/1`, and a Data Foundry
+inner plan of 398 fit / 100 validation rows. Attribution: Yeh, I. (2008),
+[Blood Transfusion Service Center](https://doi.org/10.24432/C5GS39), UCI Machine
+Learning Repository, CC BY 4.0. This is input/plan evidence, not model accuracy.
 
 The pinned split manifest SHA256 is
 `9d384edf87b010b02bd1317e30c2b88db378b9d8d73558256f5c651c5b855d84`.

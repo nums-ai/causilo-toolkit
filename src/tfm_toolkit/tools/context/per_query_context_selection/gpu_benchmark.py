@@ -11,8 +11,9 @@ import hashlib
 import json
 import os
 import platform
+import re
 import subprocess
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from time import perf_counter
 
@@ -29,6 +30,26 @@ from .inner_validation import choose_baseline, validate_folds
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def code_provenance(args):
+    package = Path(__file__).resolve().parents[3]
+    repository = package.parent.parent
+    declared = getattr(args, "code_revision", None)
+    if (repository / ".git").exists():
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
+        if declared is not None and declared != commit:
+            raise ValueError("Declared code revision differs from this checkout.")
+        status = subprocess.check_output(["git", "status", "--porcelain"], cwd=repository, text=True).splitlines()
+        diff_hash = hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD"], cwd=repository)).hexdigest()
+    else:
+        if declared is None or not re.fullmatch(r"[0-9a-f]{40}", declared):
+            raise ValueError("Packed source/wheel requires --code-revision with the frozen 40-character commit.")
+        commit, status, diff_hash = declared, None, None
+    files = {str(path.relative_to(package)): digest(path) for path in sorted(package.rglob("*.py"))}
+    return {"git_commit": commit, "git_dirty": bool(status) if status is not None else None,
+            "git_status": status, "tracked_diff_sha256": diff_hash,
+            "package_source_sha256": hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()}
 
 
 def load_split(args):
@@ -65,6 +86,7 @@ def synchronize(device):
 
 
 def run(args, *, backend_override=None):
+    code = code_provenance(args)
     train, test, metadata = load_split(args)
     task = metadata.get("task_type", "regression")
     if task not in ("regression", "binary", "multiclass") or (args.task is not None and args.task != task):
@@ -207,22 +229,22 @@ def run(args, *, backend_override=None):
     for i, value in enumerate(matched):
         predictions.append(request_record("matched_neighbor_knn", i, value, None))
     pd.DataFrame(predictions).to_csv(output / "predictions.csv", index=False)
-    versions = {p: version(p) for p in ("numpy", "pandas", "tfm-toolkit")}
+    versions = {p: version(p) for p in ("numpy", "pandas")}
+    try:
+        versions["tfm-toolkit"] = version("tfm-toolkit")
+    except PackageNotFoundError:
+        versions["tfm-toolkit"] = "source checkout; see git_commit and package_source_sha256"
     device = {"requested": args.device}
     if args.backend == "causilo":
         import torch
         versions.update({p: version(p) for p in ("causilo", "torch", "scikit-learn")})
         device.update({"name": torch.cuda.get_device_name(torch.device(args.device)) if args.device.startswith("cuda") else platform.processor()})
-    repository = Path(__file__).resolve().parents[5]
     result = {"schema_version": 2, "scope": f"{task}-pilot-not-Core2K-gate", "config": vars(args),
-              "split": metadata, "git_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip(),
-              "git_dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=repository, text=True).strip()),
+              "split": metadata, **code,
               "job_id": os.environ.get("SLURM_JOB_ID"), "hostname": platform.node(), "versions": versions,
               "device": device, "results": records}
     result["retrieval_checks"] = retrieval_checks
     result["baseline_selection"] = baseline_selection
-    result["git_status"] = subprocess.check_output(["git", "status", "--porcelain"], cwd=repository, text=True).splitlines()
-    result["tracked_diff_sha256"] = hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD"], cwd=repository)).hexdigest()
     result["checkpoint_sha256"] = digest(Path(args.checkpoint)) if args.checkpoint else None
     if args.checkpoint:
         model_config = Path(args.checkpoint).with_name("config.json")
@@ -238,6 +260,7 @@ def main():
     source.add_argument("--bundle")
     parser.add_argument("--backend", choices=("demo", "causilo"), default="causilo")
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--code-revision", help="Frozen source commit when running a packed source tree or wheel without .git")
     parser.add_argument("--task", choices=("regression", "binary", "multiclass"), help="Smoke task or explicit bundle task check")
     parser.add_argument("--reuse-model", action="store_true", help="Reuse resident Causilo weights across context refits")
     parser.add_argument("--checkpoint", help="Explicit approved task checkpoint file; hash recorded")
