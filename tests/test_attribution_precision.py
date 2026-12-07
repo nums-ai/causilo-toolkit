@@ -142,6 +142,36 @@ class PrecisionDiagnosticTests(unittest.TestCase):
             self.assertEqual(payload["measured_configurations"], 0)
             self.assertEqual(payload["status"], "incomplete_setup_or_time_budget")
 
+    def test_fixed_shape_can_conform_to_its_own_game_without_matching_native_singletons(self):
+        rows = pd.DataFrame({"x": np.arange(16, dtype=float)})
+        predict = lambda frame: frame.x + len(frame) * .001
+        native = rows.x.to_numpy() + .001
+        updates = []
+        result = diagnostic.padding_audit(predict, rows, native,
+                                           lambda progress: updates.append(len(progress["shapes"][0]["canonical"])))
+        self.assertTrue(result["distinct_from_original_singleton_dispatch"])
+        self.assertFalse(result["compatibility_or_latency_claim"])
+        for shape in result["shapes"]:
+            self.assertTrue(shape["own_game_within_tolerance"])
+            self.assertFalse(shape["delta_from_original_native_singleton"]["passed"])
+            self.assertEqual(shape["native_cost_including_all_padding"]["requests"], 18)
+            self.assertEqual(shape["native_cost_including_all_padding"]["scored_rows"], 18 * shape["native_batch_rows"])
+            self.assertEqual(len(shape["canonical"]), 16)
+            self.assertEqual(len(shape["canonical"][0]["all_native_values"]), shape["native_batch_rows"])
+            self.assertEqual(shape["duplicate_position_max_absolute_error"], 0.)
+        self.assertEqual(updates[0], 0)
+        self.assertEqual(updates[-1], 16)
+
+    def test_padding_audit_rejects_a_truly_query_coupled_function(self):
+        rows = pd.DataFrame({"x": np.arange(16, dtype=float)})
+        predict = lambda frame: frame.x + frame.x.mean()
+        result = diagnostic.padding_audit(predict, rows, rows.x.to_numpy() * 2)
+        for shape in result["shapes"]:
+            self.assertTrue(shape["delta_from_original_native_singleton"]["passed"])
+            self.assertFalse(shape["own_game_within_tolerance"])
+            self.assertFalse(shape["mixed_padded"]["passed"])
+            self.assertFalse(shape["reversed_padded_restored"]["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

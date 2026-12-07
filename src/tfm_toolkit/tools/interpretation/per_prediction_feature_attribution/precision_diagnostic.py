@@ -97,6 +97,73 @@ def parity_checks(predict, rows, save_progress=lambda result: None):
     return result
 
 
+def padding_audit(predict, rows, native_singleton, save_progress=lambda result: None):
+    """Test fixed-shape own games, separately from the native singleton game.
+
+    Each canonical prediction repeats one input N times and takes slot zero.
+    Mixed/reversed dispatches append their last real row to reach the same N.
+    These are new explicit dispatch modes: agreement here cannot establish
+    agreement with the original native one-row predictions or any speed claim.
+    """
+    if len(rows) != 16:
+        raise ValueError("The bounded padding audit requires exactly 16 mixed inputs.")
+    native_singleton = np.asarray(native_singleton, dtype=float)
+    if native_singleton.shape != (16,) or not np.isfinite(native_singleton).all():
+        raise ValueError("Expected the saved 16-value native singleton vector.")
+    result = {"scope": "fixed-native-shape padding own-game conformance only",
+              "distinct_from_original_singleton_dispatch": True,
+              "scalar_target": "same fixed scalar/class as the native diagnostic; no class rebinding",
+              "rtol": RTOL, "atol": ATOL, "compatibility_or_latency_claim": False,
+              "shapes": [{"native_batch_rows": n, "status": "not_run", "canonical": []}
+                         for n in (32, 256)]}
+    save_progress(result)
+    for shape in result["shapes"]:
+        n = shape["native_batch_rows"]
+        shape["status"] = "measuring_canonical_references"
+        references = []
+        for position in range(16):
+            start = perf_counter()
+            duplicate = rows.iloc[np.repeat(position, n)].reset_index(drop=True)
+            values, cost = score(predict, duplicate, n)
+            elapsed = (perf_counter() - start) * 1000
+            first = float(values[0])
+            references.append(first)
+            shape["canonical"].append({"position": position, "first_slot_value": first,
+                "all_native_values": values.tolist(), "native_cost": cost,
+                "dispatch_including_padding_ms": elapsed,
+                "duplicate_positions_within_tolerance": bool(np.isclose(values, first, rtol=RTOL, atol=ATOL).all()),
+                "duplicate_position_max_absolute_error": float(np.abs(values - first).max())})
+            save_progress(result)
+        shape["canonical_values"] = references
+        shape["padded_original_prediction_for_fixed_target"] = references[1]
+        shape["delta_from_original_native_singleton"] = comparison(references, native_singleton)
+        shape["status"] = "measuring_mixed_and_reversed_dispatch"
+        positions = np.r_[np.arange(16), np.repeat(15, n - 16)]
+        for label, inputs, restore in (("mixed_padded", rows, False),
+                                       ("reversed_padded_restored", rows.iloc[::-1].reset_index(drop=True), True)):
+            start = perf_counter()
+            padded = inputs.iloc[positions].reset_index(drop=True)
+            values, cost = score(predict, padded, n)
+            elapsed = (perf_counter() - start) * 1000
+            observed = values[:16][::-1] if restore else values[:16]
+            shape[label] = {**comparison(observed, references), "all_native_values": values.tolist(),
+                            "native_cost": cost, "dispatch_including_padding_ms": elapsed}
+            save_progress(result)
+        costs = [item["native_cost"] for item in shape["canonical"]]
+        costs += [shape[label]["native_cost"] for label in ("mixed_padded", "reversed_padded_restored")]
+        shape["native_cost_including_all_padding"] = {
+            "requests": sum(cost["requests"] for cost in costs),
+            "scored_rows": sum(cost["scored_rows"] for cost in costs)}
+        shape["duplicate_position_max_absolute_error"] = max(
+            item["duplicate_position_max_absolute_error"] for item in shape["canonical"])
+        shape["own_game_within_tolerance"] = (
+            all(item["duplicate_positions_within_tolerance"] for item in shape["canonical"])
+            and shape["mixed_padded"]["passed"] and shape["reversed_padded_restored"]["passed"])
+        shape["status"] = "completed"
+        save_progress(result)
+    return result
+
+
 def _optional_flag(owner, name):
     try:
         return getattr(owner, name)
@@ -205,6 +272,13 @@ def worker(args):
                 [measured["singleton_values"][1]], [payload["original_prediction"]])
             payload["all_checks_within_tolerance"] = (measured["all_checks_within_tolerance"]
                 and payload["original_prediction_check"]["passed"])
+            payload["native_parity_measurement_status"] = "completed"
+            if args.policy == "native" and args.cache == "on":
+                payload["phase"] = "fixed_native_shape_padding_own_game_audit"
+                def save_padding(result):
+                    payload["padding_dispatch_audit"] = result
+                    _save(path, payload)
+                padding_audit(scalar, rows, measured["singleton_values"], save_padding)
             payload["native_requests"], payload["native_scored_rows"] = prepared.requests, prepared.scored_rows
             payload["precision"]["after_predict"] = precision_snapshot(torch)
             payload["peak_cuda_bytes"] = torch.cuda.max_memory_allocated()
@@ -284,6 +358,12 @@ def main():
             record["phase"] = child.get("phase")
             record["measurement_status"] = child.get("status")
             record["all_checks_within_tolerance"] = child.get("all_checks_within_tolerance")
+            record["native_parity_measurement_status"] = child.get("native_parity_measurement_status")
+            if "padding_dispatch_audit" in child:
+                record["padding_own_game_checks"] = [{"native_batch_rows": item["native_batch_rows"],
+                    "status": item["status"], "own_game_within_tolerance": item.get("own_game_within_tolerance"),
+                    "delta_from_original_native_singleton": item.get("delta_from_original_native_singleton")}
+                    for item in child["padding_dispatch_audit"]["shapes"]]
             record["failure"] = child.get("failure")
         _save(path, payload)
     payload["status"] = ("completed" if all(c["status"] == "child_finished"
