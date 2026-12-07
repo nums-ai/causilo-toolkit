@@ -120,7 +120,7 @@ def runtime_metadata(args, identity):
         "seed": args.seed, "commit": revision, "job_id": os.getenv("SLURM_JOB_ID"),
         "model": identity, "batch_size": args.batch_size, "repeats": args.repeats,
         "data_revision": args.data_revision, "rows_per_horizon": args.rows_per_horizon,
-        "quantiles": list(QUANTILES),
+        "quantiles": list(QUANTILES), "warmup": "one_full_replay_before_timed_repeats",
     }
 
 
@@ -158,15 +158,20 @@ def run_configuration(route, groups, *, args, sync, output):
     """Replay fixed series groups in official origin order and stream forecasts."""
     times = []
     initial_batch = None
+    warmup_seconds = 0.0
     file = output / "forecasts.jsonl"
     temporary = file.with_suffix(".partial")
     with temporary.open("w") as stream:
         for batches in groups:
-            if initial_batch is None:
+            route.reset()
+            for batch in batches:
                 started = perf_counter()
-                route.forecast(batches[0])
+                route.forecast(batch)
                 sync()
-                initial_batch = perf_counter() - started
+                elapsed = perf_counter() - started
+                warmup_seconds += elapsed
+                if initial_batch is None:
+                    initial_batch = elapsed
             group_times, predictions = run_group(route, batches, repeats=args.repeats, sync=sync)
             times.extend(group_times)
             for keys, quantiles in predictions:
@@ -182,6 +187,7 @@ def run_configuration(route, groups, *, args, sync, output):
     temporary.replace(file)
     return {
         "first_batch_seconds": initial_batch,
+        "untimed_warmup_seconds": warmup_seconds,
         **timing_summary([elapsed for block in times for elapsed in block]),
         "warm_blocks_seconds": times,
     }
