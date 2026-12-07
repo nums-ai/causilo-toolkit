@@ -112,6 +112,10 @@ def make_backend(args, classification):
 
 
 def run(args, *, backend_override=None):
+    amortized_requests = getattr(args, "amortized_requests", 0)
+    if amortized_requests not in (0, 1000):
+        raise ValueError("Use zero (disabled) or exactly 1000 actual amortization requests.")
+    amortized_rows = []
     code = code_provenance(args)
     train, test, metadata = load_split(args)
     task = metadata.get("task_type", "regression")
@@ -131,14 +135,16 @@ def run(args, *, backend_override=None):
     backend = backend_override if backend_override is not None else make_backend(args, classification)
     policies = {"global": None, "fixed": FixedContext(args.k, seed=args.seed, classification=classification),
                 "numeric": NearestContext(min(args.k, len(train)), classification=classification),
-                "mixed": MixedFeatureContext(args.k, classification=classification)}
+                "mixed": MixedFeatureContext(args.k, classification=classification,
+                    embedding_columns=getattr(args, "embedding_columns", ()))}
     if getattr(args, "skip_numeric", False):
         del policies["numeric"]
     if args.include_leaf:
         policies["leaf"] = LeafContext(args.k, seed=args.seed, thread_count=1, classification=classification)
     if getattr(args, "include_hybrid", False):
         policies["hybrid"] = HybridContext(args.k, classification=classification, seed=args.seed,
-            fusion_weight=args.fusion_weight, thread_count=1)
+            fusion_weight=args.fusion_weight, thread_count=1,
+            embedding_columns=getattr(args, "embedding_columns", ()))
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
     records, predictions = {}, []
@@ -186,19 +192,21 @@ def run(args, *, backend_override=None):
         boundaries = plan.get("boundary_groups", {})
         for boundary in boundaries.values():
             validate_folds(len(train), folds, groups=boundary)
-        mixed_options = {"n_neighbors": args.k, "classification": classification}
+        mixed_options = {"n_neighbors": args.k, "classification": classification,
+                         "embedding_columns": getattr(args, "embedding_columns", ())}
         if tune:
             inner_options = dict(folds=folds,
                 score=lambda expected, prediction: score_predictions(expected, prediction, task=task, classes=classes)["error"],
                 regime=plan["regime"], groups=next(iter(boundaries.values()), None), times=plan.get("times"),
                 prediction_method="predict_proba" if classification else "predict")
             tuning["mixed"] = tune_mixed_weights(train, y_train, n_neighbors=args.k,
-                classification=classification, predictor_factory=make_predictor, **inner_options)
+                classification=classification, predictor_factory=make_predictor,
+                policy_options={"embedding_columns": getattr(args, "embedding_columns", ())}, **inner_options)
             mixed_options = tuning["mixed"]["selected_configuration"]
             policies["mixed"] = MixedFeatureContext(**mixed_options)
             if getattr(args, "include_hybrid", False):
                 modality_options = {k: mixed_options[k] for k in
-                    ("numeric_weight", "categorical_weight", "text_weight")}
+                    ("numeric_weight", "categorical_weight", "text_weight", "embedding_columns")}
                 tuning["hybrid"] = tune_fusion_weights(train, y_train, n_neighbors=args.k,
                     classification=classification, predictor_factory=make_predictor,
                     policy_options={**modality_options, "seed": args.seed, "thread_count": 1}, **inner_options)
@@ -269,6 +277,25 @@ def run(args, *, backend_override=None):
                          "peak_allocated_bytes": torch.cuda.max_memory_allocated(torch.device(args.device)) if args.device.startswith("cuda") else None,
                          "batch32_ms": batch_times, "requests": len(test),
                          "context_rows": len(train) if policy is None else min(args.k, len(train))}
+        if amortized_requests:
+            # Separate actual requests; repeating small held-out folds changes no
+            # quality weighting and is explicit in the saved timing artifact.
+            synchronize(args.device)
+            amortized_start = perf_counter()
+            for request in range(amortized_requests):
+                query = request % len(test)
+                synchronize(args.device)
+                start = perf_counter()
+                predict(predictor, test.iloc[query:query + 1])
+                synchronize(args.device)
+                amortized_rows.append({"arm": name, "request_position": request,
+                    "query_position": query, "latency_ms": (perf_counter() - start) * 1000})
+            wall_ms = (perf_counter() - amortized_start) * 1000
+            records[name]["actual_amortization"] = {"requests": amortized_requests,
+                "query_order": "cyclic official test order; no additional quality weight",
+                "wall_ms": wall_ms, "setup_plus_warmup_plus_requests_ms": setup_ms + warmup_ms + wall_ms,
+                "amortized_ms_per_request": (setup_ms + warmup_ms + wall_ms) / amortized_requests}
+            pd.DataFrame(amortized_rows).to_csv(output / "amortization-requests.csv", index=False)
         pd.DataFrame(predictions).to_csv(output / "predictions.csv", index=False)
     # CPU matched-neighbor control includes retrieval, assembly and reduction.
     start = perf_counter()
@@ -353,6 +380,8 @@ def main():
     parser.add_argument("--kumo-size", choices=("small", "medium", "large"), default="small")
     parser.add_argument("--regression-summary", choices=("mean", "median"), default="mean", help="Kumo quantile reduction")
     parser.add_argument("--tabpfn-fit-mode", choices=("fit_with_cache", "fit_preprocessors"), default="fit_with_cache")
+    parser.add_argument("--amortized-requests", type=int, choices=(0, 1000), default=0, help="Measure a separate actual 1000-request amortization run (use Pool for long runs)")
+    parser.add_argument("--embedding-columns", nargs="*", default=[], help="Provided numeric embedding feature columns, compared by cosine distance")
     parser.add_argument("--include-hybrid", action="store_true", help="Measure the unverified geometry/leaf RRF candidate")
     parser.add_argument("--fusion-weight", type=float, default=0.5, help="Prespecified mixed-rank weight; never tune on outer labels")
     parser.add_argument("--include-leaf", action="store_true", help="Also measure the pinned CatBoost leaf selector")

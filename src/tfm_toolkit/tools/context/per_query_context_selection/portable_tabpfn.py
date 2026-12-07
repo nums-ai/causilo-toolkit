@@ -70,8 +70,14 @@ def main():
     if not invoke("setup", ["/usr/local/bin/uv", "pip", "install", "--python", python,
         "--target", str(overlay), "--no-deps", str(wheel)]):
         sys.exit("Private SDK setup failed")
+    if not invoke("dependency-setup", ["/usr/local/bin/uv", "pip", "install", "--python", python,
+        "--target", str(overlay), "--no-deps", "--require-hashes",
+        "-r", str(Path(__file__).with_name("tabpfn-overlay.lock"))]):
+        sys.exit("Pinned private settings dependencies failed")
+    receipt["dependency_lock_sha256"] = runtime.sha256(Path(__file__).with_name("tabpfn-overlay.lock"))
+    save()
     # Fail fast with the actual import error before transferring weights.
-    if not invoke("imports", [python, "-c", "import tabpfn, torch; print(tabpfn.__version__, torch.__version__)"]):
+    if not invoke("imports", [python, "-c", "import importlib.metadata as m; print({p: next((d.version for d in m.distributions() if d.metadata[\"Name\"].lower().replace(\"_\",\"-\")==p), None) for p in (\"pydantic\",\"pydantic-settings\",\"skrub\",\"lightgbm\",\"einops\")}, flush=True); import tabpfn, torch; print(tabpfn.__version__, torch.__version__)"]):
         sys.exit("SDK dependency import failed")
     path = scratch / FILENAME
     runtime.download(f"https://huggingface.co/Prior-Labs/tabpfn_3_5/resolve/{REVISION}/{FILENAME}",

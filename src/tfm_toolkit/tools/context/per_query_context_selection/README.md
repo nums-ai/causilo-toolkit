@@ -598,3 +598,34 @@ restricted to the previously reviewed internal noncommercial research mode;
 it does not establish license applicability for every Core2K dataset. Any
 missing dependency or license/account check is retained as a failed phase,
 with no provider substitution. The path has not yet executed a real model.
+
+Kumo retry job **4584** (`6470da87c5e84f399e530558609e5612`, source
+`c7e13d1`) completed 0:0 in 120 seconds on H100 80GB. SDK 0.3.0 with a private
+no-deps overlay used the registered PyTorch 2.15.0 runtime; no extra dependency
+was needed. Both pinned small checkpoints executed. Generated data only:
+128 training rows, K64, 32 queries; eight estimators, batch one, resident refits,
+seed 42. Regression uses the declared approximate quantile mean.
+
+| Task | Global error / p95 ms | Fixed error / p95 ms | Mixed error / p95 ms |
+| --- | ---: | ---: | ---: |
+| Regression RMSE | 0.0518132 / 201.92 | 0.0532972 / 225.15 | 0.0559170 / 439.97 |
+| Binary 1-AUROC | 0 / 77.02 | 0 / 77.88 | 0 / 230.04 |
+
+Saved predictions reproduce both official error definitions and recorded p95
+on CPU. These generated diagnostics add zero official partitions and establish
+no large-pool or adoption gate. Binary zero error supplies no improvement claim.
+Full quantitative Kumo suite coverage remains unverified.
+
+TabPFN job 4588 (`d35a0a75b8a1492c9ee67bbffd03a63c`, source `a5d3730`)
+failed 1:0 after 49 seconds during SDK import: `pydantic_settings` was absent.
+No checkpoint download, inference, or license/account check occurred. The next
+private overlay adds pydantic-settings 2.16.4 and its exact hash-locked dependency
+closure (`tabpfn-overlay.lock`); shared runtime packages remain untouched.
+
+For provided embeddings, pass `--embedding-columns`; these columns use cosine
+distance and are excluded from numeric geometry. No embedding model is silently
+introduced. `--amortized-requests 1000` executes actual additional warmed
+requests, cycling the declared test order when necessary, and saves a separate
+`amortization-requests.csv`. Setup and warmup are included in amortized cost;
+repeated timing requests do not change official error weighting. This mode
+requires long-run Pool resources and has not yet supplied measured evidence.
