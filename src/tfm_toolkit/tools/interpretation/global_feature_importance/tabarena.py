@@ -22,6 +22,7 @@ from .tabarena_data import (
     load_manifest,
     load_task,
     official_indices,
+    select_shard,
 )
 
 SEED = 1729
@@ -412,7 +413,7 @@ def main():
         parser.error(f"Unknown TabArena task IDs: {sorted(set(args.task) - available)}")
     if args.task:
         splits = [split for split in splits if split.task_id in args.task]
-    splits = splits[args.shard :: args.shards]
+    splits = select_shard(splits, args.shard, args.shards)
     run(args, splits[: args.max_splits])
 
 

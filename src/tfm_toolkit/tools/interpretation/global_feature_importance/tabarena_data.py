@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import io
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.request import urlopen
@@ -61,6 +62,20 @@ def load_manifest(path: Path | None = None) -> list[OfficialSplit]:
     ):
         raise ValueError("The inventory must contain 816 distinct splits over 51 tasks.")
     return splits
+
+
+def select_shard(splits: list[OfficialSplit], shard: int, shards: int) -> list[OfficialSplit]:
+    """Balance fold counts while keeping all rows of each dataset on one worker."""
+    if not 0 <= shard < shards:
+        raise ValueError("shard must be between 0 and shards - 1.")
+    counts = Counter(split.task_id for split in splits)
+    load = [0] * shards
+    assignments = {}
+    for task_id in sorted(counts, key=lambda task_id: (-counts[task_id], task_id)):
+        worker = min(range(shards), key=load.__getitem__)
+        assignments[task_id] = worker
+        load[worker] += counts[task_id]
+    return [split for split in splits if assignments[split.task_id] == shard]
 
 
 def load_task(task_id: int):
