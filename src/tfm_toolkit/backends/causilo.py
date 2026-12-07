@@ -64,8 +64,8 @@ class Causilo:
                 lambda: estimator_class(**options), lambda model: model.fit(features, labels))
         if self.capture_provenance:
             from causilo.model_selection import checkpoint_files
-            source = estimator._engine.source
             def resolve():
+                source = estimator._engine.source
                 return capture('causilo', 'causilo', '1.5.1', checkpoint_files(source),
                 dict(task=self.task, options=self.model_options,
                      model_configuration=getattr(source, 'config', None),

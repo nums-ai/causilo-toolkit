@@ -7,9 +7,11 @@ from pathlib import Path
 import numpy as np
 
 
-def load_run(root):
+def _load_single(root):
     run = json.loads((root / 'run.json').read_text())
     rows = [json.loads(line) for line in (root / 'records.jsonl').read_text().splitlines()]
+    for row in rows:
+        row.setdefault('hardware_uuid', run.get('hardware', {}).get('uuid'))
     keys = [(r['pair'], r['repeat']) for r in rows]
     if len(set(keys)) != len(keys):
         raise ValueError('Duplicate pair/repeat records')
@@ -24,8 +26,42 @@ def load_run(root):
     scores = {pair: float(np.mean([good[pair, r]['nrmse'] for r in range(run['repeats'] + 1)]))
               for pair in complete}
     warm = [row['seconds'] for row in rows if row['pair'] in complete and row['phase'] == 'warm']
+    summary_path = root / 'summary.json'
+    validation = json.loads(summary_path.read_text()).get('provenance_validation', {}) if summary_path.exists() else {}
     return dict(run=run, rows=rows, keys=keys, good=good, complete=complete, scores=scores,
+                provenance_validated=validation.get('status') in {'ok','not_cached'},
                 warm_p95=float(np.quantile(warm, .95)) if warm else None)
+
+
+def load_run(root):
+    root = Path(root)
+    if (root / 'run.json').exists():
+        return _load_single(root)
+    paths = sorted(root.glob('shard-*/run.json'))
+    if not paths:
+        raise ValueError('No numeric run or shard manifests found')
+    parts = [_load_single(p.parent) for p in paths]
+    parts.sort(key=lambda p:p['run']['shard_index'])
+    reference = parts[0]['run']
+    count = reference['shard_count']
+    if len(parts) != count or [p['run']['shard_index'] for p in parts] != list(range(count)):
+        raise ValueError('Numeric shard manifests are missing or duplicated')
+    fixed = ['backend','manifest_sha256','repeats','seed','model_options','git_commit','shard_count']
+    if any(any(p['run'][key] != reference[key] for key in fixed) for p in parts):
+        raise ValueError('Numeric shards have inconsistent operating points')
+    rows = [row for part in parts for row in part['rows']]
+    keys = [key for part in parts for key in part['keys']]
+    if len(set(keys)) != len(keys):
+        raise ValueError('Numeric shards overlap')
+    good = {key:row for part in parts for key,row in part['good'].items()}
+    complete = set.union(*(p['complete'] for p in parts))
+    scores = {key:value for part in parts for key,value in part['scores'].items()}
+    warm = [row['seconds'] for row in rows if row['pair'] in complete and row['phase'] == 'warm']
+    run = dict(reference, requested_pairs=sum(p['run']['requested_pairs'] for p in parts), pilot=any(p['run']['pilot'] for p in parts),
+               hardware={'per_shard':[p['run'].get('hardware') for p in parts]})
+    return dict(run=run,rows=rows,keys=keys,good=good,complete=complete,scores=scores,
+                provenance_validated=all(p['provenance_validated'] for p in parts),
+                warm_p95=float(np.quantile(warm,.95)) if warm else None)
 
 
 def dataset_means(scores, pairs):
@@ -52,11 +88,14 @@ def compare(toolkit, comparators, *, resamples=2000):
         for pair in common for repeat in range(min(r['run']['repeats'] for r in runs) + 1))
     if not matched_inputs:
         raise ValueError('Numeric runs have different input/mask hashes')
-    identities = [r['run'].get('hardware', {}).get('uuid') for r in runs]
-    same_gpu = bool(identities[0] and len(set(identities)) == 1)
+    identities = [[r['good'][pair,repeat].get('hardware_uuid', r['run'].get('hardware',{}).get('uuid'))
+                   for r in runs] for pair in common
+                  for repeat in range(min(r['run']['repeats'] for r in runs)+1)]
+    same_gpu = bool(identities and all(ids[0] and len(set(ids)) == 1 for ids in identities))
     same_sequence = all(r['keys'] == toolkit['keys'] for r in comparators)
     expected_manifest_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
     same_manifest = all(r['run']['manifest_sha256'] == expected_manifest_hash for r in runs)
+    provenance_validated = all(r.get('provenance_validated',False) for r in runs)
     full = all(r['complete'] == expected and not r['run']['pilot'] for r in runs) and same_manifest
     enough_warm = all(r['run']['repeats'] >= 20 for r in runs)
     results = {}
@@ -93,10 +132,11 @@ def compare(toolkit, comparators, *, resamples=2000):
             ratios = ratios[np.isfinite(ratios)]
             confidence = dict(unit='dataset_paired', seed=0, resamples=resamples,
                               relative_nrmse_change_95_interval=np.quantile(ratios,[.025,.975]).tolist() if len(ratios) else None)
-    verified_quality = bool(full and quality_delta is not None and quality_delta <= .02)
+    verified_quality = bool(full and provenance_validated and quality_delta is not None and quality_delta <= .02)
     verified_latency = bool(verified_quality and same_gpu and same_sequence and enough_warm
                             and latency_delta is not None and latency_delta <= -.30)
     return dict(expected_pairs=len(expected), matched_pairs=len(common), full_coverage=full,
+                provenance_validated=provenance_validated,
                 same_physical_gpu=same_gpu, same_matrix_sequence=same_sequence,
                 at_least_20_warm_sweeps=enough_warm, methods=results,
                 strongest_fixed_numeric_comparator=strongest, fastest_quality_qualified_comparator=fastest,

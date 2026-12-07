@@ -40,6 +40,8 @@ def main():
     parser.add_argument('--no-weight-reuse', action='store_true')
     parser.add_argument('--no-provenance-cache', action='store_true', help='Instrumentation overhead control')
     parser.add_argument('--pilot-pairs', type=int, help='Explicit development subset; never full coverage')
+    parser.add_argument('--shard-count', type=int, default=1, help='Deterministic dataset shards')
+    parser.add_argument('--shard-index', type=int, default=0)
     args = parser.parse_args()
     if args.comparator and (args.external_source is None or args.checkpoint is None):
         parser.error('Comparators require --external-source and --checkpoint')
@@ -47,26 +49,34 @@ def main():
         parser.error('--checkpoint-root requires --backend causilo')
     if args.repeats < 1 or (args.pilot_pairs is not None and args.pilot_pairs < 1):
         parser.error('Repeats and pilot pairs must be positive')
+    if not 1 <= args.shard_count <= 8 or not 0 <= args.shard_index < args.shard_count:
+        parser.error('Require 1..8 shards and an index within that range')
     manifest_path = Path(__file__).with_name('missbench_manifest.json')
     manifest = json.loads(manifest_path.read_text())
-    pairs = [(d, p) for d in manifest['datasets'] for p in manifest['patterns']]
+    pairs = [(d, p) for i,d in enumerate(manifest['datasets']) if i % args.shard_count == args.shard_index
+             for p in manifest['patterns']]
     if args.pilot_pairs is not None:
         pairs = pairs[:args.pilot_pairs]
     args.output.mkdir(parents=True, exist_ok=False)
     revision = os.getenv('TFM_TOOLKIT_COMMIT') or subprocess.check_output(
         ['git', 'rev-parse', 'HEAD'], text=True).strip()
     method = args.comparator or args.backend
-    run = dict(backend=method, device=args.device, git_commit=revision,
+    run = dict(cpu_affinity=sorted(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else None,
+               backend=method, device=args.device, git_commit=revision,
                provenance_policy='per_prepare' if args.no_provenance_cache else 'fixed_profile_revalidated',
                job_id=os.getenv('SLURM_JOB_ID'), seed=0 if args.comparator else 42, iterations=1, numeric_empty_column_prior=0.0,
                model_options=(dict(comparator=args.comparator, seed=0) if args.comparator else
                               operating_point(args.backend, reuse_weights=not args.no_weight_reuse)),
                manifest_sha256=file_sha256(manifest_path), repeats=args.repeats,
                expected_pairs=462, requested_pairs=len(pairs), pilot=args.pilot_pairs is not None,
+               shard_count=args.shard_count, shard_index=args.shard_index,
                versions={p: importlib.metadata.version(p) for p in ['numpy', 'pandas'] +
                          (['torch'] if args.comparator else PACKAGES[args.backend])})
     if args.device.startswith('cuda'):
         import torch
+        torch.set_num_threads(int(os.getenv('OMP_NUM_THREADS','4')))
+        torch.set_num_interop_threads(1)
+        run['cpu_threads']=dict(intraop=torch.get_num_threads(),interop=torch.get_num_interop_threads())
         properties = torch.cuda.get_device_properties(torch.cuda.current_device())
         run['hardware'] = dict(name=properties.name, uuid=str(properties.uuid),
                                total_memory=properties.total_memory, cuda=torch.version.cuda)
@@ -93,6 +103,7 @@ def main():
                 key = dataset['name'] + '/' + pattern['code']
                 directory = args.data_root / 'openml' / dataset['name'] / (pattern['code'] + '_0.4')
                 record = dict(pair=key, openml_id=dataset['openml_id'], repeat=repeat,
+                              hardware_uuid=run.get('hardware', {}).get('uuid'),
                               phase='cold_sweep' if repeat == 0 else 'warm', status='failed')
                 try:
                     paths = [directory / name for name in ('missing.npy', 'true.npy')]
@@ -139,7 +150,7 @@ def main():
                 and all(r['scorable'] for r in v)}
     warm = [r['seconds'] for rows in complete.values() for r in rows if r['phase'] == 'warm']
     try:
-        validation = factory.validate_provenance() if factory is not None else dict(status='not_cached')
+        validation = factory.validate_provenance() if factory is not None else comparator.validate_provenance()
     except Exception as error:
         validation = dict(status='failed', error=str(error))
     report = dict(completed_pairs=len(complete), expected_pairs=462,

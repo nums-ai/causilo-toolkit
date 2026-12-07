@@ -68,17 +68,20 @@ class KumoTabular:
                 create_model, fit_model)
 
         if self.capture_provenance:
-            from huggingface_hub import try_to_load_from_cache
-            file = 'classifier.pt' if mapping else 'regressor.pt'
-            weight = try_to_load_from_cache('nvidia/Kumo-Tabular', f'{self.size}/{file}', revision='v1.0.1')
-            config = try_to_load_from_cache('nvidia/Kumo-Tabular', 'config.json', revision='v1.0.1')
-            if not isinstance(weight, str):
-                raise ValueError('Cannot resolve the Kumo checkpoint actually used from its pinned cache')
-            self.provenance_ = capture('structured-data-models', 'sdm', '0.3.0',
-                [weight] + ([config] if isinstance(config, str) else []),
-                dict(task=self.task, device=self.device, size=self.size, n_estimators=self.n_estimators,
-                     random_state=self.random_state, point_estimate='mean_q001_to_q999' if not mapping else 'argmax',
-                     checkpoint_revision='v1.0.1', recipe='default_v0.3.0_max500_columns_per_estimator'))
+            def resolve():
+                from huggingface_hub import try_to_load_from_cache
+                file = 'classifier.pt' if self.task == 'classification' else 'regressor.pt'
+                weight = try_to_load_from_cache('nvidia/Kumo-Tabular', f'{self.size}/{file}', revision='v1.0.1')
+                config = try_to_load_from_cache('nvidia/Kumo-Tabular', 'config.json', revision='v1.0.1')
+                if not isinstance(weight, str):
+                    raise ValueError('Cannot resolve the Kumo checkpoint actually used from its pinned cache')
+                return capture('structured-data-models', 'sdm', '0.3.0',
+                    [weight] + ([config] if isinstance(config, str) else []),
+                    dict(task=self.task, device=self.device, size=self.size, n_estimators=self.n_estimators,
+                         random_state=self.random_state, point_estimate='mean_q001_to_q999' if self.task == 'regression' else 'argmax',
+                         checkpoint_revision='v1.0.1', recipe='default_v0.3.0_max500_columns_per_estimator'))
+            self.provenance_ = (resolve() if self.session is None or not self.session.cache_provenance else
+                self.session.record_provenance(('kumo', self.task), resolve))
 
         def read_output(model, X_query):
             output = model.predict(table(X_query))

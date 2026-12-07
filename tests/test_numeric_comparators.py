@@ -99,3 +99,54 @@ class NumericComparatorContracts(unittest.TestCase):
             np.save(predictions/'prediction-0.npy',bad)
             with self.assertRaisesRegex(ValueError,'observed preservation'):
                 evaluate(root/'data',run,'EgyptianSkulls/MCAR')
+
+    def test_disjoint_shards_match_physical_devices_per_pair(self):
+        import json
+        from pathlib import Path
+        import tempfile
+        from tfm_toolkit.tools.data.missing_value_imputation.numeric_report import load_run,compare
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            methods=('causilo','tabimpute','matrixformer_plus')
+            for method in methods:
+                for rank,name in enumerate(('EgyptianSkulls','humans_numeric')):
+                    folder=root/method/f'shard-{rank}';folder.mkdir(parents=True)
+                    run=dict(backend=method,repeats=1,pilot=True,manifest_sha256='fixture',seed=0,
+                             model_options={},git_commit='fixture',shard_count=2,shard_index=rank,
+                             requested_pairs=1,hardware={'uuid':f'gpu-{rank}'})
+                    rows=[dict(pair=name+'/MCAR',repeat=r,phase='warm' if r else 'cold_sweep',
+                               status='ok',scorable=True,observed_preserved=True,all_supported_filled=True,
+                               nrmse=1.,seconds=.1,input_sha256={'missing.npy':name,'true.npy':name}) for r in range(2)]
+                    (folder/'run.json').write_text(json.dumps(run))
+                    (folder/'records.jsonl').write_text(''.join(json.dumps(row)+'\n' for row in rows))
+                    (folder/'summary.json').write_text(json.dumps({'provenance_validation':{'status':'ok'}}))
+            loaded=[load_run(root/method) for method in methods]
+            report=compare(loaded[0],loaded[1:],resamples=10)
+            self.assertTrue(report['same_physical_gpu'])
+            self.assertTrue(report['same_matrix_sequence'])
+            self.assertEqual(report['matched_pairs'],2)
+            self.assertFalse(report['full_coverage'])
+            self.assertEqual(loaded[0]['run']['requested_pairs'],2)
+            loaded[1]['good']['humans_numeric/MCAR',1]['hardware_uuid']='wrong-device'
+            self.assertFalse(compare(loaded[0],loaded[1:],resamples=10)['same_physical_gpu'])
+            (root/'causilo'/'shard-1').rename(root/'causilo'/'missing-1')
+            with self.assertRaisesRegex(ValueError,'missing or duplicated'):
+                load_run(root/'causilo')
+
+    def test_pool_worker_owns_one_device_and_keeps_methods_serial(self):
+        from argparse import Namespace
+        from pathlib import Path
+        from tfm_toolkit.tools.data.missing_value_imputation.numeric_pool import worker_commands,METHODS
+        args=Namespace(output=Path('/out'),data_root=Path('/data'),original_source=Path('/original'),
+                       plus_source=Path('/plus'),checkpoint_root=Path('/causilo'),bundle=Path('/bundle'),
+                       repeats=20,shards=8,pilot_pairs=None,cpu_core_sets=[list(range(i*4,i*4+4)) for i in range(8)])
+        commands=worker_commands(args,3,'GPU-specific')
+        self.assertEqual(tuple(m for m,c,e in commands),METHODS)
+        for method,command,environment in commands:
+            self.assertEqual(environment['CUDA_VISIBLE_DEVICES'],'GPU-specific')
+            self.assertEqual(environment['OMP_NUM_THREADS'],'4')
+            self.assertTrue(command[1].endswith('numeric_worker.py'))
+            self.assertEqual(command[command.index('--cpu-cores')+1],'12,13,14,15')
+            self.assertEqual(command[command.index('--shard-index')+1],'3')
+            self.assertIn('/'+method+'/shard-3', ' '.join(command))
+        self.assertTrue(commands[-1][2]['PYTHONPATH'].startswith('/plus/mcpfn/src:'))

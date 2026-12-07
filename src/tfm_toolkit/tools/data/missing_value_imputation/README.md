@@ -471,3 +471,62 @@ discrepancy is unresolved and must not be presented as a clean job success.
 No job from this chat remains outstanding at this checkpoint. Complete evaluation
 and an efficiency improvement remain required. The verified checkpoint is saved
 in the Notion source item; the implementation remains a draft and the Goal active.
+
+### Full numeric Pool workflow
+
+The [Pool manifest](nums-numeric.yaml) and [launcher](pool-numeric.sh) run the
+full 462-pair matrix for Causilo, Kumo Tabular, original TabImpute and
+MatrixFormer+. TabPFN 3.5 remains a separate authenticated-access preflight.
+[Preparation](prepare_numeric.py) calls the clean pinned upstream downloader
+and mask generator, verifies dataset IDs/patterns, and saves exact data versions,
+licenses, metadata/source/input hashes and runtime versions. It uses eight
+independent CPU preparation workers with four numerical threads each. Data and
+predictions remain private retained inputs; publish aggregate metrics and
+provenance only.
+
+NUMS Pool reserves one whole eight-GPU node. The published profile supplies
+108 CPUs/1738.3 GiB on VESSL or 124 CPUs/1536 GiB on Nebius. The workload uses
+eight device owners, each bound to four disjoint CPU IDs before numerical-library
+imports, with intraop=4 and interop=1. An application timeout caps the entire
+workload at three hours; workspace allowance is 64 GiB. Each owner runs all four
+methods serially on its own physical GPU and deterministic dataset shard. Every
+dataset retains all 11 patterns and 20 warm sweeps. Sharded reports reject missing,
+duplicate or inconsistent shards and verify matching physical devices per pair;
+no pooled result substitutes for each backend's quantitative report.
+
+From a clean committed submission checkout with NUMS access:
+
+```sh
+TFM_SOURCE_COMMIT=$(git rev-parse HEAD)
+nums submit --target pool --gpus 8 \
+  --manifest src/tfm_toolkit/tools/data/missing_value_imputation/nums-numeric.yaml \
+  --dry-run -- env TFM_TOOLKIT_COMMIT="$TFM_SOURCE_COMMIT" timeout 10800 bash \
+  src/tfm_toolkit/tools/data/missing_value_imputation/pool-numeric.sh
+# Inspect exact source, image/input identities, site readiness and allocation.
+# Then submit the identical command with --dry-run removed and retain its Request ID.
+```
+
+The explicit commit environment argument records the submitted source even when
+NUMS's source archive omits `.git`. The committed manifest pins the prepared image
+and Causilo input version. Private scratch contains downloaded public runtimes and
+weights; retained output contains frozen data preparation, predictions, records,
+comparisons, dependency/installer versions and payload exit status. Setup failures
+and incomplete coverage are execution failures; a fully measured negative
+adoption result is preserved as such.
+
+### Fixed-profile provenance timing
+
+Causilo/Kumo sessions now capture context-independent code/weight/config identity
+once, then revalidate it after the sweep. Per-context fitting and inference remain
+inside timing. TabPFN context-dependent configurations retain their existing
+capture path. `--no-provenance-cache` selects per-prepare instrumentation as a
+mechanism control. Code/asset changes during a run invalidate the provenance gate.
+
+Studio job 4603 at `86d99dc` completed cleanly with payload exit 0. On the same
+EgyptianSkulls/MCAR input/GPU and 20 warm calls, Causilo p95 was 0.410597 s with
+per-prepare capture and 0.316022 s with fixed-profile capture (23.0% lower).
+Independent CPU reevaluation reproduced NRMSE 0.962414 and verified preservation
+and completion for all 21 batches in both runs. Post-run code/weight validation
+passed. This removes measurement overhead; it does not establish the full adoption
+latency target. The batched public Causilo API still executes neural passes
+sequentially, so merely switching to it is not a demonstrated speedup.

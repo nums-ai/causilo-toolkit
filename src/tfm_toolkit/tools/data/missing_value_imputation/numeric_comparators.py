@@ -53,12 +53,14 @@ class NumericComparator:
             observed_export_policy='restore_original_observed_cells',
             weights_revision='53c062ee6f9376bf8f346fb3cf0d2231392f8872')]
         self.model = None
+        self._identity_files = {}
         self.fallback_columns_ = []
 
     def _verified_file(self, path, key):
         actual = digest(path)
         if actual != CHECKPOINTS[key]:
             raise ValueError(f'Pinned checkpoint digest differs: {key}')
+        self._identity_files[Path(path)] = actual
         self.provenance_[0]['checkpoint_files'].append(dict(name=key, sha256=actual))
         return str(path)
 
@@ -83,6 +85,7 @@ class NumericComparator:
             config_path = folder / 'config.json'
             if digest(config_path) != CONFIGS[name]:
                 raise ValueError(f'Pinned comparator config digest differs: {name}')
+            self._identity_files[config_path] = CONFIGS[name]
             config = json.loads(config_path.read_text())['model']
             self.provenance_[0].setdefault('config_files', []).append(
                 dict(name=name, sha256=digest(config_path), model=config))
@@ -92,6 +95,17 @@ class NumericComparator:
                 model_family='new_stable', precision_mode='amp_bfloat16', prediction_stat='mean',
                 max_num_rows=None, max_num_cols=None, max_num_chunks=1, verbose=False))
         return TwoExpertRouter(*experts, policy='observed_blend', normalization='column')
+
+    def validate_provenance(self):
+        revision = subprocess.check_output(['git','-C',str(self.source),'rev-parse','HEAD'],text=True).strip()
+        dirty = subprocess.check_output(['git','-C',str(self.source),'status','--porcelain','--untracked-files=no'],text=True)
+        if revision != SOURCE_REVISIONS[self.method] or dirty:
+            raise ValueError('External comparator source changed during the run')
+        for path, expected in self._identity_files.items():
+            if digest(path) != expected:
+                raise ValueError('External comparator asset changed during the run')
+        return dict(status='ok' if self.model is not None else 'not_loaded',
+                    revalidated_files=len(self._identity_files))
 
     def fit_transform(self, frame):
         import torch
