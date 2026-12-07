@@ -18,7 +18,7 @@ from .downstream import evaluate_downstream
 from .masking import AuditMasker
 from .metrics import columnwise_nrmse
 from .mixed_data import sha256, index_sha256
-from .runtime import BACKENDS, PACKAGES, make_predictor, operating_point
+from .runtime import BACKENDS, PACKAGES, PredictorFactory, operating_point
 
 PATTERNS = ('mcar10', 'mcar30', 'mar30')
 METHODS = ('toolkit', 'median_mode', 'extensions', 'hyperimpute', 'native')
@@ -81,9 +81,9 @@ def check_preserved(original, completed):
         raise ValueError('Supported missing cells remain unfilled')
 
 
-def make_imputer(method, backend, device):
+def make_imputer(method, backend, device, predictor_factory):
     if method == 'toolkit':
-        return MissingValueImputer(lambda task: make_predictor(backend, task, device=device, capture_provenance=True))
+        return MissingValueImputer(predictor_factory)
     if method == 'median_mode':
         return MedianMode()
     if method == 'extensions':
@@ -94,7 +94,9 @@ def make_imputer(method, backend, device):
 
 
 def run_pair(entry, metadata, X_train, X_test, y_train, y_test, *, pattern, methods,
-             backend, device, repeats, output):
+             backend, device, repeats, output, predictor_factory=None):
+    if predictor_factory is None:
+        predictor_factory = PredictorFactory(backend, device=device, capture_provenance=True)
     if device.startswith('cuda'):
         import torch
     masker = AuditMasker(pattern).fit(X_train)
@@ -130,7 +132,7 @@ def run_pair(entry, metadata, X_train, X_test, y_train, y_test, *, pattern, meth
                     if device.startswith('cuda'):
                         torch.cuda.reset_peak_memory_stats()
                     start = time.perf_counter()
-                    imputer = make_imputer(method, backend, device)
+                    imputer = make_imputer(method, backend, device, predictor_factory)
                     completed_train = imputer.fit_transform(train)
                     completed_test = imputer.transform(test)
                     synchronize()
@@ -152,7 +154,7 @@ def run_pair(entry, metadata, X_train, X_test, y_train, y_test, *, pattern, meth
                 completed_train.to_parquet(directory / 'completed_train.parquet')
                 completed_test.to_parquet(directory / 'completed_test.parquet')
             task = 'regression' if entry['problem_type'] == 'regression' else 'classification'
-            adapter = make_predictor(backend, task, device=device, capture_provenance=True).backend
+            adapter = predictor_factory(task).backend
             synchronize()
             start = time.perf_counter()
             loss, predictions, score_metadata = evaluate_downstream(
@@ -267,6 +269,7 @@ def main():
                          ['numpy', 'pandas', 'autogluon.core', 'pyarrow'] + PACKAGES[args.backend] +
                          (['tabpfn-extensions', 'tabpfn'] if 'extensions' in args.methods else [])})
     (args.output / 'run.json').write_text(json.dumps(run, indent=2) + '\n')
+    predictor_factory = PredictorFactory(args.backend, device=args.device, capture_provenance=True)
     with (args.output / 'records.jsonl').open('w') as stream:
         for entry in entries:
             try:
@@ -277,7 +280,7 @@ def main():
                         records = run_pair(entry, metadata, X_train, X_test, y_train, y_test,
                                            pattern=pattern, methods=args.methods, backend=args.backend,
                                            device=args.device, repeats=args.repeats,
-                                           output=args.output / str(entry['task_id']) / pattern)
+                                           output=args.output / str(entry['task_id']) / pattern, predictor_factory=predictor_factory)
                     except Exception as error:
                         records = [dict(task_id=entry['task_id'], pattern=pattern, method=method,
                                         status='failed', error=str(error), error_type=type(error).__name__)
@@ -291,6 +294,7 @@ def main():
                         stream.write(json.dumps(dict(task_id=entry['task_id'], pattern=pattern, method=method,
                                                      status='failed', error=str(error), error_type=type(error).__name__)) + '\n')
                 stream.flush()
+    (args.output / 'session.json').write_text(json.dumps(predictor_factory.statistics(), indent=2) + '\n')
     print('Mixed audit records saved; run the paired report before making any adoption claim.')
 
 

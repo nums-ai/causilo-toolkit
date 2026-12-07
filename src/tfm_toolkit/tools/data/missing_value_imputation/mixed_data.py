@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import importlib.metadata
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +20,17 @@ def sha256(path):
 
 def index_sha256(index):
     return hashlib.sha256(pd.util.hash_pandas_object(index, index=False).to_numpy().tobytes()).hexdigest()
+
+
+def configure_openml_cache(cache):
+    cache = Path(cache).resolve()
+    cache.mkdir(parents=True, exist_ok=True)
+    # These must be set before OpenML's import-time config/log setup.
+    os.environ['OPENML_CACHE_DIR'] = str(cache)
+    os.environ['XDG_CONFIG_HOME'] = str(cache / 'config')
+    import openml
+    openml.config.set_root_cache_directory(cache)
+    return openml
 
 
 def load_official_task(entry):
@@ -72,8 +84,7 @@ def main():
     parser.add_argument('--cache', type=Path, required=True, help='Worker-local private OpenML cache')
     parser.add_argument('--task-id', type=int, action='append', help='Explicit pilot selection; otherwise all 34')
     args = parser.parse_args()
-    import openml
-    openml.config.set_cache_directory(str(args.cache.resolve()))
+    openml = configure_openml_cache(args.cache)
     source = Path(__file__).with_name('tabarena_manifest.json')
     manifest = json.loads(source.read_text())
     eligible = [t for t in manifest['tasks'] if t['eligible']]

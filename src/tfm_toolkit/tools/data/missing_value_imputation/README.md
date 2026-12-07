@@ -338,3 +338,33 @@ Parquet mixed runner completed toolkit/median/native control routes and correctl
 excluded HyperImpute. CPU-only check used one thread, a 30-CPU-second/8-GiB virtual
 memory cap, 1.42 seconds wall time and 193 MiB peak RSS. This is scorer and dataflow
 verification, not an actual TabArena task result.
+
+### Explicit weight-sharing sessions
+
+The current benchmark operating point uses `BackendSession` to retain one model
+per backend/task across a sweep. A prepared callback captures its copied training
+reference and restores that reference with the provider's public `fit` before use
+when another context has become active. Fitting and prediction share a lock;
+previously prepared callbacks remain correct after later fits. All context refits
+remain inside end-to-end timing. Causilo/Kumo reuse existing weights on repeated
+fit; TabPFN's per-context categorical positions are explicitly refreshed.
+`--no-weight-reuse` on numeric/synthetic runners selects the independent-estimator
+mechanism control. Session instance/refit counts are recorded. CPU contracts cover
+old-context restoration, input mutation, concurrent calls and option-profile
+mismatches; real-model parity/timing validation is still required before claiming
+an efficiency benefit.
+
+Studio official-data pilot job 4560 stopped before model inference because the
+worker lacked ensurepip. Retry 4563 successfully created the private uv environment,
+loaded the GPU/checkpoint setup and passed 32 CPU contracts, then exposed an OpenML
+0.15.1 cache API mismatch before any task was prepared. The loader now uses the
+pinned public root-cache setter and configures scratch/cache locations before
+OpenML import. Both failed jobs are terminal; neither contributes audit coverage.
+
+The Studio generator now clones the exact pushed commit inside the allocation;
+push the source before submission. It uses a private scratch environment, fixed
+runtime packages, a 15-minute one-GPU/32-GiB request and records the installer and
+resolved dependency versions. On workers without uv, it verifies the official
+uv 0.12.23 Linux release archive before extracting its binary into scratch.
+[uv release](https://github.com/astral-sh/uv/releases/tag/0.12.23) (MIT/Apache-2.0)
+is an external bootstrap dependency, not incorporated source.

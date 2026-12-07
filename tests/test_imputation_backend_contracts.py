@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from tfm_toolkit import Predictor
-from tfm_toolkit.backends import Causilo, KumoTabular, TabPFN
+from tfm_toolkit.backends import BackendSession, Causilo, KumoTabular, TabPFN
 
 
 class Tensor:
@@ -128,6 +128,65 @@ class AdapterTests(unittest.TestCase):
             prepared = Causilo('classification').prepare(X, y)
             self.assertEqual(prepared(X).tolist(), [1.5] * 3)
             self.assertEqual(prepared.predict_proba(X).columns.tolist(), [.5, 1.5])
+
+    def test_shared_session_restores_old_contexts_after_switches_and_input_mutation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import time
+        constructed = []
+        class Regressor:
+            def __init__(self, **kwargs):
+                constructed.append(self)
+            def fit(self, X, y):
+                self.value = float(y.mean())
+            def predict(self, X):
+                time.sleep(.001)
+                return [self.value] * len(X)
+        session = BackendSession()
+        X = pd.DataFrame({'x': [1., 2.]})
+        first_y, second_y = pd.Series([0., 2.]), pd.Series([8., 10.])
+        module = types.SimpleNamespace(CausiloRegressor=Regressor, CausiloClassifier=None)
+        with patch.dict(sys.modules, {'causilo': module}):
+            first = Causilo('regression', session=session).prepare(X, first_y)
+            second = Causilo('regression', session=session).prepare(X, second_y)
+            first_y.iloc[:] = 999.
+            second_y.iloc[:] = -999.
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                calls = [first, second] * 10
+                results = list(executor.map(lambda prepared: prepared(X).tolist(), calls))
+            for i, result in enumerate(results):
+                self.assertEqual(result, [1., 1.] if i % 2 == 0 else [9., 9.])
+            self.assertEqual(len(constructed), 1)
+            self.assertEqual(session.statistics()['model_instances'], 1)
+            with self.assertRaisesRegex(ValueError, 'fixed options'):
+                Causilo('regression', device='different', session=session).prepare(X, pd.Series([1., 2.]))
+            self.assertEqual(first(X).tolist(), [1., 1.])
+
+    def test_tabpfn_session_updates_each_context_categorical_positions(self):
+        class Estimator:
+            @classmethod
+            def create_default_for_version(cls, version, **options):
+                return cls()
+            def set_params(self, **options):
+                self.categories = options['categorical_features_indices']
+                return self
+            def fit(self, X, y):
+                expected = [i for i, d in enumerate(X.dtypes) if not pd.api.types.is_numeric_dtype(d)]
+                if self.categories != expected:
+                    raise AssertionError('Wrong context categorical positions')
+                self.value = y.mean()
+            def predict(self, X, **kwargs):
+                return [self.value] * len(X)
+        modules = {'tabpfn': types.SimpleNamespace(TabPFNClassifier=Estimator, TabPFNRegressor=Estimator),
+                   'tabpfn.constants': types.SimpleNamespace(ModelVersion=types.SimpleNamespace(V3_5='v3.5'))}
+        session = BackendSession()
+        first_X = pd.DataFrame({'cat': ['a', 'b'], 'x': [1., 2.]})
+        second_X = pd.DataFrame({'x': [1., 2.]})
+        with patch.dict(sys.modules, modules):
+            first = TabPFN('regression', session=session).prepare(first_X, pd.Series([0., 2.]))
+            second = TabPFN('regression', session=session).prepare(second_X, pd.Series([8., 10.]))
+            self.assertEqual(first(first_X).tolist(), [1., 1.])
+            self.assertEqual(second(second_X).tolist(), [9., 9.])
+        self.assertEqual(session.statistics()['model_instances'], 1)
 
 
 if __name__ == '__main__':

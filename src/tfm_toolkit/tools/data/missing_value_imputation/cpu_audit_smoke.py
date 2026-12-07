@@ -15,6 +15,7 @@ import pandas as pd
 from tfm_toolkit.backends.prepared import PreparedPrediction
 from .downstream import evaluate_downstream
 from .mixed_benchmark import run_pair
+from .mixed_data import configure_openml_cache
 
 
 class FixedProbabilityBackend:
@@ -37,6 +38,9 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
+    openml = configure_openml_cache(args.output / 'openml-cache')
+    if not Path(openml.config.get_cache_directory()).is_relative_to((args.output / 'openml-cache').resolve()):
+        raise ValueError('OpenML cache escaped the explicit scratch directory')
     expected_version = '1.6.4b20261109'
     if importlib.metadata.version('autogluon.core') != expected_version:
         raise ValueError('The official scorer smoke requires the exact declared AutoGluon core pin')
@@ -72,7 +76,7 @@ def main():
                   multiclass_log_loss=log_loss, rmse=rmse), records=records,
                   limits=dict(cpu_seconds=30, virtual_memory_bytes=8 * 1024**3, threads=1),
                   versions={p:importlib.metadata.version(p) for p in
-                            ['numpy', 'pandas', 'scipy', 'scikit-learn', 'autogluon.core', 'autogluon.common', 'autogluon.features', 'pyarrow']})
+                            ['numpy', 'pandas', 'scipy', 'scikit-learn', 'autogluon.core', 'autogluon.common', 'autogluon.features', 'pyarrow', 'openml']})
     (args.output / 'cpu-audit-smoke.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result['official_losses']))
 

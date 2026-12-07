@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from . import MissingValueImputer
-from .runtime import BACKENDS, PACKAGES, make_predictor, operating_point
+from .runtime import BACKENDS, PACKAGES, PredictorFactory, operating_point
 from .metrics import columnwise_nrmse
 
 
@@ -32,6 +32,7 @@ def main():
     parser.add_argument('--backend', choices=BACKENDS, required=True)
     parser.add_argument('--device', default='cpu')
     parser.add_argument('--repeats', type=int, default=20)
+    parser.add_argument('--no-weight-reuse', action='store_true')
     parser.add_argument('--pilot-pairs', type=int, help='Explicit development subset; never full coverage')
     args = parser.parse_args()
     if args.repeats < 1 or (args.pilot_pairs is not None and args.pilot_pairs < 1):
@@ -46,14 +47,14 @@ def main():
         ['git', 'rev-parse', 'HEAD'], text=True).strip()
     run = dict(backend=args.backend, device=args.device, git_commit=revision,
                job_id=os.getenv('SLURM_JOB_ID'), seed=42, iterations=1,
-               model_options=operating_point(args.backend),
+               model_options=operating_point(args.backend, reuse_weights=not args.no_weight_reuse),
                manifest_sha256=file_sha256(manifest_path), repeats=args.repeats,
                expected_pairs=462, requested_pairs=len(pairs), pilot=args.pilot_pairs is not None,
                versions={p: importlib.metadata.version(p) for p in ['numpy', 'pandas'] +
                          PACKAGES[args.backend]})
     (args.output / 'run.json').write_text(json.dumps(run, indent=2) + '\n')
-    def factory(task):
-        return make_predictor(args.backend, task, device=args.device, capture_provenance=True)
+    factory = PredictorFactory(args.backend, device=args.device, capture_provenance=True,
+                               reuse_weights=not args.no_weight_reuse)
     def synchronize():
         if args.device.startswith('cuda'):
             import torch
@@ -106,7 +107,7 @@ def main():
     complete = {k:v for k,v in completed.items() if len(v) == args.repeats + 1
                 and all(r['scorable'] for r in v)}
     warm = [r['seconds'] for rows in complete.values() for r in rows if r['phase'] == 'warm']
-    report = dict(completed_pairs=len(complete), expected_pairs=462,
+    report = dict(completed_pairs=len(complete), expected_pairs=462, model_session=factory.statistics(),
                   full_coverage=len(complete) == 462 and args.pilot_pairs is None,
                   warm_p95_seconds=float(np.quantile(warm, .95)) if warm else None,
                   comparator_quality_delta=None, comparator_latency_delta=None,

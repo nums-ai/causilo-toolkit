@@ -6,7 +6,7 @@ from typing import Any, Literal
 import pandas as pd
 from .prepared import PreparedPrediction
 from .provenance import capture
-from .class_labels import encode_fractional_classes, decode_classes
+from .class_labels import encode_class_labels, decode_classes
 
 
 class Causilo:
@@ -14,10 +14,11 @@ class Causilo:
 
     def __init__(
         self, task: Literal["classification", "regression"], *,
-        capture_provenance: bool = False, **model_options: Any
+        capture_provenance: bool = False, session=None, **model_options: Any
     ) -> None:
         if task not in ("classification", "regression"):
             raise ValueError("Causilo task must be 'classification' or 'regression'.")
+        self.session = session
         self.capture_provenance = capture_provenance
         self.task = task
         self.model_options = model_options
@@ -43,10 +44,17 @@ class Causilo:
         estimator_class = (
             CausiloClassifier if self.task == "classification" else CausiloRegressor
         )
-        estimator = estimator_class(**self.model_options)
-        fit_labels, class_map = (encode_fractional_classes(y_context) if self.task == 'classification'
+        fit_labels, class_map = (encode_class_labels(y_context) if self.task == 'classification'
                                  else (y_context, None))
-        estimator.fit(X_context, fit_labels)
+        if self.session is None:
+            estimator = estimator_class(**self.model_options)
+            estimator.fit(X_context, fit_labels)
+            invoke = lambda operation: operation(estimator)
+        else:
+            features, labels = X_context.copy(deep=True), fit_labels.copy(deep=True)
+            estimator, invoke = self.session.prepare(
+                ('causilo', self.task), self.model_options,
+                lambda: estimator_class(**self.model_options), lambda model: model.fit(features, labels))
         if self.capture_provenance:
             from causilo.model_selection import checkpoint_files
             source = estimator._engine.source
@@ -56,10 +64,10 @@ class Causilo:
                      source_revision=getattr(source, 'revision', None)))
 
         def predict(X_query: pd.DataFrame) -> pd.Series:
-            return pd.Series(decode_classes(estimator.predict(X_query), class_map), index=X_query.index, name="prediction")
+            return pd.Series(decode_classes(invoke(lambda model: model.predict(X_query)), class_map), index=X_query.index, name="prediction")
 
         def probabilities(X_query):
-            return pd.DataFrame(estimator.predict_proba(X_query), index=X_query.index,
-                                columns=decode_classes(estimator.classes_, class_map))
+            return invoke(lambda model: pd.DataFrame(model.predict_proba(X_query), index=X_query.index,
+                                columns=decode_classes(model.classes_, class_map)))
 
         return PreparedPrediction(predict, probabilities=probabilities if self.task == 'classification' else None)

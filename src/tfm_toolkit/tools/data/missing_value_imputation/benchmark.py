@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from . import MissingValueImputer
-from .runtime import BACKENDS, PACKAGES, make_predictor, operating_point
+from .runtime import BACKENDS, PACKAGES, PredictorFactory, operating_point
 
 
 def main():
@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--backend', choices=BACKENDS, default='demo')
     parser.add_argument('--device', default='cpu')
     parser.add_argument('--checkpoint-root', type=Path)
+    parser.add_argument('--no-weight-reuse', action='store_true', help='Independent-model mechanism control')
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
@@ -31,8 +32,8 @@ def main():
     train_mask = rng.random(train.shape) < .3
     query_mask = rng.random(query.shape) < .3
     masked_train, masked_query = train.mask(train_mask), query.mask(query_mask)
-    def factory(task):
-        return make_predictor(args.backend, task, device=args.device, checkpoint_root=args.checkpoint_root, capture_provenance=True)
+    factory = PredictorFactory(args.backend, device=args.device, checkpoint_root=args.checkpoint_root,
+                               capture_provenance=True, reuse_weights=not args.no_weight_reuse)
     times, outputs = [], []
     for _ in range(args.repeats + 1):
         start = time.perf_counter()
@@ -52,7 +53,8 @@ def main():
     result = dict(track='synthetic_smoke_only', seed=42, backend=args.backend,
                   device=args.device, job_id=os.getenv('SLURM_JOB_ID'),
                   nums_job_id=os.getenv('NUMS_JOB_ID'), checkpoint_root=str(args.checkpoint_root),
-                  model_options=operating_point(args.backend),
+                  model_options=operating_point(args.backend, reuse_weights=not args.no_weight_reuse),
+                  model_session=factory.statistics(),
                   git_commit=(os.getenv('TFM_TOOLKIT_COMMIT') or
                               subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()),
                   python=platform.python_version(), versions={p: importlib.metadata.version(p)

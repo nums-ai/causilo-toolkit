@@ -6,6 +6,7 @@ from typing import Protocol
 import pandas as pd
 
 from .causilo import Causilo
+from .session import BackendSession
 from .kumo import KumoTabular
 from .tabpfn import TabPFN
 
@@ -20,4 +21,4 @@ class Backend(Protocol):
         ...
 
 
-__all__ = ["Backend", "Causilo", "KumoTabular", "TabPFN"]
+__all__ = ["Backend", "BackendSession", "Causilo", "KumoTabular", "TabPFN"]

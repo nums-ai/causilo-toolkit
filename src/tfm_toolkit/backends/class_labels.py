@@ -1,14 +1,16 @@
-"""Preserve categorical floating labels across sklearn-style target validation."""
+"""Preserve categorical labels across sklearn-style target validation."""
 import numpy as np
 import pandas as pd
 
 
-def encode_fractional_classes(labels):
-    values = labels.to_numpy()
-    if np.issubdtype(values.dtype, np.floating) and not np.equal(values, np.floor(values)).all():
-        codes, classes = pd.factorize(labels, sort=True)
-        return pd.Series(codes, index=labels.index, name=labels.name), tuple(classes)
-    return labels, None
+def encode_class_labels(labels):
+    # Factorize observed values, not categorical metadata/order. This also
+    # supports fractional and mixed-type categorical labels that sklearn's
+    # target validator would otherwise treat as continuous/unknown.
+    codes, classes = pd.factorize(labels.astype(object), sort=True)
+    if (codes < 0).any():
+        raise ValueError('Classification labels must be observed.')
+    return pd.Series(codes, index=labels.index, name=labels.name), tuple(classes)
 
 
 def decode_classes(values, classes):
