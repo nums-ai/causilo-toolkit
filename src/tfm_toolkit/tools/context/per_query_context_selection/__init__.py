@@ -8,7 +8,9 @@ import pandas as pd
 
 from ....prediction import SelectContext
 
-__all__ = ["NearestContext"]
+from .selectors import FixedContext, MixedFeatureContext
+
+__all__ = ["NearestContext", "FixedContext", "MixedFeatureContext"]
 
 
 class NearestContext:
