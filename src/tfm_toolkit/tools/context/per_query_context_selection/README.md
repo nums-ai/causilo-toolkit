@@ -151,4 +151,5 @@ python -m unittest discover -s tests
 ```
 
 The walkthrough replays prescribed calls using the offline mean backend.
-A paired LLM evaluation against the existing Python interface is pending.
+The [paired LLM pilot](../../../../../evaluations/context_selection/README.md)
+records actual calls, responses and final answers for both interfaces.
