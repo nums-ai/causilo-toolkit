@@ -1,0 +1,8 @@
+version: 2
+workspace: /workspace
+results: /results
+environment: ts-eval-runtime:v1
+caches:
+  - id: causilo-1-5-checkpoints:v1
+    target: /inputs/model
+command: [timeout, 900, bash, src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/studio/run-smoke.sh]
