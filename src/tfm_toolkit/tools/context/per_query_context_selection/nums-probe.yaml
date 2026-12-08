@@ -1,0 +1,10 @@
+version: 2
+workspace: /workspace
+results: /results
+environment: tabular-eval-runtime:v1
+command:
+  - /usr/bin/timeout
+  - '120'
+  - /opt/tabular-eval/runtime/controller/bin/python
+  - -I
+  - /workspace/src/tfm_toolkit/tools/context/per_query_context_selection/runtime_probe.py

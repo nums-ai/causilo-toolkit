@@ -8,7 +8,11 @@ import pandas as pd
 
 from ....prediction import SelectContext
 
-__all__ = ["NearestContext"]
+from .selectors import FixedContext, HybridContext, LeafContext, MixedFeatureContext, cover_classes
+from .probability import ProbabilityPredictor
+from .bank import ContextBank, BankPredictor, PreparedBackendCache
+
+__all__ = ["NearestContext", "FixedContext", "MixedFeatureContext", "LeafContext", "HybridContext", "ContextBank", "BankPredictor", "PreparedBackendCache", "ProbabilityPredictor"]
 
 
 class NearestContext:
@@ -18,7 +22,7 @@ class NearestContext:
     feature set and original ordering when passed to the backend.
     """
 
-    def __init__(self, n_neighbors: int) -> None:
+    def __init__(self, n_neighbors: int, *, classification: bool = False) -> None:
         if (
             isinstance(n_neighbors, bool)
             or not isinstance(n_neighbors, Integral)
@@ -26,6 +30,7 @@ class NearestContext:
         ):
             raise ValueError("n_neighbors must be a positive integer.")
         self.n_neighbors = int(n_neighbors)
+        self.classification = classification
 
     def prepare(self, X_context: pd.DataFrame, y_context: pd.Series) -> SelectContext:
         """Prepare training-only distance scales and a per-query selector."""
@@ -64,7 +69,7 @@ class NearestContext:
             for query in query_values:
                 distances = np.linalg.norm((context_values - query) / scales, axis=1)
                 # Resolve ties by input order and preserve that order for inference.
-                closest = np.argsort(distances, kind="stable")[:size]
-                yield tuple(sorted(closest.tolist()))
+                ranking = np.argsort(distances, kind="stable")
+                yield cover_classes(ranking, y_context, size, self.classification)
 
         return select

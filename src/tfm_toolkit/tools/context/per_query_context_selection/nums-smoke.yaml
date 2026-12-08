@@ -1,0 +1,14 @@
+version: 2
+workspace: /workspace
+results: /results
+environment: tabular-eval-runtime:v1
+caches:
+  - id: causilo-1-5-checkpoints:v1
+    target: /inputs/checkpoints
+command:
+  - /usr/bin/timeout
+  - --kill-after=30
+  - '900'
+  - /opt/tabular-eval/runtime/controller/bin/python
+  - -I
+  - /workspace/src/tfm_toolkit/tools/context/per_query_context_selection/portable_smoke.py

@@ -65,7 +65,7 @@ expected outputs, and verified results.
 
 | Tool | Use it when | Status |
 | --- | --- | --- |
-| [Per-Query Context Selection](src/tfm_toolkit/tools/context/per_query_context_selection/README.md) | You want each query to use a fixed budget of nearby labeled rows. | Implemented. Offline example and benchmark available. |
+| [Per-Query Context Selection](src/tfm_toolkit/tools/context/per_query_context_selection/README.md) | You want each query to use a fixed budget of nearby labeled rows. | Reference and GPU pilot available. Full evaluation pending. |
 | [Time-Series Forecasting Context](src/tfm_toolkit/tools/context/time_series_forecasting_context/README.md) | You want to turn timestamped history into TFM context and query rows for a forecast horizon. | Proposal. |
 
 ### Understand predictions
