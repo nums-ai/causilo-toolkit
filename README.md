@@ -8,16 +8,16 @@ such as which labeled rows a model should see for each prediction. See the
 ## Architecture
 
 ```mermaid
-flowchart TD
-    Tool["Agent tool · choose full or nearest context"]
-    Predictor["Predictor · run prediction and record the context used"]
-    Backend["Backend · prepare labeled context and predict"]
+flowchart LR
+    Tool["Agent tool<br/>Choose context"]
+    Predictor["Predictor<br/>Run and record"]
+    Backend["Backend interface"]
     Causilo["Causilo"]
     Kumo["NVIDIA Kumo Tabular"]
 
     Tool --> Predictor --> Backend
-    Backend -->|"choose one"| Causilo
-    Backend -->|"choose one"| Kumo
+    Backend --> Causilo
+    Backend --> Kumo
 ```
 
 Choose the model through `backend=` in Python or `--backend` in the example.
