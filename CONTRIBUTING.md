@@ -5,7 +5,9 @@ the [Tools list](README.md#tools) and its README.
 
 Start with the four mandatory checks in [Designing tools for LLMs](docs/tool-design.md).
 Review the decision and its acceptance cases before choosing the callable
-shape. Mark proposals in the index and expose callable definitions after their contract works.
+shape. Add a tool to the index when its public path and acceptance cases run.
+Follow [Per-Query Context Selection](src/tfm_toolkit/tools/context/per_query_context_selection/README.md)
+for an end-to-end example.
 
 ## Tool proposal template
 
@@ -27,21 +29,6 @@ Use this outline in the tool README.
 
 Use [Tool evaluation](docs/benchmarking.md) for model benchmarks. Keep
 provider-specific invocation in backend adapters.
-
-## Choose a tool group
-
-Choose one primary group by the result the user gets from the tool.
-
-| README group | Directory | What the tool returns or helps with |
-| --- | --- | --- |
-| Prepare context | `context/` | Labeled rows or input columns to give to a model |
-| Understand predictions | `interpretation/` | Explanations or what-if comparisons for predictions |
-| Make decisions | `decision/` | Calibrated confidence, uncertainty, or an accept-or-abstain decision |
-| Evaluate and monitor | `evaluation/` | Evidence about performance, coverage, or drift |
-
-List the tool once under that group in the [project README](README.md#tools).
-Create the group directory and its README section when the first tool needs
-them.
 
 ## Tool folder layout
 
@@ -70,15 +57,9 @@ or extend its existing contract tests.
 
 ## Design the Python API
 
-Choose the callable shape based on the tool's inputs and the state it needs.
-
-| Tool role | Public API shape |
-| --- | --- |
-| Prepare context | Use a DataFrame-in function for a one-off transformation. Use `fit`/`transform` when training data determines reusable transformation state. |
-| Select context at inference | Supply a context policy to `Predictor`, as shown by `NearestContext`. The policy prepares state from labeled context and selects rows for each query. |
-| Explain predictions | Accept a prepared predictor and the rows to explain. Declare required outputs, such as class probabilities. |
-| Calibrate decisions | Accept a prepared predictor and use held-out calibration data to prepare decision or uncertainty state. |
-| Evaluate | Accept a way to create a fresh predictor for each split or window and return scores and coverage. |
+Choose the callable shape based on its inputs and state. The reference tool
+uses a context policy with `Predictor` and exposes a tool-call interface for
+inspection and execution.
 
 Use `X_context`, `y_context`, and `X_query` for labeled context and query
 inputs where applicable. Document the public import, input and output shapes,

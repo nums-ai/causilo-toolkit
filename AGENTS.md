@@ -3,8 +3,7 @@
 ## Using a tool
 
 - Start at the [Tools list](README.md#tools). Inspect the implemented tool's
-  callable description and runtime state before choosing a route. Proposals
-  are design references.
+  callable description and runtime state before choosing a route.
 - Resolve missing eligibility, reference or backend facts before relying on
   a result. Follow the documented recovery response.
 - Report what the run actually used and what the output supports. Use the

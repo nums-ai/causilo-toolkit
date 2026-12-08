@@ -51,15 +51,11 @@ tool and extract shared interfaces after a second concrete caller exposes the
 common requirements. Link unresolved assumptions in the proposal and keep
 claims at the level of the observed evidence.
 
-## Design examples
+## Reference implementation
 
-| Candidate | Practical comparison | Decision and result boundary | Case that probes the design |
-| --- | --- | --- | --- |
-| Per-query context | Nearest-neighbor search plus the existing prediction API | Use all eligible history or select it per query. Report the applied context relative to the host's history snapshot. | Missing as-of eligibility leads to inspection and recovery, while the all-history request takes the full route. |
-| Conditional anomaly scoring (proposal) | Anomaly estimator or conditional regression with a threshold | Choose the reference population and conditioning variables. Return the score definition and reference scope. Report an alert only when a threshold is supplied or calibrated. | At 92°C, load is known but the reference history's normal-operation status is unknown. The agent checks the reference and reports statistical surprise separately from a fault verdict. |
-| Prediction sensitivity (proposal) | Generic perturbation or feature attribution around a predictor | Choose the prediction and the feature or context change. Return the original and comparison output, plus what changed and what was held fixed. | Explain the exact prior prediction after changing selected labeled rows. The agent reports prediction sensitivity and preserves the distinction from a real-world causal effect. |
-
-For a future prediction-to-explanation handoff, test that the second tool can
-recover the exact model configuration, query and eligible context from host
-state. The first implementation reports row positions in a bound snapshot.
-A persistent prediction store can be designed with the first real consumer.
+[Per-Query Context Selection](../src/tfm_toolkit/tools/context/per_query_context_selection/README.md)
+demonstrates the full path. The existing workflow combines nearest-neighbor
+search with the prediction API. The tool exposes the choice between all
+eligible history and query-specific history, and its result identifies the
+applied context relative to the host's snapshot. The acceptance cases cover
+both routes, unverified eligibility, and budgets above the available rows.

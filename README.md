@@ -38,7 +38,6 @@ python -m tfm_toolkit.tools.context.per_query_context_selection.example --backen
 
 Causilo downloads its checkpoint on first use. See the
 [shared registry](docs/licensing.md#shared-registry) for checkpoint terms.
-Kumo Tabular and TabPFN integrations are planned.
 
 ### Python API
 
@@ -68,33 +67,9 @@ weights stay fixed. `predict` returns a Series in query order. Omit
 
 ## Tools
 
-Browse by the task you want to complete. Each tool README describes inputs,
-expected outputs, and verified results.
-
-### Prepare context
-
-| Tool | Use it when | Status |
-| --- | --- | --- |
-| [Per-Query Context Selection](src/tfm_toolkit/tools/context/per_query_context_selection/README.md) | You want each query to use a fixed budget of nearby labeled rows. | Implemented. Python and tool-call paths verified offline. |
-| [Time-Series Forecasting Context](src/tfm_toolkit/tools/context/time_series_forecasting_context/README.md) | You want to turn timestamped history into TFM context and query rows for a forecast horizon. | Proposal. |
-
-### Understand predictions
-
-| Tool | Use it when | Status |
-| --- | --- | --- |
-| [Per-Prediction Feature Attribution](src/tfm_toolkit/tools/interpretation/per_prediction_feature_attribution/README.md) | You want signed feature contributions for one existing prediction. | Proposal. |
-
-### Make decisions
-
-| Tool | Use it when | Status |
-| --- | --- | --- |
-| [Regression Prediction Intervals](src/tfm_toolkit/tools/decision/regression_prediction_intervals/README.md) | You need calibrated bounds around regression predictions. | Proposal. |
-
-### Evaluate and monitor
-
-| Tool | Use it when | Status |
-| --- | --- | --- |
-| [Rolling Forecast Backtests](src/tfm_toolkit/tools/evaluation/rolling_forecast_backtests/README.md) | You want to compare forecasts across cutoffs and reuse completed windows. | Proposal. |
+[Per-Query Context Selection](src/tfm_toolkit/tools/context/per_query_context_selection/README.md)
+is the reference tool. Its README ties together the modeling decision, public
+Python API, tool-call contract, acceptance cases and offline benchmark.
 
 ## Contributing
 
