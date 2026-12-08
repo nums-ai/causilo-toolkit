@@ -1,0 +1,522 @@
+{
+  "scope": "inspected existing research permission basis; pending is missing evidence, not observed prohibition",
+  "datasets": {
+    "5g_energy_consumption": {
+      "status": "pending_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "MIT",
+      "source_url": "https://huggingface.co/datasets/netop/5G-Network-Energy-Consumption",
+      "evidence_url": "https://huggingface.co/api/datasets/netop/5G-Network-Energy-Consumption",
+      "basis": "Primary cardData license=mit at6a521bc5d47f354d90361f822ff4e22198b63c92; gated=manual. License permission established, authorized gated-access/asset provenance not inspected.",
+      "audit_status": "verified_license_access_gate_unresolved",
+      "followup_evidence": {
+        "evidence_class": "observed_upstream_access_and_sharing_conditions_license_chain_unresolved",
+        "evidence_url": "https://github.com/ITU-AI-ML-in-5G-Challenge/5G-Energy-Consumption-Modelling-Solution-Team-Farzi-Data-Scientists",
+        "paraphrase": "Pinned metadata uses the public ITU challenge solution GitHub ZIP. That repository has no root LICENSE (GitHub API license=null); README supports reproduction but states no independent dataset license. Primary Zindi challenge rules bar giving data to nonparticipants/public sites and permit private cloud processing subject to rules. Its data page requires ITU registration, team creation and approval for download. Existing HF MIT metadata does not by itself reconcile these upstream conditions.",
+        "remaining_evidence_gap": "Actual published-asset receipt/acquisition and applicable rights chain/authorization remain unverified. Public GitHub visibility is not a separate research license; do not require HF gate acceptance unless that path was used, and do not infer the upstream approval condition was satisfied.",
+        "retrieval": "Read public GitHub HTML and unauthenticated contents/repository metadata API only; read primary Zindi challenge pages. No raw ZIP, agreement or credential access."
+      }
+    },
+    "airfoil_self_noise": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C5VW2C",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/291/airfoil+self+noise",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5VW2C. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "allstate_claims_severity": {
+      "status": "pending_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Kaggle Competition Rules",
+      "source_url": "https://www.kaggle.com/competitions/allstate-claims-severity",
+      "evidence_url": "https://www.kaggle.com/competitions/allstate-claims-severity/rules",
+      "basis": "Competition-specific rules and authorized acceptance/research use not verified; public availability is insufficient.",
+      "audit_status": "unresolved",
+      "followup_evidence": {
+        "evidence_class": "unavailable_evidence",
+        "evidence_url": "https://www.kaggle.com/competitions/allstate-claims-severity/rules",
+        "paraphrase": "No competition-specific data-use clause was recovered. A third-party claim about noncommercial permission was deliberately not adopted.",
+        "remaining_evidence_gap": "Specific rules and existing authorized acquisition/use basis remain unverified.",
+        "retrieval": "Direct page HTTP200 JavaScript shell; public GetCompetition API identifies id5325, rulesRequired=true and license Subject to Competition Rules. Unauthenticated competitions/list returns401; no credentials used."
+      }
+    },
+    "blood_tests_drink_prediction": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C54G67",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/60/liver+disorders",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C54G67. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "body_density_prediction": {
+      "status": "pending_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Data files \u00a9 Original Authors",
+      "source_url": "https://www.kaggle.com/datasets/fedesoriano/body-fat-prediction-dataset",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=body-fat-prediction-dataset",
+      "basis": "Kaggle primary says Data files \u00a9 Original Authors; no permission grant established.",
+      "audit_status": "unresolved",
+      "followup_evidence": {
+        "evidence_class": "not_actionable_in_current_eligible_capture",
+        "evidence_url": "https://www.kaggle.com/datasets/fedesoriano/body-fat-prediction-dataset",
+        "paraphrase": "Existing unresolved terms remain unchanged, but parent reports all27 splits ineligible under the benchmark partition contract. No new permission search was required for this capture.",
+        "remaining_evidence_gap": "Do not relabel as approved; retain explicit ineligible attempts.",
+        "retrieval": "Existing ledger and parent-confirmed eligibility only."
+      }
+    },
+    "california_house_prices_2020": {
+      "status": "pending_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Custom Kaggle Competition Rules",
+      "source_url": "https://www.kaggle.com/competitions/california-house-prices/data?select=train.csv",
+      "evidence_url": "https://www.kaggle.com/competitions/california-house-prices/rules",
+      "basis": "Competition-specific rules and authorized acceptance/research use not verified; public availability is insufficient.",
+      "audit_status": "unresolved",
+      "followup_evidence": {
+        "evidence_class": "unavailable_evidence",
+        "evidence_url": "https://www.kaggle.com/c/california-house-prices/rules",
+        "paraphrase": "Public data-page metadata identifies the license as Subject to Competition Rules; no specific rules text recovered.",
+        "remaining_evidence_gap": "Exact host rules and existing acquisition/use basis remain unverified.",
+        "retrieval": "Public Kaggle indexed data page https://www.kaggle.com/c/california-house-prices/data; rules page no readable text. No generic Kaggle terms substituted."
+      }
+    },
+    "cirrhosis_patient_survival_prediction": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C5R02G",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/878/cirrhosis+patient+survival+prediction+dataset-1",
+      "basis": "Curator license field incorrectly says IID; primary UCI page explicitly supplies CC BY4.0.",
+      "audit_status": "verified_with_attribution"
+    },
+    "climate_model_weather_forecasting_1m": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY-NC-SA 4.0",
+      "source_url": "https://www.kaggle.com/datasets/pcovkrd84mejm/tabred-weather",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=tabred-weather",
+      "basis": "Primary source license metadata; retain attribution and applicable NC/SA/ODbL terms; no raw data redistribution planned.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "coffee_rating_prediction": {
+      "status": "pending_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Other (specified in description)",
+      "source_url": "https://www.kaggle.com/datasets/hanifalirsyad/coffee-scrap-coffeereview",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=coffee-scrap-coffeereview",
+      "basis": "Kaggle primary says Other (specified in description), but description only names coffeereview.com scrape, no license grant.",
+      "audit_status": "unresolved",
+      "followup_evidence": {
+        "evidence_class": "unavailable_evidence",
+        "evidence_url": "https://www.kaggle.com/api/v1/datasets/view/hanifalirsyad/coffee-scrap-coffeereview",
+        "paraphrase": "Primary public API says Other (specified in description). Description identifies a coffeereview.com scrape and intended recommender/predictive analysis, but gives no express reuse license or evidence of original publisher permission.",
+        "remaining_evidence_gap": "Dataset-specific grant and original content provenance remain unverified. A failed/robots-blocked publisher fetch is not a prohibition.",
+        "retrieval": "Unauthenticated public Kaggle dataset metadata API HTTP200, no files downloaded; web reports coffeereview.com blocked by robots and was not retried."
+      }
+    },
+    "concrete_compressive_strength": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C5PK67",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/165/concrete+compressive+strength",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5PK67. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "cooking_time_1m": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY-NC-SA 4.0",
+      "source_url": "https://www.kaggle.com/datasets/pcovkrd84mejm/cooking-time",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=cooking-time",
+      "basis": "Primary source license metadata; retain attribution and applicable NC/SA/ODbL terms; no raw data redistribution planned.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "delivery_eta_1m": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY-NC-SA 4.0",
+      "source_url": "https://www.kaggle.com/datasets/pcovkrd84mejm/delivery-eta",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=delivery-eta",
+      "basis": "Primary source license metadata; retain attribution and applicable NC/SA/ODbL terms; no raw data redistribution planned.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "diamonds": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "MIT",
+      "source_url": "https://github.com/tidyverse/ggplot2/blob/main/data-raw/diamonds.csv",
+      "evidence_url": "https://github.com/tidyverse/ggplot2/blob/main/LICENSE.md",
+      "basis": "Follow-up: curator MIT agrees primary ggplot2 MIT. Prior hypothetical historical scope concern is not an established blocker. Record downloaded source/revision and retain notices.",
+      "audit_status": "affirmative_underlying_grant_source_revision_to_record"
+    },
+    "early_learning_predictors": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY (version unspecified)",
+      "source_url": "https://www.datafirst.uct.ac.za/dataportal/index.php/catalog/962",
+      "evidence_url": "https://www.datafirst.uct.ac.za/dataportal/index.php/catalog/962",
+      "basis": "Primary access conditions explicitly permit public access under attribution-only license; cite DataDrive2030 and DOI10.25828/WG0D-Y909.",
+      "audit_status": "verified_with_attribution"
+    },
+    "electric_motor_temperature_prediction": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY-SA 4.0",
+      "source_url": "https://www.kaggle.com/datasets/wkirgsn/electric-motor-temperature",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=electric-motor-temperature",
+      "basis": "Primary source license metadata; retain attribution and applicable NC/SA/ODbL terms; no raw data redistribution planned.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "fiat_500": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC0: Public Domain",
+      "source_url": "https://www.kaggle.com/datasets/paolocons/another-fiat-500-dataset-1538-rows",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=another-fiat-500-dataset-1538-rows",
+      "basis": "Primary source license metadata; retain attribution and applicable NC/SA/ODbL terms; no raw data redistribution planned.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "food_delivery_time": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Database: Open Database, Contents: Database Contents",
+      "source_url": "https://www.kaggle.com/datasets/rajatkumar30/food-delivery-time",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=food-delivery-time",
+      "basis": "Primary source license metadata; retain attribution and applicable NC/SA/ODbL terms; no raw data redistribution planned.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "forest_fires": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C5D88D",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/162/forest+fires",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5D88D. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "garments_worker_productivity": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C51S6D",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/597/productivity+prediction+of+garment+employees",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C51S6D. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "healthcare_insurance_expenses": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Database: Open Database, Contents: Database Contents",
+      "source_url": "https://www.kaggle.com/datasets/arunjangir245/healthcare-insurance-expenses/",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=healthcare-insurance-expenses",
+      "basis": "Primary source license metadata; retain attribution and applicable NC/SA/ODbL terms; no raw data redistribution planned.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "houses": {
+      "status": "pending_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Public",
+      "source_url": "https://lib.stat.cmu.edu/datasets/",
+      "evidence_url": "https://lib.stat.cmu.edu/datasets/",
+      "basis": "Curator Public is not a specific permission grant; primary directory listing supplies no terms.",
+      "audit_status": "unresolved",
+      "followup_evidence": {
+        "evidence_class": "affirmative_contextual_use_evidence_not_scoped_license",
+        "evidence_url": "https://lib.stat.cmu.edu/",
+        "paraphrase": "StatLib describes itself as distributing datasets and explicitly anticipates dataset use, requesting acknowledgment of StatLib and the original contributor. Its index identifies the 20640-row housing archive as a Kelley Pace submission linked to Pace/Barry1997. This is stronger contextual use evidence than a bare directory listing.",
+        "remaining_evidence_gap": "No explicit dataset-specific/scoped license recovered; do not equate curator Public with public-domain status. Lead can assess this affirmative source invitation alongside existing provenance rather than treating it as an observed ban.",
+        "retrieval": "Live primary homepage and https://lib.stat.cmu.edu/datasets/index; archive was not downloaded."
+      }
+    },
+    "immoscout_german_house_prices": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY-NC-SA 4.0",
+      "source_url": "https://www.openml.org/d/43342",
+      "evidence_url": "https://www.openml.org/api/v1/json/data/43342",
+      "basis": "Primary OpenML license field; retain attribution and NC/SA requirements where present.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "maps_router_eta_1m": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY-NC-SA 4.0",
+      "source_url": "https://www.kaggle.com/datasets/pcovkrd84mejm/maps-routing",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=maps-routing",
+      "basis": "Primary source license metadata; retain attribution and applicable NC/SA/ODbL terms; no raw data redistribution planned.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "mercari_price_suggestion_1m": {
+      "status": "pending_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Kaggle Competition Rules",
+      "source_url": "https://www.kaggle.com/competitions/mercari-price-suggestion-challenge",
+      "evidence_url": "https://www.kaggle.com/competitions/mercari-price-suggestion-challenge/rules",
+      "basis": "Competition-specific rules and authorized acceptance/research use not verified; public availability is insufficient.",
+      "audit_status": "unresolved",
+      "followup_evidence": {
+        "evidence_class": "observed_restriction",
+        "evidence_url": "https://www.kaggle.com/c/mercari-price-suggestion-challenge/rules",
+        "paraphrase": "The specific rule overrides General7.A and limits access/use after acceptance to competition purposes. It does not state a separate noncommercial research permission.",
+        "remaining_evidence_gap": "A separate applicable sponsor permission or website exception/authorized existing research basis would be needed to establish this benchmark use; no such record inspected.",
+        "retrieval": "primary Kaggle rules text exposed by public search index; direct HTML currently has no readable rules"
+      }
+    },
+    "mercedes_benz_greener_manufacturing": {
+      "status": "pending_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Kaggle Competition Rules",
+      "source_url": "https://www.kaggle.com/competitions/mercedes-benz-greener-manufacturing",
+      "evidence_url": "https://www.kaggle.com/competitions/mercedes-benz-greener-manufacturing/rules",
+      "basis": "Competition-specific rules and authorized acceptance/research use not verified; public availability is insufficient.",
+      "audit_status": "unresolved",
+      "followup_evidence": {
+        "evidence_class": "observed_restriction",
+        "evidence_url": "https://www.kaggle.com/competitions/mercedes-benz-greener-manufacturing/rules",
+        "paraphrase": "Absent permission elsewhere on the competition website, data use is confined to competition purpose and duration. Rules require measures preventing access by nonaccepting people and prohibit making data available to nonparticipants.",
+        "remaining_evidence_gap": "No applicable website exception, sponsor permission or existing authorized research basis inspected.",
+        "retrieval": "primary Kaggle rules text exposed by public search index; direct HTML currently has no readable rules"
+      }
+    },
+    "miami_housing": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC_BY-NC-SA",
+      "source_url": "https://www.openml.org/d/43093",
+      "evidence_url": "https://www.openml.org/api/v1/json/data/43093",
+      "basis": "Primary OpenML license field; retain attribution and NC/SA requirements where present.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "mutual_funds_india": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC0: Public Domain",
+      "source_url": "https://www.kaggle.com/datasets/ravibarnawal/mutual-funds-india-detailed",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=mutual-funds-india-detailed",
+      "basis": "Primary source license metadata; retain attribution and applicable NC/SA/ODbL terms; no raw data redistribution planned.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "obesity_estimation": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C5H31Z",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/544/estimation+of+obesity+levels+based+on+eating+habits+and+physical+condition",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5H31Z. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "physiochemical_protein": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C5QW3H",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/265/physicochemical+properties+of+protein+tertiary+structure",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5QW3H. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "qsar_aquatic_toxicity": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C5SG7H",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/505/qsar+aquatic+toxicity",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5SG7H. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "qsar_fish_toxicity": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C5JG7B",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/504/qsar+fish+toxicity",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5JG7B. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "qsar_tid_11": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "ChEMBL source CC-BY-SA3.0; transformed-data provenance to record",
+      "source_url": "https://www.openml.org/d/3050",
+      "evidence_url": "https://chembl.gitbook.io/chembl-interface-documentation/frequently-asked-questions/general-questions#can-you-provide-more-details-on-licensing",
+      "basis": "Follow-up: OpenML Public is not public domain. Original description identifies ChEMBL17 with generated fingerprints; underlying ChEMBL grant supports research with attribution/sharealike obligations for adaptations. Record precise transformation provenance.",
+      "audit_status": "affirmative_underlying_grant_transformation_provenance_to_record"
+    },
+    "rossmann_store_sales": {
+      "status": "pending_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Kaggle License",
+      "source_url": "https://www.kaggle.com/competitions/rossmann-store-sales/overview",
+      "evidence_url": "https://www.kaggle.com/competitions/rossmann-store-sales/rules",
+      "basis": "Competition-specific rules and authorized acceptance/research use not verified; public availability is insufficient.",
+      "audit_status": "unresolved",
+      "followup_evidence": {
+        "evidence_class": "unavailable_evidence",
+        "evidence_url": "https://www.kaggle.com/c/rossmann-store-sales/rules",
+        "paraphrase": "Original competition rules text was unavailable. A different course competition with a similar name was excluded as evidence.",
+        "remaining_evidence_gap": "Original rules and existing authorized acquisition/use basis remain unverified.",
+        "retrieval": "Direct original rules page no readable text; search hits for cs3244-rossmann-store-sales are a different competition and were not substituted."
+      }
+    },
+    "santander_transaction_value": {
+      "status": "pending_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Kaggle Competition Rules",
+      "source_url": "https://www.kaggle.com/competitions/santander-value-prediction-challenge",
+      "evidence_url": "https://www.kaggle.com/competitions/santander-value-prediction-challenge/rules",
+      "basis": "Competition-specific rules and authorized acceptance/research use not verified; public availability is insufficient.",
+      "audit_status": "unresolved",
+      "followup_evidence": {
+        "evidence_class": "affirmative_conditional_grant",
+        "evidence_url": "https://www.kaggle.com/competitions/santander-value-prediction-challenge/rules",
+        "paraphrase": "7.A permits noncommercial uses including academic research/education unless specifically restricted. Inspected specific rules concern winner license and governing law, with no data-use override found.7.B requires suitable access security and bars distributing data to nonparticipants.",
+        "remaining_evidence_gap": "Existing organizational/personnel acceptance and authorized asset acquisition/access controls remain unverified; grant text resolves the earlier absence-of-research-clause gap.",
+        "retrieval": "primary Kaggle rules text exposed by public search index; direct HTML currently has no readable rules"
+      }
+    },
+    "sat11_hand_algo_runtime": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "GPLv3; research citation requested",
+      "source_url": "https://github.com/coseal/aslib_data/tree/master/SAT11-HAND",
+      "evidence_url": "https://github.com/coseal/aslib_data/blob/master/README.md#license",
+      "basis": "Follow-up: primary ASlib README explicitly GPLv3, agrees curator; record research citation/notices. No raw data or code redistribution planned.",
+      "audit_status": "verified_primary_license"
+    },
+    "sberbank_housing_market_forecasting": {
+      "status": "pending_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Kaggle Competition Rules",
+      "source_url": "https://www.kaggle.com/competitions/sberbank-russian-housing-market",
+      "evidence_url": "https://www.kaggle.com/competitions/sberbank-russian-housing-market/rules",
+      "basis": "Competition-specific rules and authorized acceptance/research use not verified; public availability is insufficient.",
+      "audit_status": "unresolved",
+      "followup_evidence": {
+        "evidence_class": "observed_restriction",
+        "evidence_url": "https://www.kaggle.com/competitions/sberbank-russian-housing-market/rules",
+        "paraphrase": "Absent permission elsewhere on the competition website, data use is confined to competition purpose and duration. Rules protect against access by people who have not agreed and prohibit sharing data with nonparticipants.",
+        "remaining_evidence_gap": "No applicable website exception, sponsor permission or existing authorized research basis inspected.",
+        "retrieval": "primary Kaggle rules text exposed by public search index; direct HTML currently has no readable rules"
+      }
+    },
+    "sf_permit_time": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "Open Data Commons PDDL 1.0",
+      "source_url": "https://data.sfgov.org/Housing-and-Buildings/Building-Permits/i98e-djp9",
+      "evidence_url": "https://data.sfgov.org/api/views/i98e-djp9.json",
+      "basis": "Primary JSON licenseId=PDDL and termsLink supplies PDDL1.0.",
+      "audit_status": "verified"
+    },
+    "student_portuguese_performance": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C5TG7T",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/320/student+performance",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C5TG7T. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "superconductivity": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C53P47",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/464/superconductivty+data",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C53P47. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "telemonitoring_parkinsons_biomedical_voice_measurements": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C59C74",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/174/parkinsons",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C59C74. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "video_game_fps_prediction": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY",
+      "source_url": "https://www.openml.org/d/44992",
+      "evidence_url": "https://www.openml.org/api/v1/json/data/44992",
+      "basis": "Primary OpenML license field; retain attribution and NC/SA requirements where present.",
+      "audit_status": "verified_subject_to_named_license"
+    },
+    "video_transcoding_time_prediction": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C58C9K",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/335/online+video+characteristics+and+transcoding+time+dataset",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C58C9K. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "wine_quality": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC BY 4.0",
+      "source_url": "https://doi.org/10.24432/C56S3T",
+      "evidence_url": "https://archive.ics.uci.edu/dataset/186/wine+quality",
+      "basis": "Recorded primary UCI evidence verifies CC BY 4.0; retain attribution/citation to https://doi.org/10.24432/C56S3T. Internal research and aggregate reporting only in this workflow.",
+      "audit_status": "verified_with_attribution"
+    },
+    "wine_world_cost": {
+      "status": "approved_basis",
+      "mode": "internal_research",
+      "publication": "aggregate_metrics_only_no_raw_redistribution",
+      "terms": "CC0: Public Domain",
+      "source_url": "https://www.kaggle.com/datasets/elvinrustam/wine-dataset",
+      "evidence_url": "https://www.kaggle.com/api/v1/datasets/list?search=wine-dataset",
+      "basis": "Primary source license metadata; retain attribution and applicable NC/SA/ODbL terms; no raw data redistribution planned.",
+      "audit_status": "verified_subject_to_named_license"
+    }
+  }
+}

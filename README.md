@@ -78,7 +78,7 @@ expected outputs, and verified results.
 
 | Tool | Use it when | Status |
 | --- | --- | --- |
-| [Regression Prediction Intervals](src/tfm_toolkit/tools/decision/regression_prediction_intervals/README.md) | You need calibrated bounds around regression predictions. | Proposal. |
+| [Regression Prediction Intervals](src/tfm_toolkit/tools/decision/regression_prediction_intervals/README.md) | You need calibrated bounds around regression predictions. | Development: point/CQR calibration and saved-output parity; adoption unverified. |
 
 ### Evaluate and monitor
 

@@ -1,0 +1,159 @@
+{
+  "metadata_revision": "51f76f86f6d9550560d315da80d3f805b2c6697e",
+  "metadata_sha256": "5158cfa427771ee76302e764aafc649aabdc675aabc21dd65a93dafb265c1208",
+  "policy": "strict original IID/group/temporal/group_time; no fallback",
+  "datasets": {
+    "5g_energy_consumption": {
+      "regime": "group",
+      "group_key": "BS"
+    },
+    "airfoil_self_noise": {
+      "regime": "iid"
+    },
+    "allstate_claims_severity": {
+      "regime": "iid"
+    },
+    "blood_tests_drink_prediction": {
+      "regime": "iid"
+    },
+    "body_density_prediction": {
+      "regime": "iid"
+    },
+    "california_house_prices_2020": {
+      "regime": "temporal",
+      "time_key": "time_index"
+    },
+    "cirrhosis_patient_survival_prediction": {
+      "regime": "iid"
+    },
+    "climate_model_weather_forecasting_1m": {
+      "regime": "temporal",
+      "time_key": "fact_time"
+    },
+    "coffee_rating_prediction": {
+      "regime": "temporal",
+      "time_key": "review_date"
+    },
+    "concrete_compressive_strength": {
+      "regime": "iid"
+    },
+    "cooking_time_1m": {
+      "regime": "temporal",
+      "time_key": "timestamp"
+    },
+    "delivery_eta_1m": {
+      "regime": "temporal",
+      "time_key": "timestamp"
+    },
+    "diamonds": {
+      "regime": "iid"
+    },
+    "early_learning_predictors": {
+      "regime": "group",
+      "group_key": "id_facility"
+    },
+    "electric_motor_temperature_prediction": {
+      "regime": "group_time",
+      "group_key": "profile_id",
+      "time_key": "profile_time_index"
+    },
+    "fiat_500": {
+      "regime": "iid"
+    },
+    "food_delivery_time": {
+      "regime": "iid"
+    },
+    "forest_fires": {
+      "regime": "iid"
+    },
+    "garments_worker_productivity": {
+      "regime": "temporal",
+      "time_key": "date"
+    },
+    "healthcare_insurance_expenses": {
+      "regime": "iid"
+    },
+    "houses": {
+      "regime": "iid"
+    },
+    "immoscout_german_house_prices": {
+      "regime": "iid"
+    },
+    "maps_router_eta_1m": {
+      "regime": "temporal",
+      "time_key": "timestamp"
+    },
+    "mercari_price_suggestion_1m": {
+      "regime": "iid"
+    },
+    "mercedes_benz_greener_manufacturing": {
+      "regime": "temporal",
+      "time_key": "time_index"
+    },
+    "miami_housing": {
+      "regime": "iid"
+    },
+    "mutual_funds_india": {
+      "regime": "iid"
+    },
+    "obesity_estimation": {
+      "regime": "iid"
+    },
+    "physiochemical_protein": {
+      "regime": "iid"
+    },
+    "qsar_aquatic_toxicity": {
+      "regime": "iid"
+    },
+    "qsar_fish_toxicity": {
+      "regime": "iid"
+    },
+    "qsar_tid_11": {
+      "regime": "iid"
+    },
+    "rossmann_store_sales": {
+      "regime": "temporal",
+      "time_key": "Date"
+    },
+    "santander_transaction_value": {
+      "regime": "iid"
+    },
+    "sat11_hand_algo_runtime": {
+      "regime": "group",
+      "group_key": "instance_id"
+    },
+    "sberbank_housing_market_forecasting": {
+      "regime": "temporal",
+      "time_key": "timestamp"
+    },
+    "sf_permit_time": {
+      "regime": "temporal",
+      "time_key": "Filed Date"
+    },
+    "student_portuguese_performance": {
+      "regime": "iid"
+    },
+    "superconductivity": {
+      "regime": "iid"
+    },
+    "telemonitoring_parkinsons_biomedical_voice_measurements": {
+      "regime": "group_time",
+      "group_key": "subject#",
+      "time_key": "test_time"
+    },
+    "video_game_fps_prediction": {
+      "regime": "group",
+      "group_key": "HardwareConfigId"
+    },
+    "video_transcoding_time_prediction": {
+      "regime": "group",
+      "group_key": "video_id"
+    },
+    "wine_quality": {
+      "regime": "iid"
+    },
+    "wine_world_cost": {
+      "regime": "iid"
+    }
+  }
+}

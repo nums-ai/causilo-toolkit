@@ -1,0 +1,10 @@
+version: 2
+workspace: /workspace
+results: /results
+environment: tabular-eval-runtime:v1
+caches:
+  - id: beyondarena-inputs:v1
+    target: /inputs/beyondarena
+    read_only: true
+    shared: true
+command: [bash, src/tfm_toolkit/tools/decision/regression_prediction_intervals/benchmarks/run.sh]

@@ -1,0 +1,132 @@
+{
+  "scale": 23.459938006999998,
+  "scale_policy": "proper-train IQR; if <1e-12 std; if <1e-12 one",
+  "results": {
+    "point": {
+      "tool": {
+        "rows": 344,
+        "coverage": 0.938953488372093,
+        "scaled_width": 0.5500519982927274,
+        "scaled_interval_score": 0.786661599570774,
+        "lower_miss_rate": 0.023255813953488372,
+        "upper_miss_rate": 0.0377906976744186
+      },
+      "mapie": {
+        "rows": 344,
+        "coverage": 0.938953488372093,
+        "scaled_width": 0.5500519982927274,
+        "scaled_interval_score": 0.786661599570774,
+        "lower_miss_rate": 0.023255813953488372,
+        "upper_miss_rate": 0.0377906976744186
+      },
+      "max_absolute_bound_delta": 0.0,
+      "width_improvement_fraction": 0.0,
+      "score_improvement_fraction": 0.0
+    },
+    "cqr": {
+      "tool": {
+        "rows": 344,
+        "coverage": 0.9215116279069767,
+        "scaled_width": 0.4236511555569857,
+        "scaled_interval_score": 0.6086120883796676,
+        "lower_miss_rate": 0.03488372093023256,
+        "upper_miss_rate": 0.0436046511627907
+      },
+      "mapie": {
+        "rows": 344,
+        "coverage": 0.9215116279069767,
+        "scaled_width": 0.4236511555569857,
+        "scaled_interval_score": 0.6086120883796676,
+        "lower_miss_rate": 0.03488372093023256,
+        "upper_miss_rate": 0.0436046511627907
+      },
+      "max_absolute_bound_delta": 0.0,
+      "width_improvement_fraction": 0.0,
+      "score_improvement_fraction": 0.0,
+      "mapie_default_asymmetric": {
+        "rows": 344,
+        "coverage": 0.9302325581395349,
+        "scaled_width": 0.4386353614138406,
+        "scaled_interval_score": 0.6111925835393958,
+        "lower_miss_rate": 0.03488372093023256,
+        "upper_miss_rate": 0.03488372093023256
+      }
+    },
+    "raw_native": {
+      "rows": 344,
+      "coverage": 0.8953488372093024,
+      "scaled_width": 0.3931804069914482,
+      "scaled_interval_score": 0.6059390113914691,
+      "lower_miss_rate": 0.05232558139534884,
+      "upper_miss_rate": 0.05232558139534884
+    }
+  },
+  "prediction_sha256": "f377451d0cb5cb35e09b69047366ca33192572a80fcca7760e2aa367da241c6f",
+  "versions": {
+    "MAPIE": "1.6.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.9.1"
+  },
+  "claim": "baseline parity only; not full benchmark or adoption evidence",
+  "provenance": {
+    "dataset": "concrete_compressive_strength",
+    "official_split": "repeat0-fold0",
+    "seed": 42,
+    "git_commit": "b98216aca6905f683e51c977a0a04cdb4d75003e",
+    "capture_sha256": "2cdfb5bb55a1f7215013e66850576512ec833fbd48f3ce73ecc65641de6d85a8",
+    "dataset_cache_sha256": "cb5a14e861fcbd8091fa5f88ad7c8c01c71ba3271cd40bfa09c36992af5faf60",
+    "row_hashes": {
+      "proper_train": "8799c9bfd487b85d97a932dee05d4819d1260310ff60b552bdd6da85e89b1df4",
+      "calibration": "2e8aa0afb5e11b2f725add28814a04fc33bd0310246488883bfbae21544a5de2",
+      "test": "7b6de4470cebcabc11d63243f7d53d9aef475f02b3f840c93e38ddd5eec9acab"
+    },
+    "rows": {
+      "proper_train": 548,
+      "calibration": 138,
+      "test": 344
+    },
+    "checkpoint_revision": "4ca2275bae85014a19422e8c18fcf8f24c5c14e1",
+    "job_id": "4528",
+    "device": "NVIDIA H100 80GB HBM3",
+    "config": {
+      "mode": "light",
+      "random_state": 42,
+      "device": "cuda",
+      "model_version": "1.5",
+      "checkpoint_path": "/home/dooho/.cache/huggingface/hub/models--nums-ai--causilo-1.5/snapshots/4ca2275bae85014a19422e8c18fcf8f24c5c14e1/regressor/model.safetensors"
+    },
+    "peak_gpu_allocated_bytes": 1337382912,
+    "versions": {
+      "causilo": "1.5.1",
+      "torch": "2.14.1",
+      "numpy": "2.5.5",
+      "pandas": "2.3.3"
+    }
+  },
+  "latency": {
+    "point": {
+      "batch_rows": 32,
+      "repeats": 30,
+      "warmup": 3,
+      "p95_ms": {
+        "base": 48.21146484464407,
+        "interval": 49.341240245848894
+      },
+      "overhead_fraction": 0.02343374972831458,
+      "calibration_seconds": 0.048325901851058006
+    },
+    "cqr": {
+      "batch_rows": 32,
+      "repeats": 30,
+      "warmup": 3,
+      "p95_ms": {
+        "base": 52.689392492175095,
+        "interval": 51.15550933405757
+      },
+      "overhead_fraction": -0.029111801931391068,
+      "calibration_seconds": 0.04814384691417217
+    }
+  },
+  "full_success_criterion": "unverified; baseline parity is 0% improvement; one backend, one split only"
+}

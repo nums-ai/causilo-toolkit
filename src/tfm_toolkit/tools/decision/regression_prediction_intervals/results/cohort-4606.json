@@ -1,0 +1,593 @@
+{
+  "source_path": "/home/dooho/research/tfm-regression-intervals-tool/results/cohort-4606",
+  "evidence_sha256": {
+    "capture/evaluation.json": "1f132b894fd0bb4007b9ee64a9b29bf23529e4db625fe5601aa4ac561bd9107d",
+    "capture/ledger.json": "959c91556982dd5fee0f6287311465b54840436909420526fe8a6e70f692fa92",
+    "capture/r0f0/metadata.json": "e54a472a80a5bbbed4360c488c5bae9308a3eb7df85860bb1f1bd1fa7028d72a",
+    "resource-audit.json": "c97d56d2b4d6cc94e94997202d420a15bd0db8868a4104e632eff2bc25af2860",
+    ".nums-fetch.json": "279430c4ae35ac11984cdc7cede9bb575ad81f02919b589a6b8651b582692c53"
+  },
+  "git_commit": "e564d1a12c4199b112ccd2ae6926870fc9a7e6fd",
+  "request_id": "b8ade34f6c814fb4a45e3c45cc266c3a",
+  "slurm_job_id": "4606",
+  "metadata_job_id_field": "b8ade34f6c814fb4a45e3c45cc266c3a",
+  "metadata_job_id_type": "NUMS request",
+  "scope": {
+    "backend": "causilo",
+    "dataset": "concrete_compressive_strength",
+    "datasets": 1,
+    "regimes": [
+      "iid"
+    ],
+    "attempted_concrete_splits": 18,
+    "point_row_evaluations": 6180,
+    "independent_datasets": 1,
+    "independence_note": "18 repeated official splits overlap; summed row evaluations and split count are not independent observations; no paired dataset-level uncertainty justified."
+  },
+  "full_inventory": {
+    "declared": 554,
+    "status_counts": {
+      "not_run": 438,
+      "ineligible": 98,
+      "evaluated": 18
+    },
+    "inventory_coverage": {
+      "expected_backend_splits": 554,
+      "undeclared_backend_splits": 0,
+      "unexpected_backend_splits": 0
+    }
+  },
+  "route_rejections": [
+    {
+      "split_id": "r0f1",
+      "route": "cqr",
+      "details": {
+        "rejected": "CQR correction produced an empty interval."
+      }
+    },
+    {
+      "split_id": "r4f2",
+      "route": "cqr",
+      "details": {
+        "rejected": "CQR correction produced an empty interval."
+      }
+    }
+  ],
+  "mapie_parity": {
+    "point": {
+      "attempted_splits": 18,
+      "numerically_compared_splits": 18,
+      "max_absolute_bound_delta": 0.0,
+      "all_compared_exact": true,
+      "uncompared_splits": []
+    },
+    "cqr": {
+      "attempted_splits": 18,
+      "numerically_compared_splits": 16,
+      "max_absolute_bound_delta": 0.0,
+      "all_compared_exact": true,
+      "uncompared_splits": [
+        "r0f1",
+        "r4f2"
+      ]
+    }
+  },
+  "reported_aggregate_metrics": [
+    {
+      "backend": "causilo",
+      "route": "cqr",
+      "arm": "mapie",
+      "regime": "iid",
+      "datasets": 1,
+      "dataset_names": [
+        "concrete_compressive_strength"
+      ],
+      "evaluated_splits": 16,
+      "coverage": 0.9155318792799512,
+      "scaled_width": 0.46431708589003706,
+      "scaled_interval_score": 0.6666195387240988,
+      "lower_miss_rate": 0.03986975811919452,
+      "upper_miss_rate": 0.0445983626008543
+    },
+    {
+      "backend": "causilo",
+      "route": "cqr",
+      "arm": "mapie_default_asymmetric",
+      "regime": "iid",
+      "datasets": 1,
+      "dataset_names": [
+        "concrete_compressive_strength"
+      ],
+      "evaluated_splits": 18,
+      "coverage": 0.9137389728870507,
+      "scaled_width": 0.48266328656131186,
+      "scaled_interval_score": 0.6741213204617827,
+      "lower_miss_rate": 0.042882850814744494,
+      "upper_miss_rate": 0.04337817629820478
+    },
+    {
+      "backend": "causilo",
+      "route": "cqr",
+      "arm": "tool",
+      "regime": "iid",
+      "datasets": 1,
+      "dataset_names": [
+        "concrete_compressive_strength"
+      ],
+      "evaluated_splits": 16,
+      "coverage": 0.9155318792799512,
+      "scaled_width": 0.46431708589003706,
+      "scaled_interval_score": 0.6666195387240988,
+      "lower_miss_rate": 0.03986975811919452,
+      "upper_miss_rate": 0.0445983626008543
+    },
+    {
+      "backend": "causilo",
+      "route": "native_scaled_cqr",
+      "arm": "tool",
+      "regime": "iid",
+      "datasets": 1,
+      "dataset_names": [
+        "concrete_compressive_strength"
+      ],
+      "evaluated_splits": 18,
+      "coverage": 0.911310842166324,
+      "scaled_width": 0.4654986894930164,
+      "scaled_interval_score": 0.6653079127492816,
+      "lower_miss_rate": 0.04370070287251113,
+      "upper_miss_rate": 0.04498845496116498
+    },
+    {
+      "backend": "causilo",
+      "route": "native_scaled_point",
+      "arm": "tool",
+      "regime": "iid",
+      "datasets": 1,
+      "dataset_names": [
+        "concrete_compressive_strength"
+      ],
+      "evaluated_splits": 18,
+      "coverage": 0.9116366646326305,
+      "scaled_width": 0.4685276211437512,
+      "scaled_interval_score": 0.6708575697977066,
+      "lower_miss_rate": 0.03997681575398709,
+      "upper_miss_rate": 0.048386519613382445
+    },
+    {
+      "backend": "causilo",
+      "route": "point",
+      "arm": "mapie",
+      "regime": "iid",
+      "datasets": 1,
+      "dataset_names": [
+        "concrete_compressive_strength"
+      ],
+      "evaluated_splits": 18,
+      "coverage": 0.9090446809953217,
+      "scaled_width": 0.5776602645569606,
+      "scaled_interval_score": 0.9091432405215021,
+      "lower_miss_rate": 0.043541087531358054,
+      "upper_miss_rate": 0.047414231473320224
+    },
+    {
+      "backend": "causilo",
+      "route": "point",
+      "arm": "tool",
+      "regime": "iid",
+      "datasets": 1,
+      "dataset_names": [
+        "concrete_compressive_strength"
+      ],
+      "evaluated_splits": 18,
+      "coverage": 0.9090446809953217,
+      "scaled_width": 0.5776602645569606,
+      "scaled_interval_score": 0.9091432405215021,
+      "lower_miss_rate": 0.043541087531358054,
+      "upper_miss_rate": 0.047414231473320224
+    },
+    {
+      "backend": "causilo",
+      "route": "raw_native",
+      "arm": "raw",
+      "regime": "iid",
+      "datasets": 1,
+      "dataset_names": [
+        "concrete_compressive_strength"
+      ],
+      "evaluated_splits": 18,
+      "coverage": 0.8857610873806888,
+      "scaled_width": 0.41360740951948427,
+      "scaled_interval_score": 0.6597865046504533,
+      "lower_miss_rate": 0.056634253923053164,
+      "upper_miss_rate": 0.05760465869625812
+    }
+  ],
+  "nominal_route_metrics_recomputed": {
+    "point": {
+      "attempted_splits": 18,
+      "scored_splits": 18,
+      "rejected_splits": 0,
+      "row_evaluations": 6180,
+      "coverage": 0.9090446809953218,
+      "scaled_width": 0.5776602645569607,
+      "scaled_interval_score": 0.9091432405215021,
+      "lower_miss_rate": 0.04354108753135806,
+      "upper_miss_rate": 0.047414231473320224
+    },
+    "cqr": {
+      "attempted_splits": 18,
+      "scored_splits": 16,
+      "rejected_splits": 2,
+      "row_evaluations": 5494,
+      "coverage": 0.9155318792799512,
+      "scaled_width": 0.46431708589003706,
+      "scaled_interval_score": 0.6666195387240988,
+      "lower_miss_rate": 0.03986975811919452,
+      "upper_miss_rate": 0.04459836260085429
+    },
+    "native_scaled_point": {
+      "attempted_splits": 18,
+      "scored_splits": 18,
+      "rejected_splits": 0,
+      "row_evaluations": 6180,
+      "coverage": 0.9116366646326305,
+      "scaled_width": 0.46852762114375124,
+      "scaled_interval_score": 0.6708575697977066,
+      "lower_miss_rate": 0.03997681575398709,
+      "upper_miss_rate": 0.04838651961338245
+    },
+    "native_scaled_cqr": {
+      "attempted_splits": 18,
+      "scored_splits": 18,
+      "rejected_splits": 0,
+      "row_evaluations": 6180,
+      "coverage": 0.9113108421663239,
+      "scaled_width": 0.4654986894930165,
+      "scaled_interval_score": 0.6653079127492817,
+      "lower_miss_rate": 0.043700702872511134,
+      "upper_miss_rate": 0.04498845496116498
+    },
+    "raw_native": {
+      "attempted_splits": 18,
+      "scored_splits": 18,
+      "rejected_splits": 0,
+      "row_evaluations": 6180,
+      "coverage": 0.8857610873806887,
+      "scaled_width": 0.41360740951948427,
+      "scaled_interval_score": 0.6597865046504533,
+      "lower_miss_rate": 0.056634253923053164,
+      "upper_miss_rate": 0.057604658696258124
+    },
+    "mapie_default_asymmetric_cqr": {
+      "attempted_splits": 18,
+      "scored_splits": 18,
+      "rejected_splits": 0,
+      "row_evaluations": 6180,
+      "coverage": 0.9137389728870507,
+      "scaled_width": 0.4826632865613119,
+      "scaled_interval_score": 0.6741213204617827,
+      "lower_miss_rate": 0.0428828508147445,
+      "upper_miss_rate": 0.04337817629820478
+    }
+  },
+  "nominal_common_metrics": {
+    "split_ids": [
+      "r0f0",
+      "r0f2",
+      "r1f0",
+      "r1f1",
+      "r1f2",
+      "r2f0",
+      "r2f1",
+      "r2f2",
+      "r3f0",
+      "r3f1",
+      "r3f2",
+      "r4f0",
+      "r4f1",
+      "r5f0",
+      "r5f1",
+      "r5f2"
+    ],
+    "splits": 16,
+    "metrics": {
+      "point": {
+        "coverage": 0.9095192894433521,
+        "scaled_width": 0.5844147480239046,
+        "scaled_interval_score": 0.9175990134219211,
+        "lower_miss_rate": 0.042788388195809886,
+        "upper_miss_rate": 0.04769232236083802
+      },
+      "cqr": {
+        "coverage": 0.9155318792799512,
+        "scaled_width": 0.46431708589003706,
+        "scaled_interval_score": 0.6666195387240988,
+        "lower_miss_rate": 0.03986975811919452,
+        "upper_miss_rate": 0.04459836260085429
+      },
+      "native_scaled_point": {
+        "coverage": 0.914439644213167,
+        "scaled_width": 0.4769045819448336,
+        "scaled_interval_score": 0.6738682423934171,
+        "lower_miss_rate": 0.03768528798562614,
+        "upper_miss_rate": 0.04787506780120686
+      },
+      "native_scaled_cqr": {
+        "coverage": 0.9162596828598549,
+        "scaled_width": 0.47475498809101246,
+        "scaled_interval_score": 0.6671201929044064,
+        "lower_miss_rate": 0.03968807207268289,
+        "upper_miss_rate": 0.0440522450674622
+      }
+    }
+  },
+  "nominal_18_common_comparison_vs_mapie_default_asymmetric_cqr": {
+    "native_scaled_point": {
+      "common_splits": 18,
+      "width_improvement_fraction": 0.029286804716946335,
+      "score_improvement_fraction": 0.004841488564462537,
+      "coverage_delta_pp": -0.21023082544202598,
+      "both_ge_5_percent": false
+    },
+    "native_scaled_cqr": {
+      "common_splits": 18,
+      "width_improvement_fraction": 0.03556225954242953,
+      "score_improvement_fraction": 0.013073919256052835,
+      "coverage_delta_pp": -0.24281307207268954,
+      "both_ge_5_percent": false
+    }
+  },
+  "matched_90_width_diagnostic": {
+    "target_coverage": 0.9,
+    "policy": "fixed-grid interpolation diagnostic only; no extrapolation or deployment retuning",
+    "all_route_common_splits": 16,
+    "all_route_common_split_ids": [
+      "r0f0",
+      "r0f1",
+      "r0f2",
+      "r1f0",
+      "r1f1",
+      "r2f0",
+      "r2f1",
+      "r2f2",
+      "r3f0",
+      "r3f1",
+      "r3f2",
+      "r4f0",
+      "r4f1",
+      "r5f0",
+      "r5f1",
+      "r5f2"
+    ],
+    "mean_scaled_width_common": {
+      "point": 0.5297452620961735,
+      "cqr": 0.4361639595704263,
+      "native_scaled_point": 0.4410679167598637,
+      "native_scaled_cqr": 0.43919595848764953,
+      "mapie_default_asymmetric_cqr": 0.4531333175296358
+    },
+    "narrowest_baseline_on_common_diagnostic": "cqr",
+    "candidate_width_improvement_vs_narrowest_baseline": {
+      "native_scaled_point": -0.011243380113907797,
+      "native_scaled_cqr": -0.006951511812689493
+    },
+    "pairwise_comparisons": [
+      {
+        "tool": "native_scaled_point",
+        "baseline": "point",
+        "common_splits": 18,
+        "tool_mean_scaled_width": 0.4408389678387233,
+        "baseline_mean_scaled_width": 0.533849805667726,
+        "width_improvement_fraction": 0.17422660239178522
+      },
+      {
+        "tool": "native_scaled_point",
+        "baseline": "cqr",
+        "common_splits": 17,
+        "tool_mean_scaled_width": 0.4407745266777665,
+        "baseline_mean_scaled_width": 0.43602001396045925,
+        "width_improvement_fraction": -0.01090434513342875
+      },
+      {
+        "tool": "native_scaled_point",
+        "baseline": "mapie_default_asymmetric_cqr",
+        "common_splits": 17,
+        "tool_mean_scaled_width": 0.4411188903372239,
+        "baseline_mean_scaled_width": 0.4548078998362312,
+        "width_improvement_fraction": 0.030098442669831527
+      },
+      {
+        "tool": "native_scaled_cqr",
+        "baseline": "point",
+        "common_splits": 18,
+        "tool_mean_scaled_width": 0.43993044972428197,
+        "baseline_mean_scaled_width": 0.533849805667726,
+        "width_improvement_fraction": 0.17592842583500057
+      },
+      {
+        "tool": "native_scaled_cqr",
+        "baseline": "cqr",
+        "common_splits": 17,
+        "tool_mean_scaled_width": 0.4391256218543648,
+        "baseline_mean_scaled_width": 0.43602001396045925,
+        "width_improvement_fraction": -0.007122626931036269
+      },
+      {
+        "tool": "native_scaled_cqr",
+        "baseline": "mapie_default_asymmetric_cqr",
+        "common_splits": 17,
+        "tool_mean_scaled_width": 0.44004399172442743,
+        "baseline_mean_scaled_width": 0.4548078998362312,
+        "width_improvement_fraction": 0.032461855031805764
+      }
+    ],
+    "unavailable_by_route": {
+      "point": [],
+      "cqr": [
+        {
+          "split_id": "r1f2",
+          "reason": "fixed grid does not bracket target; no extrapolation"
+        }
+      ],
+      "native_scaled_point": [],
+      "native_scaled_cqr": [],
+      "mapie_default_asymmetric_cqr": [
+        {
+          "split_id": "r4f2",
+          "reason": "fixed grid does not bracket target; no extrapolation"
+        }
+      ]
+    }
+  },
+  "serving_audit": {
+    "available_metadata_splits": [
+      "r0f0"
+    ],
+    "missing_other_split_metadata_count": 17,
+    "cells": [
+      {
+        "route_batch": "point/batch1",
+        "p95_base_ms": 66.34921040385962,
+        "p95_interval_ms": 49.59889501333237,
+        "overhead_fraction": -0.25245689117579706,
+        "fails_10_percent": false,
+        "warmup": 3,
+        "repeats": 30,
+        "calibration_seconds": 0.049797384068369865
+      },
+      {
+        "route_batch": "point/batch32",
+        "p95_base_ms": 58.23356322944163,
+        "p95_interval_ms": 55.542167462408514,
+        "overhead_fraction": -0.04621726059298403,
+        "fails_10_percent": false,
+        "warmup": 3,
+        "repeats": 30,
+        "calibration_seconds": 0.049797384068369865
+      },
+      {
+        "route_batch": "point/batch128",
+        "p95_base_ms": 66.02164544165134,
+        "p95_interval_ms": 70.62052795663476,
+        "overhead_fraction": 0.06965719324653641,
+        "fails_10_percent": false,
+        "warmup": 3,
+        "repeats": 30,
+        "calibration_seconds": 0.049797384068369865
+      },
+      {
+        "route_batch": "cqr/batch1",
+        "p95_base_ms": 50.66615408286452,
+        "p95_interval_ms": 68.20141021162269,
+        "overhead_fraction": 0.3460940828482708,
+        "fails_10_percent": true,
+        "warmup": 3,
+        "repeats": 30,
+        "calibration_seconds": 0.04994922690093517
+      },
+      {
+        "route_batch": "cqr/batch32",
+        "p95_base_ms": 56.440384406596394,
+        "p95_interval_ms": 56.32229307666421,
+        "overhead_fraction": -0.0020923197312310293,
+        "fails_10_percent": false,
+        "warmup": 3,
+        "repeats": 30,
+        "calibration_seconds": 0.04994922690093517
+      },
+      {
+        "route_batch": "cqr/batch128",
+        "p95_base_ms": 53.86874740943313,
+        "p95_interval_ms": 65.87679283693431,
+        "overhead_fraction": 0.2229130248051474,
+        "fails_10_percent": true,
+        "warmup": 3,
+        "repeats": 30,
+        "calibration_seconds": 0.04994922690093517
+      },
+      {
+        "route_batch": "native_scaled_cqr/batch1",
+        "p95_base_ms": 50.327552389353514,
+        "p95_interval_ms": 63.58075635507697,
+        "overhead_fraction": 0.26333893337771563,
+        "fails_10_percent": true,
+        "warmup": 3,
+        "repeats": 30,
+        "calibration_seconds": 0.04947628639638424
+      },
+      {
+        "route_batch": "native_scaled_cqr/batch32",
+        "p95_base_ms": 51.19553683325648,
+        "p95_interval_ms": 63.73012680560349,
+        "overhead_fraction": 0.24483755318695222,
+        "fails_10_percent": true,
+        "warmup": 3,
+        "repeats": 30,
+        "calibration_seconds": 0.04947628639638424
+      },
+      {
+        "route_batch": "native_scaled_cqr/batch128",
+        "p95_base_ms": 55.24386232718824,
+        "p95_interval_ms": 71.27933939918874,
+        "overhead_fraction": 0.2902671246450603,
+        "fails_10_percent": true,
+        "warmup": 3,
+        "repeats": 30,
+        "calibration_seconds": 0.04947628639638424
+      }
+    ],
+    "failed_cells": [
+      "cqr/batch1",
+      "cqr/batch128",
+      "native_scaled_cqr/batch1",
+      "native_scaled_cqr/batch32",
+      "native_scaled_cqr/batch128"
+    ],
+    "recomputed_p95_max_absolute_difference_ms": 0,
+    "note": "Only r0f0 metadata file fetched. Three route groups times three batch sizes; native_scaled_point and other17splits unmeasured/unavailable here. Negative overhead is timing noise, not a speedup claim."
+  },
+  "resource_audit": {
+    "reason": "exited",
+    "exit_code": 0,
+    "elapsed_seconds": 114.04065655916929,
+    "peak_sampled_group_rss_bytes": 3281072128,
+    "rss_budget_gib": 24,
+    "walltime_budget_seconds": 840,
+    "cpu_affinity": [
+      13,
+      14,
+      15,
+      16
+    ],
+    "rss_sample_seconds": 1
+  },
+  "versions": {
+    "causilo": "1.5.1",
+    "torch": "2.15.0",
+    "numpy": "2.5.5",
+    "pandas": "2.3.3",
+    "scikit-learn": "1.9.1",
+    "MAPIE": "1.6.0"
+  },
+  "device": "NVIDIA H100 80GB HBM3",
+  "limitations": [
+    "No full554split benchmark or three-backend coverage.",
+    "Native-scaled routes do not satisfy both5percent quality gains against strongest same-backend comparators in this cohort.",
+    "Matched90 width is an interpolated diagnostic, not an attained fixed deployed operating point or matched-score result.",
+    "Coverage87-93percent aggregates are descriptive for oneIIDdataset; group/time and independent-unit slice gates unassessed.",
+    "Some serving cells exceed10percent overhead;30samples gives noisy tail estimates, with no broader workload latency audit.",
+    "Nominal CQR route has2invalid/rejectedsplit arms retained in denominator.",
+    "Prediction-based alternative route not evidenced here; native uncertainty must remain separately labelled."
+  ],
+  "complete_success_criterion_met": false,
+  "scheduler_status_receipt": {
+    "command": "nums status b8ade34f6c814fb4a45e3c45cc266c3a --json",
+    "exit_code": "0:0",
+    "job_id": "4606",
+    "node": "node-05",
+    "run": "b8ade34f6c814fb4a45e3c45cc266c3a",
+    "state": "COMPLETED",
+    "terminal": true,
+    "target": "studio"
+  }
+}

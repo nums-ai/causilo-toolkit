@@ -1,0 +1,67 @@
+{
+  "backend-preflight.json": {
+    "request_id": "9b3789990e2b4641a90479805694ccec",
+    "source_commit": "b5b41e6ec90c18cb3fafc12fea7fd6e69e88ea1b",
+    "target": "studio",
+    "gpus": 0,
+    "mode": "preflight all",
+    "state": "COMPLETED",
+    "job_id": "4619",
+    "preview": "work/backend-preflight-preview.json",
+    "exit_code": "0:0",
+    "elapsed_seconds": 42.82943778298795,
+    "peak_sampled_group_rss_bytes": 771039232,
+    "contracts_passed": 31,
+    "sdk_imports": [
+      "structured-data-models==0.3.0",
+      "tabpfn==10.3.0"
+    ]
+  },
+  "backend-preflight-runtime.json": {
+    "python": "3.12.16 (main, Nov 24 2026, 05:00:06) [GCC 14.2.0]",
+    "executable": "/opt/tabular-eval/runtime/tabarena/venv/bin/python",
+    "packages": {
+      "causilo": "1.5.1",
+      "structured-data-models": "0.3.0",
+      "tabpfn": "10.3.0",
+      "pyarrow": "23.0.1",
+      "skrub": "0.10.1",
+      "pydantic": "2.14.4",
+      "pydantic-settings": "2.16.4",
+      "lightgbm": null,
+      "torch": "2.15.0",
+      "numpy": "2.5.5",
+      "pandas": "2.3.3",
+      "scipy": "1.18.1",
+      "scikit-learn": "1.9.1",
+      "safetensors": "0.8.0",
+      "huggingface-hub": "2.5.0",
+      "psutil": "7.2.2",
+      "MAPIE": "1.6.0"
+    },
+    "source_commit": "b5b41e6ec90c18cb3fafc12fea7fd6e69e88ea1b",
+    "request_id": "9b3789990e2b4641a90479805694ccec",
+    "slurm_job_id": null,
+    "cpu_affinity": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "backend-preflight-resource-audit.json": {
+    "reason": "exited",
+    "exit_code": 0,
+    "elapsed_seconds": 42.82943778298795,
+    "peak_sampled_group_rss_bytes": 771039232,
+    "rss_budget_gib": 4,
+    "walltime_budget_seconds": 120,
+    "cpu_affinity": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "rss_sample_seconds": 1
+  }
+}

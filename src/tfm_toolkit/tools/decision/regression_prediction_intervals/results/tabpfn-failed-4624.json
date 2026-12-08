@@ -1,0 +1,21 @@
+{
+  "scope": "TabPFN external reference failed smoke; no model predictions captured",
+  "source_commit": "51245239e11d93e30e20467e10462e2396829e47",
+  "request_id": "d2177c5857bd4c29be41929662da25f0",
+  "job_id": "4624",
+  "state": "FAILED",
+  "exit_code": "1:0",
+  "attempt": {
+    "dataset": "concrete_compressive_strength",
+    "split_id": "r0f0",
+    "status": "rejected",
+    "reason": "UnpicklingError: Weights only load failed. In PyTorch 2.6, we changed the default value of the `weights_only` argument in `torch.load` from `False` to `True`. Re-running `torch.load` with `weights_only` set to `False` will likely succeed, but it can result in arbitrary code execution. Do it only if you got the file from a trusted source.\nPlease file an issue with the following so that we can make `weights_only=True` compatible with your use case: WeightsUnpickler error: \n\nUnsupported operand 240\n\nCheck the documentation of torch.load to learn more about types accepted by default with weights_only https://pytorch.org/docs/stable/generated/torch.load.html."
+  },
+  "checkpoint_revision": "06bf2ba35c80a92a3b9abb436b99cf49e7a0365e",
+  "checkpoint_sha256": "ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3",
+  "retained_log_sha256": "66537a1006e0c82c169eb3504a40fc080b0cafd73912b2e4d4acf42365eb3842",
+  "retrieval": "documented legacy SSH compatibility under same managed research identity; HTTPS log/results returned generic rejection",
+  "diagnosis": "TabPFN10.3 load_model resolves the HF snapshot symlink to an extensionless cache blob, then Checkpoint.is_safetensors chooses torch.load based on that resolved suffix",
+  "fix": "private named hardlink to verified safetensors bytes, preserve safe loader; no weights_only bypass",
+  "full_success_criterion_met": false
+}
