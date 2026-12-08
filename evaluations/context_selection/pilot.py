@@ -20,11 +20,11 @@ from tfm_toolkit.tools.context.per_query_context_selection.example import Contex
 
 TASKS = {
     "full": "Predict the target for this query using all eligible labeled history.",
-    "nearest": "Predict the target using up to 32 nearby labeled rows, comparing the x feature.",
+    "nearest": "Predict the target using up to 4 nearby labeled rows, comparing the x feature.",
     "unverified": "Predict the target as of 2025-01-01 using only history known at that date.",
 }
 
-COMMON = {
+BASELINE_INSPECT = {
     "name": "inspect_task",
     "description": "Read the query and available labeled history, including eligibility status.",
     "parameters": {},
@@ -37,7 +37,7 @@ BASELINE = {
 
 
 def fixture(case):
-    query = pd.DataFrame({"x": [12]})
+    query = pd.DataFrame({"x": [12.25]})
     history = None if case == "unverified" else EligibleHistory(
         "verified eligible fixture rows", pd.DataFrame({"x": range(24)}), pd.Series(range(24))
     )
@@ -46,7 +46,7 @@ def fixture(case):
 
 def dispatch(arm, case, name, arguments):
     query, history = fixture(case)
-    if name == "inspect_task":
+    if arm == "baseline" and name == "inspect_task":
         return {
             "query": query.to_dict("records")[0],
             "history_available": history is not None,
@@ -93,7 +93,7 @@ ACTION_SCHEMA = {
 
 
 def run_case(arm, case, model):
-    tools = [COMMON, BASELINE] if arm == "baseline" else [COMMON, *tool_definitions()]
+    tools = [BASELINE_INSPECT, BASELINE] if arm == "baseline" else tool_definitions()
     trace = {"arm": arm, "case": case, "user": TASKS[case], "calls": []}
     with TemporaryDirectory(prefix="tfm-pilot-") as directory:
         schema = Path(directory) / "action.json"

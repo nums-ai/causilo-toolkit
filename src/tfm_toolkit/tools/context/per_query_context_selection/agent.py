@@ -35,11 +35,8 @@ def tool_definitions() -> list[dict[str, Any]]:
         {
             "name": "predict_with_context",
             "description": (
-                "Predict the bound queries. Use full to share all eligible history across "
-                "queries. Use nearest when the request calls for similar history per query "
-                "or a smaller per-query context. Nearest requires a positive row budget "
-                "and explicit numeric similarity columns. If candidate eligibility is "
-                "unknown, inspect first. A nearest policy does not establish better accuracy."
+                "Predict using all eligible rows (full) or nearby rows per query (nearest). "
+                "Inspect only if history eligibility or the requested columns are unknown."
             ),
             "parameters": {
                 "type": "object",
@@ -53,6 +50,13 @@ def tool_definitions() -> list[dict[str, Any]]:
                 },
                 "required": ["policy"],
                 "additionalProperties": False,
+                "oneOf": [
+                    {"properties": {"policy": {"const": "full"}}, "maxProperties": 1},
+                    {
+                        "properties": {"policy": {"const": "nearest"}},
+                        "required": ["max_context_rows", "similarity_columns"],
+                    },
+                ],
             },
         },
     ]
