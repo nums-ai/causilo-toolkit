@@ -12,6 +12,7 @@ dependencies = ["numpy>=1.26", "pandas>=2.2"]
 
 [project.optional-dependencies]
 causilo = ["causilo==1.5.1"]
+kumo = ["structured-data-models==0.3.0; python_version >= '3.11'"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

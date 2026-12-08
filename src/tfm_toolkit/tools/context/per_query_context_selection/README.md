@@ -71,11 +71,8 @@ call.
 ## Sources & license
 
 The selector, synthetic tables, and offline label-mean backend are
-implemented in this repository. The optional local adapter calls the installed
-Causilo package. See `causilo-code` and `causilo-1.5-weights` in the
-[shared registry](../../../../../docs/licensing.md#shared-registry). The recorded results use
-generated data and the offline backend. Checkpoint-backed publication is
-pending review of the intended use by the tool maintainer.
+implemented here. See the [Causilo and Kumo code and checkpoint licenses](../../../../../docs/licensing.md#shared-registry).
+The benchmark results below use generated data and the offline backend.
 
 ## Evaluation
 
