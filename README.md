@@ -5,6 +5,24 @@ those decisions and explain what the results support. Its tools expose choices
 such as which labeled rows a model should see for each prediction. See the
 [tool design criteria](docs/tool-design.md) for what belongs in the toolkit.
 
+## Architecture
+
+```mermaid
+flowchart TD
+    Tool["Agent tool · choose full or nearest context"]
+    Predictor["Predictor · run prediction and record the context used"]
+    Backend["Backend · prepare labeled context and predict"]
+    Causilo["Causilo"]
+    Kumo["NVIDIA Kumo Tabular"]
+
+    Tool --> Predictor --> Backend
+    Backend -->|"choose one"| Causilo
+    Backend -->|"choose one"| Kumo
+```
+
+Choose the model through `backend=` in Python or `--backend` in the example.
+Both models use the same context policy and tool-call contract.
+
 ## Quickstart
 
 Compare full context with the three nearest labeled rows for each query in the
