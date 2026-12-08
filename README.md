@@ -9,19 +9,17 @@ such as which labeled rows a model should see for each prediction. See the
 
 ```mermaid
 flowchart LR
-    Tool["Agent tool<br/>Choose context"]
-    Predictor["Predictor<br/>Run and record"]
-    Backend["Backend interface"]
-    Causilo["Causilo"]
-    Kumo["NVIDIA Kumo Tabular"]
+    Host["Caller · choose model"]
+    Tool["Agent tool · request context policy"]
+    Predictor["Predictor · apply policy and record rows"]
+    Backend["Configured Backend<br/>Causilo or NVIDIA Kumo Tabular"]
 
-    Tool --> Predictor --> Backend
-    Backend --> Causilo
-    Backend --> Kumo
+    Host -.->|"configures before prediction"| Backend
+    Tool --> Predictor -->|"predict with selected rows"| Backend
 ```
 
-Choose the model through `backend=` in Python or `--backend` in the example.
-Both models use the same context policy and tool-call contract.
+The caller selects the backend through `backend=` in Python or `--backend`
+in the example. Each agent call chooses the context policy for that backend.
 
 ## Quickstart
 
