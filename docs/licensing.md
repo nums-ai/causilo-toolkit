@@ -28,16 +28,19 @@ pending with the specific question and an owner.
 See the [reference tool's sources and license record](../src/tfm_toolkit/tools/context/per_query_context_selection/README.md#sources--license)
 for an in-repository example.
 
-Reference shared registry IDs for reusable assets. Keep a source local until
+Reference the shared registry for reusable assets. Keep a source local until
 another tool needs it. Update the tool record when its sources, execution
 mode, or publication scope change. Use explicit provider setup for model
 downloads and hosted runs. Ordinary CI can use local fixtures or stubs.
 
 ## Shared registry
 
-| ID | Scope | Source |
+| Backend | Code | Default checkpoints |
 | --- | --- | --- |
-| `causilo-code` | Python package | [Repository license](https://github.com/nums-ai/causilo/blob/main/LICENSE) |
-| `causilo-1.5-weights` | Local checkpoint | [Nums AI Model License](https://huggingface.co/nums-ai/causilo-1.5/blob/main/LICENSE) |
+| Causilo | [Apache-2.0, `causilo==1.5.1`](https://github.com/nums-ai/causilo/blob/v1.5.1/LICENSE) | [Nums AI Model License, Causilo 1.5](https://huggingface.co/nums-ai/causilo-1.5/blob/4ca2275bae85014a19422e8c18fcf8f24c5c14e1/LICENSE). Commercial or production use of the weights or outputs requires a separate license, subject to the scholarly publication exception. |
+| NVIDIA Kumo Tabular | [Apache-2.0, `structured-data-models==0.3.0`](https://github.com/NVIDIA/structured-data-models/blob/v0.3.0/LICENSE) | [OpenMDW-1.1, Kumo Tabular v1.0.1](https://huggingface.co/nvidia/Kumo-Tabular/blob/v1.0.1/LICENSE). Commercial use is permitted under the terms. Redistribution of model materials requires retaining the agreement and applicable notices. |
+
+Both adapters use optional upstream packages and download weights separately
+on first use. The toolkit wheel contains the adapter code.
 
 The toolkit's own source license is a separate project decision.

@@ -5,6 +5,22 @@ those decisions and explain what the results support. Its tools expose choices
 such as which labeled rows a model should see for each prediction. See the
 [tool design criteria](docs/tool-design.md) for what belongs in the toolkit.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    Host["Caller · choose model"]
+    Tool["Agent tool · request context policy"]
+    Predictor["Predictor · apply policy and record rows"]
+    Backend["Configured Backend<br/>Causilo or NVIDIA Kumo Tabular"]
+
+    Host -.->|"configures before prediction"| Backend
+    Tool --> Predictor -->|"predict with selected rows"| Backend
+```
+
+The caller selects the backend through `backend=` in Python or `--backend`
+in the example. Each agent call chooses the context policy for that backend.
+
 ## Quickstart
 
 Compare full context with the three nearest labeled rows for each query in the
@@ -27,25 +43,24 @@ policy and see which rows were applied.
 python -m tfm_toolkit.tools.context.per_query_context_selection.agent_example
 ```
 
-### Local Causilo inference
+### Local model backends
 
-Install the optional extra and choose Causilo explicitly:
+Choose the corresponding optional dependency and backend.
 
-```sh
-python -m pip install -e '.[causilo]'
-python -m tfm_toolkit.tools.context.per_query_context_selection.example --backend causilo
-```
+| Backend | Install | Example option |
+| --- | --- | --- |
+| Causilo | `python -m pip install -e '.[causilo]'` | `--backend causilo` |
+| Kumo Tabular (Python 3.11+) | `python -m pip install -e '.[kumo]'` | `--backend kumo` |
 
-Causilo downloads its checkpoint on first use. See the
-[shared registry](docs/licensing.md#shared-registry) for checkpoint terms.
+Append the option to the quickstart example command. The first run downloads
+the selected model's checkpoint. See the [code and checkpoint licenses](docs/licensing.md#shared-registry).
 
 ### Python API
 
 To predict on your own CSV files, use the
 [copyable Python example](src/tfm_toolkit/tools/context/per_query_context_selection/README.md#use-your-own-data).
 
-With the optional Causilo extra installed, build a predictor for your labeled
-context. `X_context` and `X_query` are pandas DataFrames with the same feature
+Build a predictor with either installed backend. `X_context` and `X_query` are pandas DataFrames with the same feature
 columns. `y_context` is a Series aligned to `X_context`.
 
 ```python
@@ -63,7 +78,8 @@ predictions = predictor.predict(X_query)
 
 `fit` prepares labeled inference context and any selection state. The TFM's
 weights stay fixed. `predict` returns a Series in query order. Omit
-`context_policy` to prepare and reuse one full-context predictor.
+`context_policy` to prepare and reuse one full-context predictor. Use
+`Kumo("regression")` from `tfm_toolkit.backends` to switch the example to Kumo.
 
 ## Tools
 
