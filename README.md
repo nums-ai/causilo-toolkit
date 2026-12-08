@@ -1,8 +1,9 @@
 # TFM Toolkit
 
-TFM Toolkit helps users prepare context for tabular foundation models,
-understand their outputs, and evaluate decisions. The shared prediction API
-invokes the selected model backend.
+TFM Toolkit helps LLMs decide how to use tabular foundation models, execute
+those decisions and explain what the results support. Its tools expose choices
+such as which labeled rows a model should see for each prediction. See the
+[tool design criteria](docs/tool-design.md) for what belongs in the toolkit.
 
 ## Quickstart
 
@@ -16,6 +17,15 @@ python -m tfm_toolkit.tools.context.per_query_context_selection.example
 
 The default example uses synthetic data and an offline mean predictor to show
 how context selection changes the inputs.
+
+### Tool calling
+
+Run the offline walkthrough to inspect eligible history, choose a context
+policy and see which rows were applied.
+
+```sh
+python -m tfm_toolkit.tools.context.per_query_context_selection.agent_example
+```
 
 ### Local Causilo inference
 
@@ -65,7 +75,7 @@ expected outputs, and verified results.
 
 | Tool | Use it when | Status |
 | --- | --- | --- |
-| [Per-Query Context Selection](src/tfm_toolkit/tools/context/per_query_context_selection/README.md) | You want each query to use a fixed budget of nearby labeled rows. | Implemented. Offline example and benchmark available. |
+| [Per-Query Context Selection](src/tfm_toolkit/tools/context/per_query_context_selection/README.md) | You want each query to use a fixed budget of nearby labeled rows. | Implemented. Python and tool-call paths verified offline. |
 | [Time-Series Forecasting Context](src/tfm_toolkit/tools/context/time_series_forecasting_context/README.md) | You want to turn timestamped history into TFM context and query rows for a forecast horizon. | Proposal. |
 
 ### Understand predictions

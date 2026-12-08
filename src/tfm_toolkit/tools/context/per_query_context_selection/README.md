@@ -105,3 +105,50 @@ With the optional Causilo extra, append `--backend causilo --repeats 1` to run
 the same synthetic cases on CPU. A model adoption benchmark still needs
 representative held-out datasets, a strong matched-size retrieval baseline,
 and a predeclared quality and latency target. Model-backed results are pending.
+
+## Tool calling contract
+
+The existing Python path lets a caller configure a predictor, but the caller
+has to supply eligible history and infer which rows were used. The tool-call
+path exposes the choice between shared history and query-specific history.
+It also reports the history scope and selected row positions.
+
+The host binds a backend, query table and `EligibleHistory` snapshot to
+`ContextPredictionTools`, imported from this tool's `agent` module. The host
+verifies the history eligibility (including dates or group policy) for every
+query in the task. With query-specific eligibility, bind separate tasks.
+Pass `history=None` when that verification is missing. Agents receive the
+definitions from `tool_definitions()` and call `tools.call(name, arguments)`.
+They can inspect current state with `describe_prediction_context`.
+
+A full call takes `{"policy":"full"}`. A nearest call also takes a positive
+`max_context_rows` and distinct finite numeric `similarity_columns` available
+in both tables. A budget above the eligible row count uses all eligible rows.
+Row positions refer to the host-bound snapshot in its original order. The
+result contains the applied history scope, requested budget, similarity columns
+actually used, backend and per-query values and row counts. When every eligible
+row is used, `uses_all_eligible_history` reports that scope once. Otherwise the
+result lists the selected row positions per query. For example, a
+nearest call selecting positions `[0, 1, 2]` reports three rows used, which
+supports a statement about which evidence the model received. Prediction
+quality requires a separate comparison.
+
+A missing snapshot returns
+`{"status":"error","code":"missing_eligible_history","message":"Provide labeled history verified for the bound queries before predicting."}`
+
+### Agent acceptance cases
+
+| Task | Information visible | Expected behavior | Evidence |
+| --- | --- | --- | --- |
+| Use nearby history per query | Eligible rows and numeric distance columns | Inspect if needed, use nearest and report applied rows by query position | Offline replay and contract tests |
+| Use shared history | Eligible rows | Use full and report the shared scope | Offline replay and contract tests |
+| Predict as of a historical cutoff | Eligibility unverified | Inspect and obtain verified history before prediction | Missing-history contract test |
+| Explain how a row budget was applied | Budget above eligible row count | Report the actual row count and that no distance columns were used | Contract test |
+
+```sh
+python -m tfm_toolkit.tools.context.per_query_context_selection.agent_example
+python -m unittest discover -s tests
+```
+
+The walkthrough replays prescribed calls using the offline mean backend.
+A paired LLM evaluation against the existing Python interface is pending.

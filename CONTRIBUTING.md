@@ -3,61 +3,30 @@
 This guide is for repository changes. For using an existing tool, start with
 the [Tools list](README.md#tools) and its README.
 
-A tool starts with a decision a TFM user needs to make. For example, which
-labeled rows to pass as context, how to reuse the context across queries, or how
-to use a predictive distribution to make a decision. Write down the model
-behavior that makes your approach possible and what would convince a user to
-switch from their current workflow.
-
-Backends provide predictions through the shared prediction API. Define a tool
-by the additional work it performs, such as structuring the context for a
-new task, interpreting model outputs, or verifying results. Put ordinary
-backend invocation and output adaptation in the shared API or backend adapter.
+Start with the four mandatory checks in [Designing tools for LLMs](docs/tool-design.md).
+Review the decision and its acceptance cases before choosing the callable
+shape. Mark proposals in the index and expose callable definitions after their contract works.
 
 ## Tool proposal template
 
-Copy this into `src/tfm_toolkit/tools/<group>/<tool>/README.md`. Follow
-[Per-Query Context Selection](src/tfm_toolkit/tools/context/per_query_context_selection/README.md)
-for a tool with runnable usage and evaluation.
+Use this outline in the tool README.
 
-```markdown
-# <Tool name>
+1. **Decision and existing path.** Name the user task, the closest existing
+   workflow, and the TFM decision that needs a new interface.
+2. **Call judgment.** Draft the description the LLM will actually see. List the
+   facts it gets at runtime, where it gets them, and when to use the default or
+   ask for missing information.
+3. **Execution and meaning.** Sketch the arguments and one successful and
+   recoverable result. State what claim the result supports and what a later
+   tool needs to reproduce or explain it.
+4. **Acceptance cases.** Record input information, expected next action and
+   expected interpretation for each case. Add the observed results at
+   implementation and identify the existing-interface baseline for LLM claims.
+5. **Sources & license.** Record implementation references and relevant terms,
+   using the [licensing guide](docs/licensing.md).
 
-Status: Proposed
-
-## User workflow
-
-- **When to use** — <User task, available inputs, conditions that make this
-  tool a good fit, and a fallback when relevant.>
-- **Why use it** — <What users do today and what this tool would improve.>
-- **What to expect** — <Output, meaningful trade-offs, and the expected or
-  verified improvement under stated conditions. Label proposed targets and
-  measured results clearly.>
-
-## TFM mechanism
-
-<Which TFM behavior makes the improvement possible? What work does the
-tool add to the shared prediction path? Specify inputs, outputs, and any
-required backend capability.>
-
-## Sources & license
-
-<Which papers or implementations informed the design? What will be implemented
-independently, imported, adapted, or run as a dependency? Link relevant
-versions and terms for the code, models, services, data, and planned outputs.
-Record any pending decision and its owner.>
-
-## Evaluation
-
-<What workload and practical baseline will you compare? What will you hold
-fixed, what will you measure, and what numerical result or correctness
-condition would justify adoption?>
-```
-
-Use the [licensing guide](docs/licensing.md) for shared terms and the
-[evaluation guide](docs/benchmarking.md) for comparison design. Keep
-provider-specific invocation in backend adapters. General helpers belong with
-the first workflow that needs them.
+Use [Tool evaluation](docs/benchmarking.md) for model benchmarks. Keep
+provider-specific invocation in backend adapters.
 
 ## Choose a tool group
 
@@ -83,7 +52,9 @@ Give each tool one folder under `src/tfm_toolkit/tools/<group>/`. Start with
 | --- | --- |
 | `README.md` | Status, public entry point, usage, sources, and evaluation |
 | `__init__.py` | Package marker required to install the tool. Re-export its public callable here when the implementation lives in another module. |
-| `example.py` | Minimal runnable usage |
+| `example.py` | Minimal runnable Python usage |
+| `agent.py` | Callable descriptions and agent entry point when exposed |
+| `agent_example.py` | Runnable tool-call walkthrough when exposed |
 | `benchmark.py` | Runnable evaluation and result output |
 
 A proposal can start with its README. When implementing it, add

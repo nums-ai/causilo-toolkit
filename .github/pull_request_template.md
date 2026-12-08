@@ -1,24 +1,16 @@
 ## Change
 
-What user workflow does this change, and what TFM behavior makes it useful?
+Link the tool README and name the user decision this change affects.
 
 ## Tool checklist
 
-Complete the applicable items when adding or changing a tool.
-
-- [ ] Link the tool README and its primary group in the Tools list. State when
-  to use it, why it helps, what it returns, and its expected benefit or trade-off.
-  Identify the TFM behavior and the work added to the shared prediction path.
-  Label proposed benefits.
-- [ ] Link a runnable example and give the command to run it. Identify the
-  public import, expected output and shape, and required backend capability
-  or execution mode. Include the input contract or an example with user inputs
-  when the tool accepts user data.
-- [ ] Link tests through the public entry point. Include the command and
-  result for a normal case and an important failure case.
-- [ ] State the practical baseline and success criterion. For a measured
-  improvement claim, link the results and reproduction command. For an
-  integration claim, link the contract test that demonstrates it.
-- [ ] Link the tool's **Sources & license** section. Identify any code, model,
-  data, or output introduced by this PR and record pending decisions with
-  an owner.
+- [ ] **TFM redesign.** Name the closest existing workflow and the TFM-specific
+  decision the tool exposes.
+- [ ] **Call judgment.** Link the description and inspection path. Show what
+  the LLM sees when it should call, use the default or first check a fact.
+- [ ] **Execution and meaning.** Link the input and result contracts. Show a
+  successful call, recovery and any downstream state the tool must preserve.
+- [ ] **Evidence.** Link expected and observed cases and the reproduction
+  command. Separate contract replay, LLM comparisons and model benchmarks.
+- [ ] **Delivery.** Update the tools index, public example, tests and source or
+  license records as applicable. Identify evidence still pending.

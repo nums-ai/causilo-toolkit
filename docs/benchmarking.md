@@ -1,5 +1,10 @@
 # Tool evaluation
 
+For agent routing, argument and interpretation evaluations, follow the
+[tool design acceptance cases](tool-design.md#acceptance-cases). The
+comparisons below evaluate the model or inference strategy.
+
+
 Define one primary claim for each benchmark. The benchmark demonstrates when a
 user should adopt a tool and which trade-offs they can expect. A contract
 test is sufficient evidence for interface and correctness claims, such as

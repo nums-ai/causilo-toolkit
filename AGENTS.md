@@ -1,30 +1,25 @@
 # TFM Toolkit agent guide
 
-Choose the path that matches the user's request.
+## Using a tool
 
-## When using the toolkit
+- Start at the [Tools list](README.md#tools). Inspect the implemented tool's
+  callable description and runtime state before choosing a route. Proposals
+  are design references.
+- Resolve missing eligibility, reference or backend facts before relying on
+  a result. Follow the documented recovery response.
+- Report what the run actually used and what the output supports. Use the
+  returned scope, configuration and evidence when explaining a prediction.
 
-- Start with the [Tools list](README.md#tools) and choose the group that
-  matches the user's task. Find an implemented tool in that group. Open its README and check **When to use**, **What to
-  expect**, and the supported backend modes against the user's inputs.
-- Use the documented public API or command. For user data, start with the
-  tool's input contract and Python example. The
-  [Quickstart](README.md#quickstart) illustrates usage with built-in data.
-  Report the result and the backend used. Proposals are design references. If the toolkit lacks a suitable tool, state the missing
-  capability and ask before taking on a repository change.
+## Changing a tool
 
-## When changing the toolkit
-
-- Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the
-  [Tool checklist](.github/pull_request_template.md#tool-checklist). Place the
-  tool in one primary group and use its README under
-  `src/tfm_toolkit/tools/<group>/<tool>/` for design, usage, sources, and evaluation.
-- Reuse the public prediction API and backend adapters. Define a tool by the
-  work it adds around model inference. Keep provider-specific calls in
-  `backends/`. Document supported execution modes and update the example
-  when the public workflow changes.
-- Run the relevant contract tests. For performance or quality claims, follow
-  the [evaluation guide](docs/benchmarking.md) and preserve the dataset,
-  split, and model in paired comparisons.
-- For upstream material or a new asset, update **Sources & license** using
-  the [tool licensing guide](docs/licensing.md).
+- Start with [Designing tools for LLMs](docs/tool-design.md) and the
+  [PR checklist](.github/pull_request_template.md). Show the existing library
+  path and write acceptance cases before implementing the new interface.
+- Walk through what the LLM can see at each decision. Put stable guidance
+  in the callable description, changing facts in inspection or validation,
+  choices in arguments and execution facts in results.
+- Keep provider calls in backend adapters. Exercise the public tool call and
+  existing Python path when both are exposed. Report contract, LLM and model
+  evidence separately.
+- Follow [Tool evaluation](docs/benchmarking.md) for model claims and the
+  [licensing guide](docs/licensing.md) for upstream material.

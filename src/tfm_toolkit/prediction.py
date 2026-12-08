@@ -1,6 +1,7 @@
 """Shared prediction interface for tabular foundation models."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 import pandas as pd
@@ -15,6 +16,14 @@ class ContextPolicy(Protocol):
 
     def prepare(self, X_context: pd.DataFrame, y_context: pd.Series) -> SelectContext:
         ...
+
+
+@dataclass(frozen=True)
+class PredictionRun:
+    """Predictions and context row positions, aligned by query position."""
+
+    predictions: pd.Series
+    context_positions: tuple[Sequence[int], ...]
 
 
 class Predictor:
@@ -55,6 +64,10 @@ class Predictor:
 
     def predict(self, X_query: pd.DataFrame) -> pd.Series:
         """Return one prediction for each row in X_query."""
+        return self.predict_with_context(X_query).predictions
+
+    def predict_with_context(self, X_query: pd.DataFrame) -> PredictionRun:
+        """Return predictions and row positions in the fitted context table."""
         if self._context is None:
             raise ValueError("Call fit(X_context, y_context) before predict(X_query).")
 
@@ -63,10 +76,12 @@ class Predictor:
             raise ValueError("X_query must contain exactly the context feature columns.")
         queries = X_query.reindex(columns=features.columns)
         if queries.empty:
-            return pd.Series(index=queries.index, dtype=object, name="prediction")
+            return PredictionRun(pd.Series(index=queries.index, dtype=object, name="prediction"), ())
 
         if self._predict_full is not None:
-            return _predict_in_order(self._predict_full, queries).rename("prediction")
+            predictions = _predict_in_order(self._predict_full, queries).rename("prediction")
+            positions = range(len(features))
+            return PredictionRun(predictions, (positions,) * len(queries))
 
         assert self._select_context is not None
         selections = list(self._select_context(queries))
@@ -85,7 +100,10 @@ class Predictor:
             predictions.append(pd.Series(result.array, index=query_positions))
 
         combined = pd.concat(predictions).sort_index()
-        return pd.Series(combined.array, index=queries.index, name="prediction")
+        return PredictionRun(
+            pd.Series(combined.array, index=queries.index, name="prediction"),
+            tuple(selections),
+        )
 
 
 def _predict_in_order(predict_batch: PredictBatch, queries: pd.DataFrame) -> pd.Series:

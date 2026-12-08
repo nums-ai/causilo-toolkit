@@ -1,6 +1,6 @@
 """Per-query selection from labeled context."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from numbers import Integral
 
 import numpy as np
@@ -18,7 +18,9 @@ class NearestContext:
     feature set and original ordering when passed to the backend.
     """
 
-    def __init__(self, n_neighbors: int) -> None:
+    def __init__(
+        self, n_neighbors: int, *, similarity_columns: Sequence[str] | None = None
+    ) -> None:
         if (
             isinstance(n_neighbors, bool)
             or not isinstance(n_neighbors, Integral)
@@ -26,12 +28,23 @@ class NearestContext:
         ):
             raise ValueError("n_neighbors must be a positive integer.")
         self.n_neighbors = int(n_neighbors)
+        self.similarity_columns = (
+            tuple(similarity_columns) if similarity_columns is not None else None
+        )
 
     def prepare(self, X_context: pd.DataFrame, y_context: pd.Series) -> SelectContext:
         """Prepare training-only distance scales and a per-query selector."""
         size = self.n_neighbors
         if size > len(X_context):
             raise ValueError("n_neighbors must not exceed the number of context rows.")
+        numeric_columns = X_context.select_dtypes(include="number", exclude="complex").columns
+        if self.similarity_columns is not None:
+            requested = self.similarity_columns
+            if not requested or len(set(requested)) != len(requested):
+                raise ValueError("similarity_columns must contain distinct feature names.")
+            if not all(column in numeric_columns for column in requested):
+                raise ValueError("similarity_columns must refer to numeric context features.")
+            numeric_columns = list(requested)
         if size == len(X_context):
             full_context = tuple(range(size))
 
@@ -41,8 +54,7 @@ class NearestContext:
 
             return select_all
 
-        numeric_columns = X_context.select_dtypes(include="number", exclude="complex").columns
-        if numeric_columns.empty:
+        if len(numeric_columns) == 0:
             raise ValueError("NearestContext requires at least one numeric feature.")
 
         context_values = X_context[numeric_columns].to_numpy(dtype=float, na_value=np.nan)
@@ -55,7 +67,7 @@ class NearestContext:
             query_numeric_columns = queries.select_dtypes(
                 include="number", exclude="complex"
             ).columns
-            if not numeric_columns.isin(query_numeric_columns).all():
+            if not all(column in query_numeric_columns for column in numeric_columns):
                 raise ValueError("NearestContext requires numeric query values for its features.")
             query_values = queries[numeric_columns].to_numpy(dtype=float, na_value=np.nan)
             if not np.isfinite(query_values).all():
